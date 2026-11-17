@@ -1,0 +1,7 @@
+.env
+outputs/*
+!outputs/.gitkeep
+samples/
+__pycache__/
+*.pyc
+config_dump.json

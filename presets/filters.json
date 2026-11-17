@@ -1,0 +1,9 @@
+{
+  "原片（不调整）": {"brightness": 0, "contrast": 0, "saturation": 0, "temperature": 0, "sharpness": 0, "vignette": 0},
+  "电影感": {"brightness": 0, "contrast": 15, "saturation": -10, "temperature": 8, "sharpness": 20, "vignette": 35},
+  "清新明亮": {"brightness": 8, "contrast": 5, "saturation": 15, "temperature": -10, "sharpness": 10, "vignette": 0},
+  "日系柔光": {"brightness": 12, "contrast": -15, "saturation": -15, "temperature": 5, "sharpness": 0, "vignette": 0},
+  "复古胶片": {"brightness": -3, "contrast": 10, "saturation": -20, "temperature": 12, "sharpness": 10, "vignette": 25},
+  "黑白质感": {"brightness": 0, "contrast": 18, "saturation": -100, "temperature": 0, "sharpness": 15, "vignette": 15},
+  "赛博冷调": {"brightness": 0, "contrast": 20, "saturation": 25, "temperature": -25, "sharpness": 15, "vignette": 20}
+}
