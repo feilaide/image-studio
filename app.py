@@ -675,12 +675,26 @@ def _deepen_selected(scheme_id: str | None) -> tuple[str, Any, str]:
         raise gr.Error("请先选择一个方案")
     try:
         from modules.trending import ai_deepen_one
-        deep, method = ai_deepen_one(s["event"], s.get("source", ""))
+        try:
+            deep, method, brief = ai_deepen_one(
+                title=s["event"],
+                source=s.get("source", ""),
+                cover_url=s.get("cover_url", "") or "",
+                desc=(s.get("_desc") or ""),
+            )
+        except TypeError:
+            # 旧签名兜底（理论上不会触发）
+            deep, method = ai_deepen_one(s["event"], s.get("source", ""))
+            brief = None
     except Exception as e:
         raise gr.Error(f"AI 深化失败：{e}")
     if method == "rule":
+        merged = {**s, **deep}
+        if brief:
+            merged["research_brief"] = brief
+            merged["research_confidence"] = brief.get("confidence")
         return ("⚠️ AI 深化失败，已回退规则兜底（检查 .env 中 ARK_API_KEY / ARK_EP_VISION 是否配置）",
-                gr.update(), _format_scheme_detail({**s, **deep}))
+                gr.update(), _format_scheme_detail(merged))
 
     from modules.meme_single import build_meme_prompt
     elems_flat = [e["name"] for e in deep.get("elements", [])]
@@ -689,12 +703,15 @@ def _deepen_selected(scheme_id: str | None) -> tuple[str, Any, str]:
         style=deep["style"], title="",
         extra=f"热榜事件：{s['event']}｜梗点：{deep.get('meme_point')}｜情绪：{deep.get('mood')}｜构图：{deep.get('composition')}｜光线：{deep.get('lighting')}",
     )
-    fields = {
+    fields: dict = {
         "role": deep["role"], "scene": deep["scene"], "elements": deep["elements"],
         "style": deep["style"], "meme_point": deep.get("meme_point", ""),
         "mood": deep.get("mood", ""), "composition": deep.get("composition", ""),
         "lighting": deep.get("lighting", ""), "prompt": prompt, "deepened_by": "ai",
     }
+    if brief:
+        fields["research_brief"] = brief
+        fields["research_confidence"] = brief.get("confidence")
     # Bug 1 修复：用 update_scheme 持久化，而不是先 load 再 _save_db 覆盖
     trending.update_scheme(scheme_id, fields)
 
@@ -702,8 +719,166 @@ def _deepen_selected(scheme_id: str | None) -> tuple[str, Any, str]:
     s_after = _get_scheme(scheme_id) or s
     # Bug 2 修复：keep_id=scheme_id 保持当前选中，不跳到第一条
     update = _refresh_scheme_dropdown(keep_id=scheme_id)
-    return (f"✅ AI 深化成功！{s['event'][:40]}  → 角色={deep['role'][:20]}  风格={deep['style']}",
+    conf_msg = f"，置信度={brief.get('confidence', '?')}" if brief else ""
+    return (f"✅ AI 深化成功！{s['event'][:40]}  → 角色={deep['role'][:20]}  风格={deep['style']}{conf_msg}",
             update, _format_scheme_detail(s_after))
+
+
+def _format_brief_text(brief: dict | None) -> str:
+    """把 research_brief 格式化为可读文本用于 UI 展示。"""
+    if not brief:
+        return "（暂无调研档案，点击上方按钮可基于封面 + 简介 + 用户喂料生成）"
+    lines = [
+        f"📊 置信度：{brief.get('confidence', '?')}",
+        f"🕐 调研时间：{brief.get('researched_at', '')}",
+        f"📚 来源：{' ｜ '.join(brief.get('sources', [])[:6]) or '(无)'}",
+        "",
+        "📝 事件总结：",
+        f"  {brief.get('summary', '(空)')}",
+        "",
+        "🎬 关键主体：",
+    ]
+    subs = brief.get("subjects", [])
+    lines.append(f"  {'、'.join(subs) if subs else '(空)'}")
+    lines += ["", "🎯 核心梗点："]
+    mps = brief.get("meme_points", [])
+    for mp in mps[:6]:
+        lines.append(f"  • {mp}")
+    if not mps:
+        lines.append("  (空)")
+    lines += ["", "🖼️ 视觉元素（来源标注：cover/user=事实，inference=推断）："]
+    for ve in brief.get("visual_elements", [])[:10]:
+        if isinstance(ve, dict):
+            lines.append(f"  • {ve.get('name','')}  [来源:{ve.get('source','?')}]  — {ve.get('detail','')[:50]}")
+        else:
+            lines.append(f"  • {ve}")
+    lines += ["", "👁️ 封面图事实："]
+    for f in brief.get("facts_from_cover", [])[:5]:
+        lines.append(f"  • {f}")
+    if not brief.get("facts_from_cover"):
+        lines.append("  (无封面或封面下载失败)")
+    lines += ["", "🤔 模型推断："]
+    infs = brief.get("inferences", [])
+    if infs:
+        for i in infs[:5]:
+            lines.append(f"  • {i}")
+    else:
+        lines.append("  (无推断)")
+    return "\n".join(lines)
+
+
+def _research_selected(
+    scheme_id: str | None,
+    user_text: str = "",
+    user_img=None,
+) -> tuple[str, Any, Any, Any, str]:
+    """调研选中方案。返回 (状态, 下拉update, 封面PIL, brief文本, 状态文本)。"""
+    s = _get_scheme(scheme_id)
+    if not s:
+        return "⚠️ 请先选择一个方案", gr.update(), None, "（请先选择方案）", "未调研"
+
+    try:
+        from modules.trending import ai_deepen_one
+        deep, method, brief = ai_deepen_one(
+            title=s["event"],
+            source=s.get("source", ""),
+            cover_url=s.get("cover_url", "") or "",
+            desc=(s.get("_desc") or ""),
+            user_text=user_text or "",
+            user_pil=user_img,
+        )
+    except TypeError:
+        # 旧签名兜底
+        try:
+            from modules.trending import ai_deepen_one
+            deep, method = ai_deepen_one(s["event"], s.get("source", ""))
+            brief = None
+        except Exception as e:
+            return f"❌ 调研失败：{e}", gr.update(), None, "（调研出错）", "失败"
+    except Exception as e:
+        return f"❌ 调研失败：{e}", gr.update(), None, "（调研出错）", "失败"
+
+    # 持久化 brief + 新方案
+    try:
+        from modules.meme_single import build_meme_prompt
+        fields: dict = {
+            "deepened_by": method,
+        }
+        if brief:
+            fields["research_brief"] = brief
+            fields["research_confidence"] = brief.get("confidence")
+            if s.get("cover_url"):
+                fields["cover_url"] = s["cover_url"]
+        # 若也出了新方案（AI 成功），一并持久化
+        if method == "ai":
+            elems_flat = [e["name"] for e in deep.get("elements", [])]
+            fields.update({
+                "role": deep["role"], "scene": deep["scene"], "elements": deep["elements"],
+                "style": deep["style"], "meme_point": deep.get("meme_point", ""),
+                "mood": deep.get("mood", ""), "composition": deep.get("composition", ""),
+                "lighting": deep.get("lighting", ""),
+                "prompt": build_meme_prompt(
+                    role=deep["role"], scene=deep["scene"], elements="\n".join(elems_flat),
+                    style=deep["style"], title="",
+                    extra=f"热榜事件：{s['event']}｜梗点：{deep.get('meme_point')}",
+                ),
+            })
+        trending.update_scheme(scheme_id, fields)
+    except Exception:
+        pass  # 持久化失败不阻断 UI 展示
+
+    # 尝试下载封面给预览
+    cover_pil = None
+    if s.get("cover_url"):
+        try:
+            from modules.event_research import download_cover
+            cover_pil = download_cover(s["cover_url"])
+        except Exception:
+            cover_pil = None
+
+    conf = (brief or {}).get("confidence", "low")
+    src_count = len((brief or {}).get("sources", [])) if brief else 0
+    status_msg = f"✅ 调研完成｜置信度={conf}｜{src_count} 个来源｜方案={method}"
+    brief_text = _format_brief_text(brief)
+    # keep 当前选中
+    update = _refresh_scheme_dropdown(keep_id=scheme_id)
+    return status_msg, update, cover_pil, brief_text, f"调研完成（{conf}）"
+
+
+def _save_research_to_elements(scheme_id: str | None) -> str:
+    """把当前方案的 research_brief.visual_elements 加入元素库。"""
+    s = _get_scheme(scheme_id)
+    if not s:
+        return "⚠️ 请先选择一个方案"
+    brief = s.get("research_brief")
+    if not brief:
+        return "⚠️ 当前方案暂无调研档案，请先点「🔍 调研并理解选中事件」"
+
+    from modules import elements
+    saved = 0
+    skipped = 0
+    for ve in brief.get("visual_elements", []):
+        if not isinstance(ve, dict):
+            continue
+        name = str(ve.get("name", "")).strip()
+        if not name:
+            continue
+        src = str(ve.get("source", ""))
+        if src == "inference":  # 推断来源默认跳过（非事实）
+            continue
+        detail = str(ve.get("detail", "")).strip()
+        try:
+            elements.save_element(name, description=f"[事件调研-{src}] {detail}")
+            saved += 1
+        except Exception:
+            skipped += 1
+
+    if saved == 0:
+        return f"⚠️ 无可用元素可入库（visual_elements 全是推断来源或为空，跳过 inference 共 {skipped} 条）"
+    msg = f"✅ 已入库 {saved} 个梗元素"
+    if skipped:
+        msg += f"，跳过 {skipped} 条（inference 推断来源）"
+    return msg
 
 
 def _get_scheme(scheme_id: str | None) -> dict | None:
@@ -964,6 +1139,31 @@ with gr.Blocks(title="Image Studio") as app:
                     scheme_dropdown = gr.Dropdown([], value=None, label="选择创作方案", scale=2)
                     scheme_join_btn = gr.Button("📋 加入下方创作区", scale=1, variant="secondary")
                 scheme_detail = gr.Textbox(label="方案详情", lines=4, interactive=False)
+
+                # —— 🔍 事件调研 Accordion（v22 新增）——
+                with gr.Accordion("🔍 事件调研（看懂热点再创作）", open=False):
+                    gr.Markdown(
+                        "💡 先把热点事件的真实内容、核心梗点、视觉元素搞清楚，"
+                        "再基于事实做创作方案。支持 B 站封面自动理解 + 用户手动喂料。"
+                    )
+                    with gr.Row():
+                        with gr.Column(scale=1):
+                            research_user_text = gr.Textbox(
+                                label="用户补充说明（可选，高优先级）",
+                                lines=3,
+                                placeholder="已知事件背景、关键信息、想强调的梗点等",
+                            )
+                            research_user_img = gr.Image(label="用户参考截图（可选）", type="pil")
+                        with gr.Column(scale=1):
+                            research_btn = gr.Button("🔍 调研并理解选中事件", variant="primary")
+                            research_cover = gr.Image(label="封面预览（只读）", interactive=False, height=160)
+                    research_brief_box = gr.Textbox(
+                        label="调研档案（summary / 梗点 / 视觉元素 / 置信度 / 来源）",
+                        lines=6, interactive=False,
+                    )
+                    with gr.Row():
+                        research_save_btn = gr.Button("📥 把调研梗元素加入元素库", variant="secondary")
+                        research_status = gr.Textbox(label="调研状态", interactive=False, scale=2)
 
             # —— 三个设计区 Tabs（角色 / 场景 / 梗元素，左右两栏范式一致）——
             DESIGN_IMG_H = 400  # 统一预览图高度（右栏主体）
@@ -1515,6 +1715,36 @@ with gr.Blocks(title="Image Studio") as app:
                          concurrency_limit=1)
     ai_deepen_btn.click(_deepen_selected, scheme_dropdown,
                         outputs=[recommend_status, scheme_dropdown, scheme_detail])
+
+    # —— 🔍 事件调研（v22 新增）——
+    research_btn.click(
+        _research_selected,
+        inputs=[scheme_dropdown, research_user_text, research_user_img],
+        outputs=[recommend_status, scheme_dropdown, research_cover, research_brief_box, research_status],
+    )
+    research_save_btn.click(
+        _save_research_to_elements,
+        inputs=[scheme_dropdown],
+        outputs=[research_status],
+    )
+    # 下拉切换时若该方案已有 brief，自动展示
+    def _on_scheme_select_with_brief(scheme_id):
+        s = _get_scheme(scheme_id)
+        detail = _format_scheme_detail(s) if s else gr.update()
+        brief_text = _format_brief_text((s or {}).get("research_brief"))
+        cover_pil = None
+        if s and s.get("cover_url"):
+            try:
+                from modules.event_research import download_cover
+                cover_pil = download_cover(s["cover_url"])
+            except Exception:
+                pass
+        return detail, brief_text, cover_pil
+    scheme_dropdown.change(
+        _on_scheme_select_with_brief, scheme_dropdown,
+        outputs=[scheme_detail, research_brief_box, research_cover],
+    )
+
     auto_timer = gr.Timer(value=3600, active=True)
     auto_timer.tick(_auto_refresh_tick,
                     outputs=[recommend_status, scheme_dropdown, scheme_detail])

@@ -98,6 +98,10 @@ def _fetch_source(source: dict) -> list[dict]:
                 "owner": (it.get("owner", {}) or {}).get("name", "").strip(),
                 "view": stat.get("view", 0),
                 "source": name,
+                # 事件调研层需要的封面 / 简介 / BVID
+                "pic": it.get("pic", "") or "",   # 封面 URL（i0.hdslb.com）
+                "desc": it.get("desc", "") or "",   # 视频简介
+                "bvid": it.get("bvid", "") or "",   # B 站视频 ID
             })
         return out
     elif name == "抖音热榜":
@@ -113,6 +117,9 @@ def _fetch_source(source: dict) -> list[dict]:
                 "position": w.get("position", 0),
                 "is_n1": w.get("is_n1", False),
                 "source": name,
+                "pic": "",   # 抖音热榜接口无封面
+                "desc": "",
+                "bvid": "",
             })
         return out
     elif name == "百度热搜":
@@ -132,6 +139,8 @@ def _fetch_source(source: dict) -> list[dict]:
                     "isTop": item.get("isTop", False),
                     "desc": item.get("desc", "").strip(),
                     "source": name,
+                    "pic": "",    # 百度热搜无封面
+                    "bvid": "",
                 })
         return out
     return []
@@ -300,20 +309,131 @@ def _validate_and_normalize(parsed: dict, title: str) -> dict:
     return merged
 
 
-def ai_deepen_one(title: str, source: str) -> tuple[dict, str]:
-    """对单条热点做 AI 深化。返回 (plan_dict, deepened_by)。"""
-    user_text = (
-        f"热榜来源：{source}\n"
-        f"热榜事件标题：{title}\n\n"
-        "请为这个热点事件设计一张梗图的完整创作方案。"
-    )
-    raw = _call_ark_chat_local(user_text)
+def ai_deepen_one(
+    title: str,
+    source: str,
+    cover_url: str = "",
+    desc: str = "",
+    user_text: str = "",
+    user_pil=None,
+    brief: dict | None = None,
+) -> tuple[dict, str, dict | None]:
+    """对单条热点做 AI 深化。先调研（拿 brief）→ 再基于 brief 出方案。
+
+    返回 (plan_dict, deepened_by, research_brief)。
+    - plan_dict: 创作方案（含 role/scene/elements/style 等）
+    - deepened_by: "ai" / "rule"
+    - research_brief: 调研档案（用于落库 + UI 展示）；调研也失败则为 None
+
+    兼容旧调用签名（只传 title/source）：cover_url/desc 为空时，会走文本归纳；
+    调 app.py 里的旧调用点不用改。
+    """
+    from modules import event_research
+
+    # 1. 调研（若调用方没传 brief，自动做）
+    if brief is None:
+        brief = event_research.research_event(
+            title=title,
+            source=source,
+            cover_url=cover_url or "",
+            desc=desc or "",
+            user_text=user_text or "",
+            user_pil=user_pil,
+        )
+    else:
+        brief = dict(brief)
+
+    # 2. 基于 brief 出方案
+    brief_summary = brief.get("summary", "")
+    brief_subjects = brief.get("subjects", [])
+    brief_meme_points = brief.get("meme_points", [])
+    brief_visuals = brief.get("visual_elements", [])
+    brief_facts = brief.get("facts_from_cover", [])
+    brief_conf = brief.get("confidence", "low")
+
+    user_lines = [
+        f"热榜来源：{source}",
+        f"热榜事件标题：{title}",
+        f"调研置信度：{brief_conf}",
+        "",
+        "【已知事实（必须优先使用）】",
+    ]
+    if brief_facts:
+        user_lines.append(f"封面图事实：{'；'.join(brief_facts)}")
+    if brief_summary:
+        user_lines.append(f"事件总结：{brief_summary}")
+    if brief_subjects:
+        user_lines.append(f"关键主体：{'；'.join(brief_subjects)}")
+    if brief_visuals:
+        visual_desc = []
+        for ve in brief_visuals:
+            if isinstance(ve, dict):
+                visual_desc.append(f"{ve.get('name')}（来源:{ve.get('source','?')}，{ve.get('detail','')}）")
+            else:
+                visual_desc.append(str(ve))
+        user_lines.append(f"视觉元素（来源标注！cover=事实，inference=推断）：{'；'.join(visual_desc)}")
+    if brief_meme_points:
+        user_lines.append(f"梗点方向：{'；'.join(brief_meme_points)}")
+    if user_text.strip():
+        user_lines.append(f"【用户补充事实（最高优先级）】{user_text.strip()}")
+    user_lines += [
+        "",
+        "请为这个热点事件设计一张梗图的完整创作方案。",
+        "硬性约束：方案中的 role / scene / elements 必须能从上面的已知事实里找到依据，",
+        "优先使用 cover / user 来源的事实，inference 来源仅作参考。",
+        "禁止编造泛化元素如「热榜标识」「UP主彩蛋」这类无法溯源的内容。",
+        "风格必须从系统预设清单选一个（输出 style 字段）。",
+    ]
+
+    raw = _call_ark_chat_local("\n".join(user_lines))
     if raw is None:
-        return _rule_deepen(title, source), "rule"
+        # AI 失败 → 规则兜底：基于 brief 而不是裸标题
+        plan = _rule_deepen_from_brief(title, source, brief)
+        return plan, "rule", brief
     parsed = ark_chat.extract_json(raw)
     if parsed is None:
-        return _rule_deepen(title, source), "rule"
-    return _validate_and_normalize(parsed, title), "ai"
+        plan = _rule_deepen_from_brief(title, source, brief)
+        return plan, "rule", brief
+    plan = _validate_and_normalize(parsed, title)
+    return plan, "ai", brief
+
+
+def _rule_deepen_from_brief(title: str, source: str, brief: dict) -> dict:
+    """AI 失败时基于 brief 做规则兜底（不再用泛化的「热榜标识」）。"""
+    summary = brief.get("summary", "")
+    subjects = brief.get("subjects", [])
+    visuals = brief.get("visual_elements", [])
+    meme_points = brief.get("meme_points", [])
+
+    role = subjects[0] if subjects else "热点主角（需卡通化）"
+    scene = summary[:40] if summary else f"{source}热榜场景"
+
+    elements: list[dict] = []
+    for ve in visuals[:5]:
+        if isinstance(ve, dict):
+            elements.append({
+                "name": ve.get("name", ""),
+                "meaning": ve.get("detail", "")[:30] if ve.get("detail") else ve.get("source", ""),
+                "position": "画面中",
+            })
+    for mp in meme_points[:2]:
+        if mp and not any(str(e.get("meaning", "")) == str(mp) for e in elements):
+            elements.append({"name": str(mp)[:12], "meaning": "热点梗点", "position": "画面角落"})
+    if not elements:
+        elements.append({"name": f"「{title[:8]}」彩蛋", "meaning": "事件关键彩蛋", "position": "画面显著位置"})
+
+    style = DEFAULT_STYLE
+    merged = {
+        "role": role,
+        "scene": scene,
+        "elements": elements,
+        "style": style,
+        "meme_point": meme_points[0] if meme_points else f"「{title[:15]}」热点",
+        "mood": "热点梗图氛围",
+        "composition": "居中主体构图",
+        "lighting": "清晰明亮",
+    }
+    return merged
 
 
 # ============================================================
@@ -344,7 +464,17 @@ def build_schemas(hotspots: list[dict], ai_deepen: bool = False) -> tuple[list[d
             continue
 
         if ai_deepen:
-            deep, method = ai_deepen_one(title, h.get("source", ""))
+            try:
+                deep, method, brief = ai_deepen_one(
+                    title=title,
+                    source=h.get("source", ""),
+                    cover_url=h.get("pic", "") or "",
+                    desc=h.get("desc", "") or "",
+                )
+            except TypeError:
+                # 旧签名兼容（极稳妥兜底）
+                deep, method = ai_deepen_one(title, h.get("source", ""))
+                brief = None
             if method == "ai":
                 ai_count += 1
             else:
@@ -352,6 +482,7 @@ def build_schemas(hotspots: list[dict], ai_deepen: bool = False) -> tuple[list[d
         else:
             deep = _rule_deepen(title, h.get("source", ""))
             method = "rule"
+            brief = None
             rule_count += 1
 
         elements_flat = [e["name"] for e in deep.get("elements", [])]
@@ -365,6 +496,23 @@ def build_schemas(hotspots: list[dict], ai_deepen: bool = False) -> tuple[list[d
         )
 
         scheme_id = _scheme_id(title, h.get("source", ""))
+
+        # 调研字段（brief 由 ai_deepen_one 返回，或手动补一个无调研 brief）
+        if brief is None:
+            # 纯规则路径 → 轻量调研
+            try:
+                from modules import event_research
+                brief = event_research.research_event(
+                    title=title, source=h.get("source", ""),
+                    cover_url=h.get("pic", "") or "",
+                    desc=h.get("desc", "") or "",
+                )
+            except Exception:
+                brief = None
+
+        research_brief_value = brief if brief else None
+        research_conf = (brief or {}).get("confidence", "low") if brief else None
+        cover_url_value = h.get("pic", "") or ""
 
         schemes.append({
             "id": scheme_id,
@@ -383,6 +531,10 @@ def build_schemas(hotspots: list[dict], ai_deepen: bool = False) -> tuple[list[d
             "hot_value": h.get("hot_value") or h.get("view") or 0,
             "generated": False,
             "deepened_by": method,
+            # 事件调研层字段
+            "research_brief": research_brief_value,
+            "research_confidence": research_conf,
+            "cover_url": cover_url_value,
             "created_at": ts,
             "updated_at": ts,
         })
