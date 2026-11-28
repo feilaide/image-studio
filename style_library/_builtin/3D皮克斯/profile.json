@@ -1,0 +1,22 @@
+{
+  "id": "builtin_3D皮克斯",
+  "name": "3D皮克斯",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "3D 皮克斯风格，圆润可爱的卡通造型，柔和的体积光渲染，饱满的色彩，画面精致而富有温馨幽默感",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}

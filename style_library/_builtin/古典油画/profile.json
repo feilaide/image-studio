@@ -1,0 +1,22 @@
+{
+  "id": "builtin_古典油画",
+  "name": "古典油画",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "古典油画风格，厚重堆叠的油画颜料与清晰可见的笔触，画布肌理明显，色彩浓郁深沉，暖棕色调主导，强烈的明暗光影对比，伦勃朗式古典绘画质感，整体呈现手绘油画而非照片",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}

@@ -1,0 +1,22 @@
+{
+  "id": "builtin_赛博朋克",
+  "name": "赛博朋克",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "赛博朋克风格，霓虹灯光与深蓝紫色调，金属和玻璃材质，未来都市感，强烈的对比光效和高科技氛围",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}

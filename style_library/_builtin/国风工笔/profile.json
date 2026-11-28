@@ -1,0 +1,22 @@
+{
+  "id": "builtin_国风工笔",
+  "name": "国风工笔",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "中国传统工笔画风格，线条细腻勾勒，色彩典雅庄重，带有水墨画韵味和东方美学意境",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}

@@ -1,0 +1,22 @@
+{
+  "id": "builtin_电影感",
+  "name": "电影感",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "电影大片质感，宽画幅构图，高对比度冷暖光影，专业电影级调色，画面具有故事性和临场感",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}

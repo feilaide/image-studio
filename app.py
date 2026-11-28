@@ -8,7 +8,7 @@ from typing import Any
 import gradio as gr
 from PIL import Image
 
-from modules import ark_client, ark_chat, stylize, meme, meme_single, caption, trending, elements
+from modules import ark_client, ark_chat, stylize, meme, meme_single, caption, trending, elements, style_lab
 from modules.ark_client import ArkVisionError
 from modules.color_adjust import adjust
 from modules.meme import MemeError
@@ -17,9 +17,10 @@ from modules.stylize import StylizeError
 BASE_DIR = Path(__file__).parent
 OUTPUTS_DIR = BASE_DIR / "outputs"
 PRESETS = json.loads((BASE_DIR / "presets" / "filters.json").read_text(encoding="utf-8"))
-STYLES = json.loads((BASE_DIR / "presets" / "styles.json").read_text(encoding="utf-8"))
 MEME_TEMPLATES = json.loads((BASE_DIR / "presets" / "meme_templates.json").read_text(encoding="utf-8"))
 KEYS = ["brightness", "contrast", "saturation", "temperature", "sharpness", "vignette"]
+
+# 风格库：启动时 ensure_lab() 确保目录 + 内置迁移（延迟到 Blocks 构建时）
 
 
 # ============================================================
@@ -80,8 +81,11 @@ def stylize_image(img, style_name, mode, extra):
     if img is None:
         gr.Warning("请先上传图片")
         raise gr.Error("请先上传图片再执行风格渲染")
-    style_cfg = STYLES.get(style_name, {})
-    style_prompt = style_cfg.get("prompt", style_name)
+    try:
+        style_prompt = style_lab.get_style_prompt(style_name)
+    except style_lab.StyleLabError as e:
+        gr.Warning(str(e))
+        return gr.update(), f"❌ 风格不存在：{e}"
     try:
         result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode)
     except StylizeError as e:
@@ -842,10 +846,21 @@ with gr.Blocks(title="Image Studio") as app:
 
         # —— Tab 2：风格渲染 ——
         with gr.Tab("风格渲染", id="style"):
+            # 先 ensure_lab()，确保内置风格已迁移、list_styles 可用
+            style_lab.ensure_lab()
+
+            style_list_init = style_lab.list_styles()
+            style_names_init = [s["name"] for s in style_list_init]
+            style_default_init = style_names_init[0] if style_names_init else None
+
             with gr.Row():
                 with gr.Column():
                     style_in_img = gr.Image(type="pil", label="上传图片")
-                    style_dropdown = gr.Dropdown(list(STYLES), value=list(STYLES)[0], label="选择风格")
+                    style_dropdown = gr.Dropdown(
+                        choices=style_names_init,
+                        value=style_default_init,
+                        label="选择风格（内置 + 我的专属风格）",
+                    )
                     style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
                                           info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
                     style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
@@ -856,6 +871,27 @@ with gr.Blocks(title="Image Studio") as app:
                     style_send_btn = gr.Button("↩️ 送回调色（载入智能调色标签页）")
                     style_save_btn = gr.Button("💾 保存到 outputs")
                     style_save_info = gr.Textbox(label="保存状态", interactive=False)
+
+            # —— 我的风格创作（默认折叠）——
+            with gr.Accordion("🎨 我的风格创作（上传参考图，AI 提炼成专属风格档案）", open=False):
+                with gr.Row():
+                    with gr.Column(scale=2):
+                        new_style_name = gr.Textbox(label="风格名称", placeholder="例：我的赛博霓虹风")
+                        new_style_desc = gr.Textbox(label="风格定位 / 想法", lines=2,
+                                                    placeholder="一句话：想做什么风格？")
+                        new_style_refs = gr.File(
+                            label="参考图（1~N 张，多图紧凑缩略）",
+                            file_count="multiple", file_types=["image"],
+                        )
+                        new_style_hint = gr.Textbox(label="补充说明（可选）", lines=2,
+                                                     placeholder="例：希望偏冷色调、线条明显、未来感")
+                    with gr.Column(scale=1):
+                        new_style_ai_btn = gr.Button("✨ AI 提炼并保存风格", variant="primary")
+                        new_style_manual_btn = gr.Button("📝 仅用文字创建风格", variant="secondary")
+                        # 手动创建也需要 style_prompt 输入
+                        new_style_manual_prompt = gr.Textbox(label="风格 prompt（80~150 字，可直接用于生图）",
+                                                              lines=4, placeholder="例：...风格，...色调，...光影...")
+                        new_style_status = gr.Textbox(label="状态", interactive=False)
 
         # —— Tab 3：梗图工坊 ——
         with gr.Tab("梗图工坊", id="meme"):
@@ -1086,6 +1122,72 @@ with gr.Blocks(title="Image Studio") as app:
                         outputs=[style_out_img, style_status])
     style_send_btn.click(send_to_color, style_out_img, outputs=[in_img, main_tabs])
     style_save_btn.click(save_stylize, [style_out_img, style_dropdown], style_save_info)
+
+    # —— 我的风格创作（新增自定义风格 → 下拉自动刷新 + 选上）——
+    def _refresh_style_dropdown(keep_name: str | None = None) -> gr.update:
+        names = [s["name"] for s in style_lab.list_styles()]
+        value = keep_name if keep_name and keep_name in names else (names[0] if names else None)
+        return gr.update(choices=names, value=value)
+
+    def _do_new_style_ai(name, desc, refs, hint):
+        if not name or not name.strip():
+            gr.Warning("请填写风格名称")
+            return gr.update(), "⚠️ 请先填写风格名称"
+        pil_list = _gr_files_to_pil_list(refs)
+        if not pil_list:
+            gr.Warning("请至少上传一张参考图（或改用「仅用文字创建风格」）")
+            return gr.update(), "⚠️ 请上传参考图"
+        gr.Info("✨ AI 正在看图提炼风格（方舟多模态视觉模型）...")
+        try:
+            profile = style_lab.extract_style_from_images(
+                name=name.strip(),
+                description=desc.strip(),
+                pil_images=pil_list,
+                user_hint=hint.strip(),
+            )
+        except style_lab.StyleLabError as e:
+            gr.Warning(str(e))
+            return gr.update(), f"❌ AI 提炼风格失败：{e}"
+        dropdown_update = _refresh_style_dropdown(profile["name"])
+        return dropdown_update, (
+            f"✅ 已保存风格「{profile['name']}」（source={profile['source']}）\n"
+            f"prompt 长度={len(profile.get('style_prompt', ''))}｜参考图 {len(profile.get('reference_filenames', []))} 张\n"
+            f"已自动在上方下拉选中它，可直接试渲染。"
+        )
+
+    def _do_new_style_manual(name, desc, manual_prompt):
+        if not name or not name.strip():
+            gr.Warning("请填写风格名称")
+            return gr.update(), "⚠️ 请先填写风格名称"
+        if not manual_prompt or not manual_prompt.strip():
+            gr.Warning("请填写风格 prompt")
+            return gr.update(), "⚠️ 请填写风格 prompt（80~150 字，可直接用于生图）"
+        try:
+            profile = style_lab.create_style_manual(
+                name=name.strip(),
+                description=desc.strip(),
+                style_prompt=manual_prompt.strip(),
+            )
+        except style_lab.StyleLabError as e:
+            gr.Warning(str(e))
+            return gr.update(), f"❌ 创建失败：{e}"
+        dropdown_update = _refresh_style_dropdown(profile["name"])
+        return dropdown_update, (
+            f"✅ 已保存风格「{profile['name']}」（source=manual）\n"
+            f"prompt 长度={len(manual_prompt.strip())}｜已自动在上方下拉选中。"
+        )
+
+    new_style_ai_btn.click(
+        _do_new_style_ai,
+        inputs=[new_style_name, new_style_desc, new_style_refs, new_style_hint],
+        outputs=[style_dropdown, new_style_status],
+        concurrency_limit=1,
+    )
+    new_style_manual_btn.click(
+        _do_new_style_manual,
+        inputs=[new_style_name, new_style_desc, new_style_manual_prompt],
+        outputs=[style_dropdown, new_style_status],
+    )
 
     # —— 梗图工坊：三个设计区（角色 / 场景 / 梗元素）——
 

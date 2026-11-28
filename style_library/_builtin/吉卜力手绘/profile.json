@@ -1,0 +1,22 @@
+{
+  "id": "builtin_吉卜力手绘",
+  "name": "吉卜力手绘",
+  "type": "builtin",
+  "parent": null,
+  "description": "",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "吉卜力工作室手绘动画风格，温暖的水彩质感，柔和的色调过渡，丰富的自然细节，梦幻而富有故事感的画面氛围",
+  "reference_filenames": [],
+  "source": "migrated",
+  "created_at": "2026-11-28T13:13:45",
+  "updated_at": "2026-11-28T13:13:45",
+  "version": 1
+}
