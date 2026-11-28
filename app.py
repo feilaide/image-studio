@@ -131,24 +131,37 @@ def upload_character(img, name):
 # —— 设计区辅助函数 ——
 
 def _gr_files_to_pil_list(files) -> list[Image.Image]:
-    """把 gr.File 返回值（bytes/PIL/FileData）统一转成 list[PIL.Image]。"""
+    """把 gr.File / gr.Gallery 回调值统一转成 list[PIL.Image]。
+
+    兼容 Gradio 6.x 默认 filepath 字符串、FileData(.path)、os.PathLike、
+    bytes/bytearray、带 .read() 的类文件对象、以及 PIL.Image。
+    非列表先归一为单元素列表；逐项 try/except，单坏项跳过不影响其他。
+    """
     import io
     result: list[Image.Image] = []
     if not files:
         return result
-    raw = files if isinstance(files, list) else [files]
+    raw = files if isinstance(files, (list, tuple)) else [files]
     for item in raw:
         try:
             if isinstance(item, Image.Image):
-                result.append(item)
+                result.append(item.copy())
             elif isinstance(item, (bytes, bytearray)):
-                result.append(Image.open(io.BytesIO(item)).copy())
-            elif hasattr(item, "read"):
+                with Image.open(io.BytesIO(item)) as im:
+                    result.append(im.copy())
+            elif hasattr(item, "read") and not isinstance(item, (str, bytes)):
+                # 类文件对象：先读成 bytes 再包装（避免 Image.open 直接读不可重放）
                 data = item.read()
                 if isinstance(data, bytes):
-                    result.append(Image.open(io.BytesIO(data)).copy())
+                    with Image.open(io.BytesIO(data)) as im:
+                        result.append(im.copy())
+            else:
+                # str / PathLike / FileData：统一取 .path（FileData.path 属性）或自身当路径
+                path = getattr(item, "path", item)
+                with Image.open(path) as im:
+                    result.append(im.copy())
         except Exception:
-            pass
+            continue
     return result
 
 
@@ -850,16 +863,19 @@ with gr.Blocks(title="Image Studio") as app:
             style_lab.ensure_lab()
 
             style_list_init = style_lab.list_styles()
-            style_names_init = [s["name"] for s in style_list_init]
-            style_default_init = style_names_init[0] if style_names_init else None
+            # 用 indented_name 展示层级，但真实值仍用原始 name（Dropdown choices=[(显示名, 真实名)]）
+            style_choices_init = [
+                (style_lab.indented_name(s), s["name"]) for s in style_list_init
+            ]
+            style_default_init = style_list_init[0]["name"] if style_list_init else None
 
             with gr.Row():
                 with gr.Column():
                     style_in_img = gr.Image(type="pil", label="上传图片")
                     style_dropdown = gr.Dropdown(
-                        choices=style_names_init,
+                        choices=style_choices_init,
                         value=style_default_init,
-                        label="选择风格（内置 + 我的专属风格）",
+                        label="选择风格（内置 + 专属风格，缩进表示子风格）",
                     )
                     style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
                                           info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
@@ -892,6 +908,43 @@ with gr.Blocks(title="Image Studio") as app:
                         new_style_manual_prompt = gr.Textbox(label="风格 prompt（80~150 字，可直接用于生图）",
                                                               lines=4, placeholder="例：...风格，...色调，...光影...")
                         new_style_status = gr.Textbox(label="状态", interactive=False)
+
+                # —— 子风格延展（基于已有风格做系列）——
+                with gr.Row():
+                    with gr.Column(scale=2):
+                        child_parent_dropdown = gr.Dropdown(
+                            choices=[s["name"] for s in style_list_init],
+                            value=style_default_init,
+                            label="父风格（从全部风格选，含内置与自定义）",
+                        )
+                        child_name = gr.Textbox(label="子风格名称", placeholder="例：日系动漫·赛博霓虹")
+                        child_variation = gr.Textbox(
+                            label="差异化描述（必填：与父风格的不同）",
+                            lines=3,
+                            placeholder="例：霓虹紫红主色 + 金属机械材质 + 未来都市背景",
+                        )
+                        child_refs = gr.File(
+                            label="参考图（可选，1~N 张）",
+                            file_count="multiple", file_types=["image"],
+                        )
+                        child_hint = gr.Textbox(label="补充说明（可选）", lines=2)
+                        child_gen_btn = gr.Button("🎨✨ 生成子风格（系列）", variant="primary")
+                        child_status = gr.Textbox(label="状态", interactive=False)
+
+            # —— 结果反哺与重新提炼（风格渲染结果区）——
+            with gr.Accordion("🔁 结果反哺 & 风格养成", open=False):
+                with gr.Row():
+                    with gr.Column():
+                        fb_target_dropdown = gr.Dropdown(
+                            choices=[s["name"] for s in style_list_init],
+                            value=style_default_init,
+                            label="目标风格（把当前结果反哺给它）",
+                        )
+                    with gr.Column():
+                        fb_feedback_btn = gr.Button("📥 把当前结果加入参考图", variant="secondary")
+                        fb_refine_btn = gr.Button("🪄 基于参考图重新提炼风格档案", variant="secondary")
+                    with gr.Column():
+                        fb_status = gr.Textbox(label="反哺状态", interactive=False)
 
         # —— Tab 3：梗图工坊 ——
         with gr.Tab("梗图工坊", id="meme"):
@@ -1125,9 +1178,10 @@ with gr.Blocks(title="Image Studio") as app:
 
     # —— 我的风格创作（新增自定义风格 → 下拉自动刷新 + 选上）——
     def _refresh_style_dropdown(keep_name: str | None = None) -> gr.update:
-        names = [s["name"] for s in style_lab.list_styles()]
-        value = keep_name if keep_name and keep_name in names else (names[0] if names else None)
-        return gr.update(choices=names, value=value)
+        names = style_lab.list_styles()
+        choices = [(style_lab.indented_name(s), s["name"]) for s in names]
+        value = keep_name if keep_name and any(s["name"] == keep_name for s in names) else (names[0]["name"] if names else None)
+        return gr.update(choices=choices, value=value)
 
     def _do_new_style_ai(name, desc, refs, hint):
         if not name or not name.strip():
@@ -1187,6 +1241,95 @@ with gr.Blocks(title="Image Studio") as app:
         _do_new_style_manual,
         inputs=[new_style_name, new_style_desc, new_style_manual_prompt],
         outputs=[style_dropdown, new_style_status],
+    )
+
+    # —— 子风格延展 ——
+    def _do_child_style(parent_name, child_n, variation_desc, refs, hint):
+        if not parent_name:
+            gr.Warning("请选父风格")
+            return gr.update(), "⚠️ 请先选择父风格"
+        if not child_n or not child_n.strip():
+            gr.Warning("请填子风格名称")
+            return gr.update(), "⚠️ 请填写子风格名称"
+        if not variation_desc or not variation_desc.strip():
+            gr.Warning("请填差异化描述")
+            return gr.update(), "⚠️ 请填写差异化描述（与父风格的不同）"
+        gr.Info("🎨✨ 正在生成子风格（方舟多模态，保留父风格共性基因 + 差异化）...")
+        pil_list = _gr_files_to_pil_list(refs)
+        try:
+            profile, fallback = style_lab.extend_child_style(
+                parent_name=parent_name.strip(),
+                child_name=child_n.strip(),
+                variation_desc=variation_desc.strip(),
+                pil_images=pil_list or None,
+                user_hint=(hint or "").strip(),
+            )
+        except style_lab.StyleLabError as e:
+            gr.Warning(str(e))
+            return gr.update(), f"❌ 创建子风格失败：{e}"
+        fb_tag = "（⚠️ 规则兜底生成，可后续重新提炼）" if fallback else ""
+        msg = (
+            f"✅ 已创建子风格「{profile['name']}」{fb_tag}\n"
+            f"parent={parent_name}｜lineage={' → '.join(profile['lineage'])}\n"
+            f"source={profile['source']}｜prompt 长度={len(profile.get('style_prompt', ''))}"
+        )
+        dropdown_update = _refresh_style_dropdown(profile["name"])
+        # 同步刷新父风格下拉与反哺目标下拉
+        try:
+            new_names = [s["name"] for s in style_lab.list_styles()]
+            child_parent_dropdown_update = gr.update(choices=new_names, value=parent_name.strip())
+            fb_target_dropdown_update = gr.update(choices=new_names, value=profile["name"])
+        except Exception:
+            child_parent_dropdown_update = gr.update()
+            fb_target_dropdown_update = gr.update()
+        return dropdown_update, child_parent_dropdown_update, fb_target_dropdown_update, msg
+
+    child_gen_btn.click(
+        _do_child_style,
+        inputs=[child_parent_dropdown, child_name, child_variation, child_refs, child_hint],
+        outputs=[style_dropdown, child_parent_dropdown, fb_target_dropdown, child_status],
+        concurrency_limit=1,
+    )
+
+    # —— 结果反哺 & 重新提炼 ——
+    def _do_feedback(target_name, result_img):
+        if not target_name:
+            return "⚠️ 请选目标风格"
+        if result_img is None:
+            return "⚠️ 先生成风格化结果再反哺"
+        try:
+            p = style_lab.feedback_image(target_name.strip(), result_img)
+        except style_lab.StyleLabError as e:
+            gr.Warning(str(e))
+            return f"❌ 反哺失败：{e}"
+        ref_count = len(p.get("reference_filenames", []))
+        return f"✅ 已把当前结果加入「{p['name']}」参考图（共 {ref_count} 张）"
+
+    fb_feedback_btn.click(
+        _do_feedback,
+        inputs=[fb_target_dropdown, style_out_img],
+        outputs=fb_status,
+    )
+
+    def _do_refine(target_name):
+        if not target_name:
+            return gr.update(), "⚠️ 请选目标风格"
+        gr.Info("🪄 正在基于参考图重新提炼风格档案（方舟多模态）...")
+        try:
+            p = style_lab.refine_from_references(target_name.strip())
+        except style_lab.StyleLabError as e:
+            gr.Warning(str(e))
+            return gr.update(), f"❌ 重新提炼失败：{e}"
+        return gr.update(), (
+            f"✅ 已刷新「{p['name']}」档案｜source={p['source']}｜"
+            f"prompt 长度={len(p.get('style_prompt', ''))}｜version={p.get('version')}"
+        )
+
+    fb_refine_btn.click(
+        _do_refine,
+        inputs=[fb_target_dropdown],
+        outputs=[fb_status],
+        concurrency_limit=1,
     )
 
     # —— 梗图工坊：三个设计区（角色 / 场景 / 梗元素）——

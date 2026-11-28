@@ -33,6 +33,10 @@ BUILTIN_DIR = LIB_DIR / "_builtin"
 CUSTOM_DIR = LIB_DIR / "_custom"
 LEGACY_STYLES_PATH = BASE_DIR / "presets" / "styles.json"
 
+# 动态读取，支持测试时 monkey-patch 模块级常量
+def _LEGACY() -> Path:
+    return globals()["LEGACY_STYLES_PATH"]
+
 MAX_REF_LONG_EDGE = 1024  # 参考图长边上限
 REF_JPEG_QUALITY = 88
 
@@ -170,10 +174,11 @@ def migrate_builtin_styles() -> int:
     """从 presets/styles.json 迁移 8 个内置风格到 _builtin/。
     已存在的跳过，不重复迁移。返回本次迁移数量。"""
     ensure_dirs()
-    if not LEGACY_STYLES_PATH.exists():
+    legacy_path = _LEGACY()
+    if not legacy_path.exists():
         return 0
     try:
-        legacy = json.loads(LEGACY_STYLES_PATH.read_text(encoding="utf-8"))
+        legacy = json.loads(legacy_path.read_text(encoding="utf-8"))
     except Exception:
         return 0
 
@@ -190,9 +195,11 @@ def migrate_builtin_styles() -> int:
             "parent": None,
             "description": cfg.get("description", ""),
             "features": {k: [] for k in FEATURE_KEYS},
+            "variation_features": {k: [] for k in FEATURE_KEYS},
             "style_prompt": cfg.get("prompt", style_name),
             "reference_filenames": [],
             "source": "migrated",
+            "lineage": [style_name],
             "created_at": _now_iso(),
             "updated_at": _now_iso(),
             "version": 1,
@@ -213,46 +220,100 @@ def ensure_lab() -> None:
 # ============================================================
 
 def list_styles() -> list[dict]:
-    """返回全部风格档案的简要列表，内置在前、自定义在后，按名称排序。
-    每项至少含 name, type, parent, description；可选含 style_prompt（预览用）。"""
+    """返回全部风格档案的简要列表。
+
+    排序：先内置按深度优先（顶级父在前、子紧随其后），再自定义同样深度优先。
+    每项含 name, type, parent, description, lineage, has_children。
+    """
     ensure_lab()
-    result: list[dict] = []
+    # 先收集全部 parent→[child] 映射 + 顶级列表
+    all_profiles: list[dict] = []
     for type_, base in (("builtin", BUILTIN_DIR), ("custom", CUSTOM_DIR)):
         if not base.exists():
             continue
-        for child in sorted(base.iterdir()):
+        for child in base.iterdir():
             if not child.is_dir():
                 continue
-            profile_path = child / "profile.json"
-            if not profile_path.exists():
+            pp = child / "profile.json"
+            if not pp.exists():
                 continue
             try:
-                data = json.loads(profile_path.read_text(encoding="utf-8"))
+                data = json.loads(pp.read_text(encoding="utf-8"))
             except Exception:
                 continue
-            result.append({
-                "name": data.get("name", child.name),
-                "type": data.get("type", type_),
-                "parent": data.get("parent"),
-                "description": data.get("description", ""),
+            all_profiles.append(data)
+
+    children_map: dict[str, list[str]] = {}  # parent_name → [child_names]
+    for p in all_profiles:
+        parent = p.get("parent")
+        if parent:
+            children_map.setdefault(parent, []).append(p["name"])
+
+    def _depth_first_roots(roots: list[str]) -> list[dict]:
+        """给定顶级风格名列表，深度优先返回简要 dict 列表。"""
+        out: list[dict] = []
+        seen: set[str] = set()
+
+        def _walk(name: str):
+            if name in seen:
+                return
+            seen.add(name)
+            prof = next((p for p in all_profiles if p.get("name") == name), None)
+            if prof is None:
+                return
+            out.append({
+                "name": prof.get("name"),
+                "type": prof.get("type"),
+                "parent": prof.get("parent"),
+                "description": prof.get("description", ""),
+                "lineage": prof.get("lineage", [name]),
+                "has_children": bool(children_map.get(name)),
             })
-    # 内置在前，各自按名称排序
-    builtin = sorted([s for s in result if s["type"] == "builtin"], key=lambda s: s["name"])
-    custom = sorted([s for s in result if s["type"] == "custom"], key=lambda s: s["name"])
-    return builtin + custom
+            for child_name in sorted(children_map.get(name, [])):
+                _walk(child_name)
+
+        for r in roots:
+            _walk(r)
+        return out
+
+    builtin_roots = sorted([p["name"] for p in all_profiles if p.get("type") == "builtin" and not p.get("parent")])
+    custom_roots = sorted([p["name"] for p in all_profiles if p.get("type") == "custom" and not p.get("parent")])
+    return _depth_first_roots(builtin_roots) + _depth_first_roots(custom_roots)
+
+
+def indented_name(profile_or_dict: dict) -> str:
+    """顶级返回原名；子风格返回缩进形式（深度≥2 按层级加符号）。"""
+    lineage = profile_or_dict.get("lineage") or [profile_or_dict.get("name", "")]
+    depth = len(lineage)
+    name = profile_or_dict.get("name", "")
+    if depth <= 1:
+        return name
+    prefix = "  " * (depth - 1) + "└─ "
+    return prefix + name
+
+
+def get_children(name: str) -> list[dict]:
+    """返回所有直接子风格的简要 profile 列表。"""
+    return [p for p in list_styles() if p.get("parent") == name]
 
 
 def get_style(name: str) -> dict:
-    """按名称取完整 profile dict。找不到抛 StyleLabError。"""
+    """按名称取完整 profile dict。找不到抛 StyleLabError。
+
+    v20 兼容：自动补全 variation_features、lineage、parent 字段。"""
     ensure_lab()
     found = _find_style_dir(name)
     if found is None:
         raise StyleLabError(f"风格「{name}」不存在")
     type_, dir_path = found
     profile = _load_profile(dir_path)
-    # 校验 features 完整
+    # 兼容补全
     profile.setdefault("features", {k: [] for k in FEATURE_KEYS})
     profile["features"] = _ensure_features_complete(profile["features"])
+    profile.setdefault("variation_features", {k: [] for k in FEATURE_KEYS})
+    profile["variation_features"] = _ensure_features_complete(profile["variation_features"])
+    profile.setdefault("parent", None)
+    profile.setdefault("lineage", [profile.get("name", name)])
     return profile
 
 
@@ -290,9 +351,11 @@ def create_style_manual(name: str, description: str, style_prompt: str) -> dict:
         "parent": None,
         "description": description.strip(),
         "features": {k: [] for k in FEATURE_KEYS},
+        "variation_features": {k: [] for k in FEATURE_KEYS},
         "style_prompt": style_prompt.strip(),
         "reference_filenames": [],
         "source": "manual",
+        "lineage": [name.strip()],
         "created_at": now,
         "updated_at": now,
         "version": 1,
@@ -302,7 +365,7 @@ def create_style_manual(name: str, description: str, style_prompt: str) -> dict:
 
 
 def update_style(name: str, fields: dict) -> dict:
-    """更新自定义风格的 description / style_prompt / features。
+    """更新自定义风格的 description / style_prompt / features / variation_features。
     内置风格抛 StyleLabError；更新后刷新 updated_at。"""
     ensure_lab()
     found = _find_style_dir(name)
@@ -313,13 +376,13 @@ def update_style(name: str, fields: dict) -> dict:
         raise StyleLabError("内置风格不可修改")
 
     profile = _load_profile(dir_path)
-    updatable = {"description", "style_prompt", "features"}
+    updatable = {"description", "style_prompt", "features", "variation_features"}
     now = _now_iso()
     changed = False
     for k, v in fields.items():
         if k in updatable:
-            if k == "features":
-                profile["features"] = _ensure_features_complete(v)
+            if k in ("features", "variation_features"):
+                profile[k] = _ensure_features_complete(v)
             elif isinstance(v, str):
                 profile[k] = v.strip()
             else:
@@ -334,7 +397,8 @@ def update_style(name: str, fields: dict) -> dict:
 
 
 def delete_style(name: str) -> None:
-    """删除自定义风格（整个文件夹）。内置风格抛 StyleLabError。不存在也抛。"""
+    """删除自定义风格（整个文件夹）。
+    内置风格抛 StyleLabError；有子风格的父也抛 StyleLabError（请先删子）。"""
     ensure_lab()
     found = _find_style_dir(name)
     if found is None:
@@ -342,6 +406,8 @@ def delete_style(name: str) -> None:
     type_, dir_path = found
     if type_ == "builtin":
         raise StyleLabError("内置风格不可删除")
+    if get_children(name):
+        raise StyleLabError("该风格存在子风格，请先删除其全部子风格")
     if dir_path.exists():
         shutil.rmtree(dir_path, ignore_errors=True)
 
@@ -485,9 +551,11 @@ def extract_style_from_images(
         "parent": None,
         "description": desc_from_ai,
         "features": features,
+        "variation_features": {k: [] for k in FEATURE_KEYS},
         "style_prompt": style_prompt,
         "reference_filenames": ref_filenames,
         "source": "ai_extract",
+        "lineage": [name.strip()],
         "created_at": now,
         "updated_at": now,
         "version": 1,
@@ -497,13 +565,388 @@ def extract_style_from_images(
 
 
 # ============================================================
-# 渲染 prompt 构建（为 v21 继承预留）
+# 渲染 prompt 构建（v21 继承后：子风格已是融合快照，零额外成本）
 # ============================================================
 
 def build_render_prompt(name: str, extra: str = "") -> str:
-    """本版本直接返回风格 style_prompt；extra 非空时安全拼接。
-    为 v21 风格继承统一入口预留。"""
+    """直接返回该风格自己的 style_prompt（子风格已是融合快照，不向上递归、不调 API）。
+    extra 非空时末尾安全拼接。"""
     prompt = get_style_prompt(name)
     if extra and extra.strip():
         prompt = f"{prompt}。{extra.strip()}"
     return prompt
+
+
+# ============================================================
+# 子风格延展 / 继承谱系
+# ============================================================
+
+_CHILD_EXTEND_SYSTEM = """你是资深游戏 / 影视美术总监，擅长在同一大画风下设计同源、可辨识又各具主题的系列风格。
+
+输入会给出：父风格的完整风格描述（共性基因）、用户希望的差异化方向、可选参考图。
+
+硬性要求：
+- 必须保留父风格的核心识别特征（让观众一眼认出属于同一大画风）
+- 只在指定维度做变化，不得整体跑偏成另一种风格
+- 差异要鲜明、主题化（例如材质、配色、题材氛围、光影基调的系列化变化），与父风格形成清晰区分
+
+输出 JSON（只输出 JSON，不要 markdown / 解释 / 多余文字）：
+
+{
+  "description": "子风格一句话定位",
+  "variation_features": {
+    "color": [], "lighting": [], "line_brush": [],
+    "material": [], "rendering": [], "composition": [], "mood": []
+  },
+  "style_prompt": "融合父风格可识别基因 + 本风格差异的完整连贯中文 prompt（80-180 字，可直接用于生图）"
+}
+"""
+
+
+def _validate_parent(parent_name: str, child_name: str) -> None:
+    """父风格必须存在且不能是子自己；禁止循环继承。不通过抛 StyleLabError。"""
+    if not parent_name or not parent_name.strip():
+        raise StyleLabError("父风格不能为空")
+    if parent_name == child_name:
+        raise StyleLabError("父风格不能与子风格同名")
+    try:
+        parent = get_style(parent_name)
+    except StyleLabError:
+        raise StyleLabError(f"父风格「{parent_name}」不存在")
+    # 循环继承：子风格名字若已出现在父风格 lineage 里
+    lineage = parent.get("lineage") or [parent_name]
+    if child_name in lineage:
+        raise StyleLabError(f"循环继承禁止：「{child_name}」已在父风格 lineage {lineage} 里")
+
+
+def _rules_fallback_child(parent_profile: dict, variation_desc: str) -> dict:
+    """AI 失败时的规则兜底：把 variation_desc 简单归类进 mood + 规则拼接 prompt。"""
+    variation_features = {k: [] for k in FEATURE_KEYS}
+    variation_features["mood"] = [variation_desc] if variation_desc.strip() else []
+    parent_prompt = parent_profile.get("style_prompt", "")
+    desc = variation_desc.strip() or f"（{parent_profile.get('name', '')} 的系列子风格）"
+    style_prompt = f"{parent_prompt}；在此基础上，{desc}" if parent_prompt else desc
+    return {
+        "description": f"{parent_profile.get('name', '')} · {desc}",
+        "variation_features": variation_features,
+        "style_prompt": style_prompt,
+    }
+
+
+def extend_child_style(
+    parent_name: str,
+    child_name: str,
+    variation_desc: str,
+    pil_images: list[Image.Image] | None = None,
+    user_hint: str = "",
+) -> tuple[dict, bool]:
+    """在父风格下延展出一个子风格档案。
+
+    成功返回 (profile, False)；AI 失败走规则兜底时返回 (profile, True) 标注 fallback=True。
+    参数错误（重名 / 父不存在 / 循环继承）直接抛 StyleLabError，不兜底。
+
+    参考图可选：若有，按 v20 逻辑存入 refs/ 并记录 reference_filenames。
+    """
+    ensure_lab()
+    if not child_name or not child_name.strip():
+        raise StyleLabError("子风格名称不能为空")
+    if not variation_desc or not variation_desc.strip():
+        raise StyleLabError("差异化描述不能为空（至少一句话说明与父风格的不同）")
+    _validate_parent(parent_name.strip(), child_name.strip())
+
+    # 重名检查（内置 + 自定义都算）
+    if _find_style_dir(child_name.strip()) is not None:
+        raise StyleLabError(f"子风格「{child_name.strip()}」已存在（同名不能重复创建）")
+
+    parent = get_style(parent_name.strip())
+    parent_prompt = parent.get("style_prompt", "")
+    parent_features = parent.get("features", {}) or {}
+
+    # —— 构造 AI 请求 ——
+    feature_lines = [f"  {k}: {', '.join(v) if v else '无'}" for k, v in parent_features.items()]
+    feature_text = "\n".join(feature_lines)
+
+    user_lines = [
+        f"【父风格名称】{parent.get('name')}",
+        f"【父风格 style_prompt（共性基因）】{parent_prompt}",
+        f"【父风格 features】\n{feature_text}",
+        f"【差异化方向（本次子风格要做的变化）】{variation_desc.strip()}",
+    ]
+    if user_hint.strip():
+        user_lines.append(f"【补充说明】{user_hint.strip()}")
+    if pil_images:
+        user_lines.append(f"【参考图】共 {len(pil_images)} 张，第 1 张...第 {len(pil_images)} 张")
+    else:
+        user_lines.append("【参考图】本次无参考图，只给文字描述。")
+    user_prompt = "\n".join(user_lines)
+
+    extra_content = [
+        {"type": "image_url", "image_url": {"url": _pil_to_data_url(img)}}
+        for img in (pil_images or [])
+    ]
+
+    now = _now_iso()
+    new_lineage = list(parent.get("lineage") or [parent_name.strip()]) + [child_name.strip()]
+    dir_path = _profile_dir("custom", child_name.strip())
+    refs_dir = dir_path / "refs"
+
+    ref_filenames: list[str] = []
+    fallback = False
+    parsed = None
+
+    # —— 调 AI ——
+    raw = ark_chat.call_ark_chat(
+        system_prompt=_CHILD_EXTEND_SYSTEM,
+        user_prompt=user_prompt,
+        extra_user_content=extra_content if extra_content else None,
+        timeout=45,
+    )
+    if raw and raw.strip():
+        parsed = ark_chat.extract_json(raw)
+
+    if parsed and isinstance(parsed, dict):
+        style_prompt = str(parsed.get("style_prompt", "")).strip()
+        if style_prompt:
+            vf = _ensure_features_complete(parsed.get("variation_features"))
+            desc = str(parsed.get("description", "")).strip() or variation_desc.strip()
+            ref_filenames = []
+            if pil_images:
+                refs_dir.mkdir(parents=True, exist_ok=True)
+                for i, img in enumerate(pil_images):
+                    ref_filenames.append(_save_reference(img, refs_dir, i + 1))
+            profile = {
+                "id": _compute_id(child_name.strip(), "custom"),
+                "name": child_name.strip(),
+                "type": "custom",
+                "parent": parent_name.strip(),
+                "description": desc,
+                "features": {k: [] for k in FEATURE_KEYS},  # 子风格 features 留空（完整的是 variation_features + 继承）
+                "variation_features": vf,
+                "style_prompt": style_prompt,
+                "reference_filenames": ref_filenames,
+                "source": "child_extend",
+                "lineage": new_lineage,
+                "created_at": now,
+                "updated_at": now,
+                "version": 1,
+            }
+            _save_profile(dir_path, profile)
+            return profile, False
+
+    # —— AI 失败，规则兜底 ——
+    fb = _rules_fallback_child(parent, variation_desc.strip())
+    fallback = True
+    ref_filenames = []
+    if pil_images:
+        refs_dir.mkdir(parents=True, exist_ok=True)
+        for i, img in enumerate(pil_images):
+            ref_filenames.append(_save_reference(img, refs_dir, i + 1))
+    profile = {
+        "id": _compute_id(child_name.strip(), "custom"),
+        "name": child_name.strip(),
+        "type": "custom",
+        "parent": parent_name.strip(),
+        "description": fb["description"],
+        "features": {k: [] for k in FEATURE_KEYS},
+        "variation_features": fb["variation_features"],
+        "style_prompt": fb["style_prompt"],
+        "reference_filenames": ref_filenames,
+        "source": "child_extend",
+        "lineage": new_lineage,
+        "created_at": now,
+        "updated_at": now,
+        "version": 1,
+    }
+    _save_profile(dir_path, profile)
+    return profile, True
+
+
+def rebuild_child_prompt(name: str) -> bool:
+    """基于父风格当前最新 profile + 子风格 variation_features，
+    重新调 AI 刷新 style_prompt（用于父风格养成后子风格同步）。
+
+    成功更新 style_prompt / updated_at / version+1，返回 True。
+    任一环节失败（非子风格 / 父不存在 / AI 返回空 / 坏 JSON / 异常）
+    均返回 False，保持原快照不动、不抛异常。
+    """
+    try:
+        child = get_style(name)
+    except StyleLabError:
+        return False
+    parent_name = child.get("parent")
+    if not parent_name:
+        return False  # 顶级风格不用重建
+
+    try:
+        parent = get_style(parent_name)
+    except StyleLabError:
+        return False
+
+    # 拼 variation_desc：把 variation_features 各维度拼成自然语言
+    vf = child.get("variation_features") or {}
+    parts: list[str] = []
+    label_map = {
+        "color": "色彩/主色",
+        "lighting": "光影",
+        "line_brush": "线条/笔触",
+        "material": "材质",
+        "rendering": "渲染/质感",
+        "composition": "构图",
+        "mood": "氛围",
+    }
+    for k in FEATURE_KEYS:
+        vals = vf.get(k) or []
+        if vals:
+            label = label_map.get(k, k)
+            parts.append(f"{label}：{', '.join(vals)}")
+    variation_desc = "；".join(parts) or child.get("description", "")
+
+    parent_prompt = parent.get("style_prompt", "")
+
+    user_lines = [
+        f"【父风格名称】{parent.get('name')}",
+        f"【父风格 style_prompt（最新共性基因）】{parent_prompt}",
+        f"【父风格 features（最新）】",
+    ]
+    for k in FEATURE_KEYS:
+        v = (parent.get("features") or {}).get(k, [])
+        user_lines.append(f"  {k}: {', '.join(v) if v else '无'}")
+    user_lines += [
+        f"【子风格当前 variation_features】",
+    ]
+    for k in FEATURE_KEYS:
+        v = vf.get(k, [])
+        user_lines.append(f"  {k}: {', '.join(v) if v else '无'}")
+    user_lines += [
+        f"【子风格差异化方向（汇总）】{variation_desc}",
+        "请重新写一段融合父风格最新共性基因 + 子风格差异化的完整 style_prompt，输出 JSON（含 description / variation_features / style_prompt）。",
+    ]
+
+    raw = ark_chat.call_ark_chat(
+        system_prompt=_CHILD_EXTEND_SYSTEM,
+        user_prompt="\n".join(user_lines),
+        extra_user_content=None,
+        timeout=45,
+    )
+    if not raw or not raw.strip():
+        return False
+
+    parsed = ark_chat.extract_json(raw)
+    if parsed is None or not isinstance(parsed, dict):
+        return False
+
+    new_prompt = str(parsed.get("style_prompt", "")).strip()
+    if not new_prompt:
+        return False
+
+    # 落盘
+    now = _now_iso()
+    found = _find_style_dir(name)
+    if found is None:
+        return False
+    type_, folder = found
+    child["style_prompt"] = new_prompt
+    child["updated_at"] = now
+    child["version"] = int(child.get("version", 1)) + 1
+    # AI 可能刷新了 variation_features，给机会但不强求
+    new_vf = parsed.get("variation_features")
+    if isinstance(new_vf, dict) and any(v for v in new_vf.values()):
+        child["variation_features"] = _ensure_features_complete(new_vf)
+    new_desc = str(parsed.get("description", "")).strip()
+    if new_desc:
+        child["description"] = new_desc
+    _save_profile(folder, child)
+    return True
+
+
+def feedback_image(name: str, pil_image: Image.Image) -> dict:
+    """把试渲染结果反哺为风格的参考图（复用 add_reference）。返回更新后的 profile。"""
+    return add_reference(name, pil_image)
+
+
+def refine_from_references(name: str) -> dict:
+    """基于该风格全部参考图（取最近 8 张）重新调多模态模型刷新档案。
+
+    顶级风格：刷新 features + style_prompt（source 保持 ai_extract/migrated/manual）。
+    子风格：保持 parent + variation_features，只刷新 style_prompt。
+    AI 失败抛 StyleLabError，保留旧档案不动。
+    """
+    ensure_lab()
+    profile = get_style(name)
+    dir_path = _find_style_dir(name)
+    if dir_path is None:
+        raise StyleLabError(f"风格「{name}」不存在")
+    type_, folder = dir_path
+
+    # 取最近 8 张参考图
+    refs_dir = folder / "refs"
+    ref_names = profile.get("reference_filenames", []) or []
+    recent = ref_names[-8:]
+    pil_imgs: list[Image.Image] = []
+    for rel in recent:
+        p = refs_dir / Path(rel).name
+        if p.exists():
+            try:
+                pil_imgs.append(Image.open(p).copy())
+            except Exception:
+                pass
+    if not pil_imgs:
+        raise StyleLabError("该风格没有参考图可重新提炼")
+
+    is_child = bool(profile.get("parent"))
+
+    if is_child:
+        # 子风格：让 AI 基于参考图 + variation 重写融合 prompt
+        variation_desc_parts = []
+        for k, v in (profile.get("variation_features") or {}).items():
+            if v:
+                variation_desc_parts.append(f"{k}: {', '.join(v)}")
+        variation_desc = "；".join(variation_desc_parts) or profile.get("description", "")
+        parent = get_style(profile["parent"])
+        parent_prompt = parent.get("style_prompt", "")
+        user_prompt = (
+            f"【父风格 style_prompt】{parent_prompt}\n"
+            f"【子风格 variation_features】{variation_desc}\n"
+            f"【子风格名称】{name}\n"
+            f"【任务】基于以下参考图（第 1 张...第 {len(pil_imgs)} 张），重新写一段融合父基因 + 差异变化的完整 style_prompt。"
+        )
+    else:
+        # 顶级风格：重新提炼
+        user_prompt = f"风格名称：{name}。\n以下是参考图（第 1 张...第 {len(pil_imgs)} 张），请重新提炼完整的 features + style_prompt。"
+
+    extra_content = [
+        {"type": "image_url", "image_url": {"url": _pil_to_data_url(img)}}
+        for img in pil_imgs
+    ]
+    system = _CHILD_EXTEND_SYSTEM if is_child else _AI_EXTRACT_SYSTEM
+
+    raw = ark_chat.call_ark_chat(
+        system_prompt=system, user_prompt=user_prompt,
+        extra_user_content=extra_content, timeout=45,
+    )
+    if not raw:
+        raise StyleLabError("AI 重新提炼失败：方舟返回为空，保留旧档案")
+
+    parsed = ark_chat.extract_json(raw)
+    if parsed is None or not isinstance(parsed, dict):
+        raise StyleLabError(f"AI 返回不是合法 JSON，保留旧档案")
+
+    new_prompt = str(parsed.get("style_prompt", "")).strip()
+    if not new_prompt:
+        raise StyleLabError("AI 返回 style_prompt 为空，保留旧档案")
+
+    # 写入
+    now = _now_iso()
+    profile["style_prompt"] = new_prompt
+    profile["updated_at"] = now
+    profile["version"] = int(profile.get("version", 1)) + 1
+    if not is_child:
+        profile["features"] = _ensure_features_complete(parsed.get("features"))
+    else:
+        # 子风格 variation_features 可能也变，保留旧的更合理；如果 AI 给了新的 variation_features 则更新
+        new_vf = parsed.get("variation_features")
+        if isinstance(new_vf, dict) and any(v for v in new_vf.values()):
+            profile["variation_features"] = _ensure_features_complete(new_vf)
+
+    _save_profile(folder, profile)
+    return profile
