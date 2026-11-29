@@ -440,71 +440,22 @@ class TestBuildSchemasBrief(unittest.TestCase):
 
 
 # ============================================================
-# TestSaveResearchToElements（import app 从根目录）
+# v27：热点/调研 UI 死代码已删除，对应函数不应再存在于 app
 # ============================================================
 
-class TestSaveResearchToElements(unittest.TestCase):
+class TestHotspotDeadCodeRemoved(unittest.TestCase):
 
-    def test_save_跳过inference(self):
+    def test_research_ui_functions_gone(self):
         import app as app_mod
-        brief = {
-            "visual_elements": [
-                {"name": "橘猫", "detail": "事实", "source": "cover"},
-                {"name": "用户补充", "detail": "用户截图", "source": "user"},
-                {"name": "推测狗", "detail": "推断", "source": "inference"},
-                {"name": "", "detail": "", "source": "cover"},
-            ],
-        }
-        saved = []
-        with mock.patch("modules.elements.save_element") as m_save:
-            m_save.side_effect = lambda n, **kw: saved.append(n) or None
-            with mock.patch.object(app_mod, "_get_scheme") as m_get:
-                m_get.return_value = {"id": "x", "research_brief": brief}
-                r = app_mod._save_research_to_elements("x")
-        self.assertIn("橘猫", saved)
-        self.assertIn("用户补充", saved)
-        self.assertNotIn("推测狗", saved)
-        self.assertEqual(len(saved), 2)
-        self.assertIn("已入库", r)
+        for name in ("_save_research_to_elements", "_format_brief_text",
+                     "_research_selected", "_get_scheme"):
+            self.assertFalse(hasattr(app_mod, name), name)
 
-    def test_no_brief(self):
-        import app as app_mod
-        with mock.patch.object(app_mod, "_get_scheme") as m_get:
-            m_get.return_value = {"id": "x"}
-            r = app_mod._save_research_to_elements("x")
-        self.assertIn("暂无调研档案", r)
-
-
-# ============================================================
-# TestFormatBriefText
-# ============================================================
-
-class TestFormatBriefText(unittest.TestCase):
-
-    def test_format_full(self):
-        import app as app_mod
-        brief = {
-            "confidence": "high",
-            "researched_at": "2026-11-28T10:00:00",
-            "sources": ["source:B站热榜", "cover:https://x.jpg"],
-            "summary": "某事件经过",
-            "subjects": ["橘猫", "厨师"],
-            "meme_points": ["厨神猫"],
-            "visual_elements": [
-                {"name": "橘猫", "detail": "橙色长毛", "source": "cover"},
-            ],
-            "facts_from_cover": ["有猫"],
-            "inferences": [],
-        }
-        text = app_mod._format_brief_text(brief)
-        self.assertIn("high", text)
-        self.assertIn("某事件经过", text)
-        self.assertIn("橘猫", text)
-        self.assertIn("cover", text)
-
-    def test_format_none(self):
-        import app as app_mod
-        self.assertIn("暂无调研", app_mod._format_brief_text(None))
+    def test_backend_still_available(self):
+        """后端模块保留：调研能力仍在 modules.event_research。"""
+        from modules import event_research
+        self.assertTrue(hasattr(event_research, "research_event"))
+        self.assertTrue(hasattr(event_research, "download_cover"))
 
 
 if __name__ == "__main__":

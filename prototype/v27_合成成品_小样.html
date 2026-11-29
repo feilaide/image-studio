@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 合成/成品 v27 小样</title>
+<style>
+  :root{
+    --pri:#5b5bf0; --pri-deep:#4545d6;
+    --ink:#20243a; --ink-soft:#565c72; --mut:#9aa0b4;
+    --bg:#f3f5fa; --card:#ffffff; --sub:#f7f8fc; --line:#e9ebf2;
+    --shadow:0 8px 24px rgba(32,36,58,.07); --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);padding:28px 34px}
+  .wrap{max-width:1080px;margin:0 auto}
+  /* 步骤条 */
+  .steps{display:flex;gap:8px;margin-bottom:22px}
+  .step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);padding:8px 15px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+  .step .num{width:20px;height:20px;border-radius:50%;background:#eef0f7;color:var(--ink-soft);display:grid;place-items:center;font-size:12px;font-weight:700}
+  .step.active{color:var(--pri-deep);border-color:var(--pri);font-weight:600}
+  .step.active .num{background:var(--pri);color:#fff}
+  /* 卡片：主级 & 次级（统一不折叠，靠层级区分） */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow);margin-bottom:16px}
+  .card.sub{background:var(--sub);box-shadow:none;border-left:3px solid #c9ccf2;padding:15px 18px}
+  .card h3{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:15px}
+  .card.sub h3{font-size:13.5px;color:var(--ink-soft);margin-bottom:12px;font-weight:600}
+  .hint-inline{font-size:12px;color:var(--mut);font-weight:400;margin-left:2px}
+  /* 表单 */
+  .row{display:flex;gap:14px;margin-bottom:13px}
+  .field{flex:1}
+  label{display:block;font-size:12px;color:var(--ink-soft);font-weight:600;margin-bottom:6px}
+  input,select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink);background:#fff;font-family:inherit;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--pri)}
+  textarea{resize:vertical;line-height:1.6}
+  select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa0b4' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center}
+  .ph-img{height:150px;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;color:var(--mut);font-size:12px;background:#fafbfe}
+  /* 按钮 */
+  .btn{border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid transparent;padding:10px 18px;transition:.15s}
+  .btn-primary{background:var(--pri);color:#fff;box-shadow:0 6px 16px rgba(91,91,240,.3)}
+  .btn-primary:hover{background:var(--pri-deep)}
+  .btn-secondary{background:#fff;border-color:var(--line);color:var(--ink-soft)}
+  .btn-secondary:hover{border-color:var(--pri);color:var(--pri-deep)}
+  .btn-sm{padding:8px 14px;font-size:12.5px}
+  .btn-block{width:100%}
+  /* 自定义小框：内嵌、轻量、默认隐藏 */
+  .custom-box{display:none;margin-top:10px;background:#fbfbff;border:1px solid #e6e6fb;border-radius:12px;padding:14px}
+  .custom-box.show{display:block}
+  .custom-box .mini-status{font-size:12px;color:var(--mut);margin-top:9px}
+  .custom-box .mini-status.ok{color:#1f9e6c;font-weight:600}
+  .divider-label{font-size:12px;color:var(--mut);font-weight:600;margin:18px 0 11px;display:flex;align-items:center;gap:9px}
+  .divider-label::after{content:"";flex:1;height:1px;background:var(--line)}
+  .zone-tag{font-size:11px;font-weight:700;color:var(--pri-deep);background:#ececfe;padding:3px 10px;border-radius:20px}
+  .lead{font-size:12.5px;color:var(--mut);line-height:1.7;margin-bottom:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ============ ③ 合成 ============ -->
+  <div class="steps">
+    <div class="step"><span class="num">1</span>准备</div>
+    <div class="step"><span class="num">2</span>设计</div>
+    <div class="step active"><span class="num">3</span>合成</div>
+    <div class="step"><span class="num">4</span>成品</div>
+  </div>
+
+  <div class="card">
+    <h3>🎨 合成区 <span class="hint-inline">从各设计区「采用」后，整体生成总提示词</span></h3>
+
+    <!-- 风格：固定下拉 + 末尾自定义入口 -->
+    <div class="field">
+      <label>画面风格 <span class="hint-inline">固定风格直接选；想要原创画风选最下方「✏️ 自定义」</span></label>
+      <select id="styleSel" onchange="toggleCustom()">
+        <option>日系动漫</option>
+        <option>吉卜力手绘</option>
+        <option>古典油画</option>
+        <option>水彩</option>
+        <option>电影感</option>
+        <option>3D皮克斯</option>
+        <option>国风工笔</option>
+        <option>赛博朋克</option>
+        <option value="custom">✏️ 自定义风格…</option>
+      </select>
+      <!-- 轻量自定义小框：只保留 简述 + 生成采用，后端补全维度，不铺开字段 -->
+      <div class="custom-box" id="customBox">
+        <div class="field">
+          <label>一句话描述你想要的画风感觉</label>
+          <textarea id="brief" rows="2" placeholder="例：想要冷冷的、高级一点的赛博风，偏蓝紫、霓虹光、金属质感"></textarea>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="adoptCustom()">✨ 生成并采用（AI 自动补全色彩/光影/材质等维度）</button>
+        <div class="mini-status" id="customStatus">生成后仅用于本次合成；想长期保存为风格档案，请到「风格渲染」的风格创作区。</div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <div class="field">
+        <label>场景（设计区采用后显示）</label>
+        <div class="ph-img">场景预览 / 场景提示词</div>
+      </div>
+      <div class="field">
+        <label>梗元素（多选）</label>
+        <select multiple size="4" style="height:150px"><option>元素 A</option><option>元素 B</option><option>元素 C</option></select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>补充设定（可选）</label>
+      <textarea rows="2" placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋"></textarea>
+    </div>
+
+    <div class="row" style="align-items:flex-end">
+      <button class="btn btn-primary" style="flex:0 0 auto">✨ 整体生成总提示词</button>
+      <div class="field" style="margin-bottom:0">
+        <label>总提示词（可编辑，最终以此为准）</label>
+        <textarea rows="3"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- 蓝图：去折叠，改次级卡片，视觉弱化但风格统一 -->
+  <div class="card sub">
+    <h3>📐 蓝图模式 <span class="hint-inline">结构化大成图 · 高级功能</span></h3>
+    <p class="lead">输入结构化蓝图 JSON，按固定 7 段强约束生成总提示词，解决复杂多元素的结构混乱、主体丢失、画风跑偏。</p>
+    <textarea rows="3" placeholder='{ "subject": {...}, "outfit": {...}, "style": {...} }'></textarea>
+    <div class="row" style="margin-bottom:0">
+      <button class="btn btn-secondary btn-sm">校验蓝图</button>
+      <button class="btn btn-primary btn-sm">用蓝图生成总提示词</button>
+      <button class="btn btn-secondary btn-sm">生成后视觉回看</button>
+    </div>
+  </div>
+
+  <!-- ============ ④ 成品 ============ -->
+  <div class="divider-label"><span class="zone-tag">④ 成品</span></div>
+
+  <div class="card">
+    <h3>🖼️ 成品区 <span class="hint-inline">生成 + 保存</span></h3>
+    <button class="btn btn-primary btn-block" style="margin-bottom:14px">🖼️ 生成梗图</button>
+    <div class="row">
+      <div class="field" style="flex:2"><label>梗图成品（只读）</label><div class="ph-img" style="height:230px"></div></div>
+      <div class="field" style="flex:1"><label>状态</label><textarea rows="6" disabled></textarea></div>
+    </div>
+    <div class="row" style="margin-bottom:0">
+      <button class="btn btn-secondary" style="flex:1">💾 保存到 outputs</button>
+      <button class="btn btn-secondary" style="flex:1">↩️ 送回调色</button>
+    </div>
+  </div>
+
+  <!-- 本地加字：去折叠，改次级卡片，与成品区协调 -->
+  <div class="card sub">
+    <h3>✍️ 本地加字 <span class="hint-inline">零成本，不调 API</span></h3>
+    <div class="row">
+      <div class="field" style="flex:2"><label>文字内容</label><textarea rows="2" placeholder="例：BLG S赛加油！"></textarea></div>
+      <div class="field" style="flex:1">
+        <label>样式</label>
+        <select><option>字幕条（底部黑条白字）</option><option>对白气泡（右上角漫画气泡）</option><option>自由贴（半透明黑底）</option></select>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:0">
+      <button class="btn btn-primary btn-sm">🎨 应用加字</button>
+      <button class="btn btn-secondary btn-sm">💾 保存加字结果</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  function toggleCustom(){
+    const sel=document.getElementById('styleSel');
+    document.getElementById('customBox').classList.toggle('show', sel.value==='custom');
+  }
+  function adoptCustom(){
+    const b=document.getElementById('brief').value.trim();
+    const s=document.getElementById('customStatus');
+    if(!b){ s.className='mini-status'; s.textContent='⚠️ 先写一句画风想法'; return; }
+    s.className='mini-status ok'; s.textContent='✅ 已采用自定义画风（AI 已补全为 128 字规范提示词），本次合成优先使用。';
+  }
+</script>
+</body>
+</html>

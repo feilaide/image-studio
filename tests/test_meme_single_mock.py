@@ -73,8 +73,64 @@ with patch.dict("os.environ", {"ARK_API_KEY": "fake", "ARK_EP_SEEDREAM": "fake",
             print(f"✅ 返回值类型: {type(result).__name__}")
             print()
 
-# —— 3. 预检逻辑 ——
-print("=== 3. 角色预检 ===")
+# —— 3. 自定义尺寸（新增：长图能力校验）——
+print("=== 3. 自定义 size 测试（v23 长图支持）===")
+from modules.meme_single import generate_single, _validate_size
+from modules.meme import MemeError
+
+with patch.dict("os.environ", {"ARK_API_KEY": "fake", "ARK_EP_SEEDREAM": "fake", "ARK_BASE_URL": "http://fake"}):
+    with patch("requests.post") as mock_post:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        fake_b64 = base64.b64encode(b"fake_image_bytes").decode()
+        mock_resp.json.return_value = {"data": [{"b64_json": fake_b64}]}
+        mock_post.return_value = mock_resp
+
+        with patch("modules.meme_single._b64_to_image") as mock_decode:
+            fake_result = Image.new("RGB", (1024, 1024), (200, 100, 50))
+            mock_decode.return_value = fake_result
+
+            # 3a. 自定义长图尺寸（21:9，约 4.2MP，在 Seedream 4.0 允许范围内）
+            result = generate_single(fake_img, fake_prompt, size="3136x1344")
+            args, kwargs = mock_post.call_args
+            payload = kwargs["json"]
+            assert payload["size"] == "3136x1344", f"自定义尺寸应透传：{payload['size']}"
+            print(f"✅ 自定义尺寸透传：size='3136x1344' → payload.size = '{payload['size']}'")
+
+            # 3b. 小写归一化
+            mock_post.reset_mock()
+            result = generate_single(fake_img, fake_prompt, size="2k")
+            args, kwargs = mock_post.call_args
+            payload = kwargs["json"]
+            assert payload["size"] == "2K", f"小写应归一化为大写：{payload['size']}"
+            print(f"✅ 小写归一化：size='2k' → payload.size = '{payload['size']}'")
+
+            # 3c. 1K / 4K 也支持
+            mock_post.reset_mock()
+            generate_single(fake_img, fake_prompt, size="4k")
+            args, kwargs = mock_post.call_args
+            assert kwargs["json"]["size"] == "4K"
+            print(f"✅ 4K 支持：payload.size = '4K'")
+
+# 3d. 非法尺寸（_validate_size 直接测，不走网络）
+print("   —— 非法尺寸抛 MemeError ——")
+for bad_size in ["abc", "", "100x100", "99999x100", "1920x1920x1920", "0x100"]:
+    try:
+        _validate_size(bad_size)
+        raise AssertionError(f"非法 size='{bad_size}' 应抛 MemeError 但未抛")
+    except MemeError as e:
+        print(f"   ✅ size='{bad_size}' → MemeError: {str(e)[:50]}")
+
+# 3e. 合法像素值：总像素下限 921600（如 960x960 = 921600，刚好边界应通过）
+assert _validate_size("960x960") == "960x960"
+print(f"✅ 边界下限 960x960（921600 像素）通过")
+# 合法比例 16:1 边界
+assert _validate_size("3840x240") == "3840x240"  # ratio=16.0
+print(f"✅ 16:1 比例边界 3840x240 通过")
+print()
+
+# —— 4. 预检逻辑 ——
+print("=== 4. 角色预检 ===")
 from modules import meme as _meme
 print(f"   characters/ 存在: {_meme.CHAR_DIR.exists()}")
 print(f"   已注册角色: {_meme.list_characters()}")

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 完整信息架构小样</title>
+<style>
+  :root{
+    --blue:#5b8def; --blue-deep:#3f6fd6; --pink:#ff8fb3;
+    --ink:#1f2544; --ink-soft:#5a607a; --mut:#9aa0b5;
+    --bg:#f4f6fb; --card:#ffffff; --line:#eceef4;
+    --shadow:0 8px 24px rgba(31,37,68,.08); --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); height:100vh;
+    display:flex; overflow:hidden;
+  }
+  /* ---------- 全局侧边栏（贯穿三个模块） ---------- */
+  .sidebar{
+    width:248px; flex:none; color:#dfe3f5;
+    background:linear-gradient(180deg,#232a52 0%,#1b2042 100%);
+    display:flex; flex-direction:column; padding:22px 16px;
+  }
+  .brand{display:flex;align-items:center;gap:11px;margin-bottom:24px}
+  .logo-ph{
+    width:38px;height:38px;border-radius:11px;flex:none;
+    border:1.5px dashed rgba(255,255,255,.45);display:grid;place-items:center;
+    font-size:16px;color:#cdd4f2;
+  }
+  .brand b{font-size:16px;color:#fff;display:block}
+  .brand small{font-size:11px;color:var(--mut)}
+  .nav-group{font-size:12px;letter-spacing:1px;color:var(--mut);margin:18px 10px 8px}
+  .nav-item{
+    display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;
+    font-size:14px;color:#c6cbe4;cursor:pointer;transition:.15s;margin-bottom:2px;
+  }
+  .nav-item:hover{background:rgba(255,255,255,.06)}
+  .nav-item.active{background:linear-gradient(90deg,rgba(91,141,239,.35),rgba(255,143,179,.18));color:#fff;font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--pink);flex:none}
+  .side-foot{margin-top:auto;font-size:12px;color:var(--mut);line-height:1.7;border-top:1px solid rgba(255,255,255,.08);padding-top:14px}
+  /* ---------- 主区域 ---------- */
+  .main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  /* 顶部三大主导航：所有模块都在这 */
+  .main-tabs{display:flex;gap:6px;padding:20px 32px 0;border-bottom:1px solid var(--line)}
+  .mtab{padding:11px 20px;font-size:14px;font-weight:600;color:var(--mut);cursor:pointer;border-radius:11px 11px 0 0;margin-bottom:-1px}
+  .mtab:hover{color:var(--ink-soft)}
+  .mtab.active{color:var(--blue-deep);background:#fff;border:1px solid var(--line);border-bottom:1px solid #fff}
+  .body-scroll{padding:24px 32px 32px;overflow:auto;flex:1}
+  /* 创作工坊内部步骤条 */
+  .steps{display:flex;gap:6px;margin-bottom:22px}
+  .step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);padding:8px 14px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+  .step .num{width:20px;height:20px;border-radius:50%;background:#eef1f8;color:var(--ink-soft);display:grid;place-items:center;font-size:12px;font-weight:700}
+  .step.active{color:var(--blue-deep);border-color:var(--blue);font-weight:600}
+  .step.active .num{background:linear-gradient(135deg,var(--blue),var(--pink));color:#fff}
+  .section-title{font-size:14px;font-weight:700;margin:6px 0 12px;display:flex;align-items:center;gap:8px}
+  .tag{font-size:11px;font-weight:600;color:var(--blue-deep);background:#e9f0ff;padding:3px 9px;border-radius:20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow);transition:.15s;cursor:pointer}
+  .card:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(31,37,68,.12)}
+  .thumb{height:96px;border-radius:10px;background:linear-gradient(135deg,#dce7ff,#ffe3ee);margin-bottom:11px;display:grid;place-items:center;color:var(--blue-deep);font-weight:700;font-size:13px}
+  .card .t{font-size:13.5px;font-weight:600;margin-bottom:4px}
+  .card .d{font-size:12px;color:var(--mut);line-height:1.5}
+  .btn-row{display:flex;gap:10px;align-items:center;margin-top:22px;flex-wrap:wrap}
+  .btn{padding:10px 20px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;border:1px solid transparent;transition:.15s}
+  .btn-primary{background:linear-gradient(135deg,var(--blue),var(--pink));color:#fff;box-shadow:0 6px 16px rgba(91,141,239,.35)}
+  .btn-primary:hover{filter:brightness(1.05)}
+  .btn-secondary{background:#fff;border-color:var(--line);color:var(--ink-soft)}
+  .btn-secondary:hover{border-color:var(--blue);color:var(--blue-deep)}
+  .btn-ghost{background:transparent;color:var(--mut)}
+  .btn-ghost:hover{color:var(--ink-soft)}
+  .note{margin-top:26px;font-size:12px;color:var(--mut);line-height:1.8;background:#fff;border:1px dashed var(--line);border-radius:12px;padding:14px 16px}
+</style>
+</head>
+<body>
+  <!-- 全局侧边栏：logo 占位 + 灵感 + 资产，三个模块共用 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo-ph">✦</span>
+      <div><b>Image Studio</b><small>专属 Logo 待设计</small></div>
+    </div>
+    <div class="nav-group">灵感</div>
+    <div class="nav-item active"><span class="dot"></span>今日热点</div>
+    <div class="nav-item">事件调研</div>
+    <div class="nav-group">资产</div>
+    <div class="nav-item">我的风格库</div>
+    <div class="nav-item">元素 / 角色库</div>
+    <div class="side-foot">
+      热点每日自动静默刷新<br>失败时显示离线缓存<br>当前模型：qwen-image-3.0
+    </div>
+  </aside>
+
+  <!-- 主区域：顶部三大模块导航 -->
+  <div class="main">
+    <div class="main-tabs">
+      <div class="mtab">智能调色</div>
+      <div class="mtab">风格渲染</div>
+      <div class="mtab active">创作工坊</div>
+    </div>
+
+    <div class="body-scroll">
+      <!-- 创作工坊内部工作流步骤 -->
+      <div class="steps">
+        <div class="step"><span class="num">1</span>准备</div>
+        <div class="step active"><span class="num">2</span>设计</div>
+        <div class="step"><span class="num">3</span>合成</div>
+        <div class="step"><span class="num">4</span>成品</div>
+      </div>
+
+      <div class="section-title">今日热点灵感 <span class="tag">已自动更新</span></div>
+      <div class="grid">
+        <div class="card"><div class="thumb">热点 A</div><div class="t">电竞战队夺冠</div><div class="d">B站热榜 · 冠军皮肤</div></div>
+        <div class="card"><div class="thumb">热点 B</div><div class="t">热门赛事话题</div><div class="d">抖音热榜 · 玩梗向</div></div>
+        <div class="card"><div class="thumb">热点 C</div><div class="t">社会趣闻</div><div class="d">百度热搜 · 可爱不丑</div></div>
+        <div class="card"><div class="thumb">空白</div><div class="t">独立创作</div><div class="d">不选热点从零开始</div></div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary">带入创作（主按钮·唯一）</button>
+        <button class="btn btn-secondary">仅 AI 深化</button>
+        <button class="btn btn-ghost">手动刷新</button>
+      </div>
+
+      <div class="note">
+        <b>结构已补全</b>：顶部三个主导航对应原有的「智能调色 / 风格渲染 / 创作工坊」，功能一个不删，
+        只是统一进同一个产品外壳；侧边栏全局贯穿，放 logo、灵感与资产。<br>
+        <b>暂不锁定项</b>：当前蓝粉是占位配色（你说太常规，后面换）；左上角虚线框是专属 Logo 位，
+        配色与 Logo 后面一起设计。确认结构后，我再用 Gradio 的 Sidebar + Tabs + 自定义 CSS 还原。
+      </div>
+    </div>
+  </div>
+</body>
+</html>

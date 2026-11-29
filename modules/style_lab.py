@@ -565,6 +565,80 @@ def extract_style_from_images(
 
 
 # ============================================================
+# 风格智能扩写（纯文本 → 规范风格）
+# ============================================================
+
+_AI_TEXT_EXPAND_SYSTEM = """你是资深游戏 / 影视美术总监，擅长把模糊、口语化的审美想法翻译成专业、可执行的统一画风。
+
+输入是用户的简单描述，可能口语化、信息不全。你的任务：
+- 保留并强化用户明确提到的关键词与感觉（不要丢掉用户真正想要的味道）
+- 主动补全用户没说清的维度：色彩、光影、笔触/线条、材质、渲染质感、构图、氛围
+- 输出必须是规范、专业、可直接用于 AI 生图的画风描述，而不是复述用户原话
+
+必须输出的 JSON 对象（只输出 JSON，不要 Markdown 代码块、不要解释、不要多余文字）：
+
+{
+  "description": "一句话风格定位",
+  "features": {
+    "color": [],
+    "lighting": [],
+    "line_brush": [],
+    "material": [],
+    "rendering": [],
+    "composition": [],
+    "mood": []
+  },
+  "style_prompt": "80-150 字、可直接用于 AI 生图的完整中文风格描述，覆盖色彩、光影、笔触、材质、渲染质感与氛围，且能让该风格与其他风格明显区分"
+}
+
+要求：
+- features 每个维度给 2～4 个精炼短语
+- style_prompt 必须是连贯的画面描述，不是关键词堆砌
+- 禁止空泛形容词（如只写"高级/好看"而不落到具体视觉特征）
+- 禁止只复述用户原话
+"""
+
+
+def expand_style_from_text(brief: str, user_hint: str = "") -> dict:
+    """用户简单描述 → AI 扩写规范风格。仅返回 dict 供预览，不落库。
+
+    返回：{"description": str, "features": dict(7 维度), "style_prompt": str}
+    失败（输入空 / 方舟返回空 / JSON 非法 / style_prompt 空）抛 StyleLabError。
+    保存复用 create_style_manual，本函数不写档案。
+    """
+    if not brief or not brief.strip():
+        raise StyleLabError("请先填写风格描述（一句话想法即可）")
+
+    user_lines = [f"用户的简单描述：{brief.strip()}"]
+    if user_hint and user_hint.strip():
+        user_lines.append(f"补充说明：{user_hint.strip()}")
+    user_lines.append("请据此扩写为规范、可执行的统一画风。")
+    user_prompt = "\n".join(user_lines)
+
+    raw = ark_chat.call_ark_chat(
+        system_prompt=_AI_TEXT_EXPAND_SYSTEM,
+        user_prompt=user_prompt,
+        timeout=45,
+    )
+    if not raw or not raw.strip():
+        raise StyleLabError("AI 扩写风格失败：方舟返回为空（可能未配置 ARK_API_KEY）")
+
+    parsed = ark_chat.extract_json(raw)
+    if parsed is None or not isinstance(parsed, dict):
+        raise StyleLabError(f"AI 扩写风格失败：返回内容不是合法 JSON（原始片段：{raw[:120]}...）")
+
+    style_prompt = str(parsed.get("style_prompt", "")).strip()
+    if not style_prompt:
+        raise StyleLabError("AI 扩写风格失败：返回的 style_prompt 为空")
+
+    return {
+        "description": str(parsed.get("description", "")).strip() or brief.strip(),
+        "features": _ensure_features_complete(parsed.get("features")),
+        "style_prompt": style_prompt,
+    }
+
+
+# ============================================================
 # 渲染 prompt 构建（v21 继承后：子风格已是融合快照，零额外成本）
 # ============================================================
 

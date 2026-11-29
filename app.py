@@ -18,6 +18,9 @@ BASE_DIR = Path(__file__).parent
 OUTPUTS_DIR = BASE_DIR / "outputs"
 PRESETS = json.loads((BASE_DIR / "presets" / "filters.json").read_text(encoding="utf-8"))
 MEME_TEMPLATES = json.loads((BASE_DIR / "presets" / "meme_templates.json").read_text(encoding="utf-8"))
+
+# 合成区风格下拉里的「自定义风格」特殊项
+CUSTOM_STYLE_OPTION = "✏️ 自定义风格…"
 KEYS = ["brightness", "contrast", "saturation", "temperature", "sharpness", "vignette"]
 
 # 风格库：启动时 ensure_lab() 确保目录 + 内置迁移（延迟到 Blocks 构建时）
@@ -529,59 +532,6 @@ def _assemble_full_prompt(role_name, scene, elements_text, style, title, extra) 
     )
 
 
-# —— 热点方案「加入创作区」→ 分发到三个设计区（符合两步走）——
-
-def _flatten_elements_for_design(elements: list) -> str:
-    """把方案 list[dict] 梗元素格式化成「名称（含义）」每行一个，给 ed_prompt 用。"""
-    lines: list[str] = []
-    for e in elements or []:
-        if isinstance(e, dict):
-            name = e.get("name", "").strip()
-            meaning = e.get("meaning", "").strip()
-            if name:
-                lines.append(f"{name}（{meaning}）" if meaning else name)
-        elif isinstance(e, str) and e.strip():
-            lines.append(e.strip())
-    return "\n".join(lines)
-
-
-def _scheme_join_workspace(scheme_id: str | None):
-    """把热点方案素材分发到三个设计区（角色/场景/梗元素），合成区仅 style 预填。
-
-    返回：8 个 gr.update + 1 条状态文案。
-    顺序：rd_prompt, rd_extra, sd_prompt, ed_prompt, meme_style,
-          meme_extra, meme_prompt_full, status
-    """
-    s = _get_scheme(scheme_id)
-    if not s:
-        gr.Warning("请先选择一个方案")
-        return [gr.update()] * 7 + ["请先选择方案"]
-
-    event = s.get("event", "")
-    role_desc = s.get("role", "")
-    scene_desc = s.get("scene", "")
-    elems_text = _flatten_elements_for_design(s.get("elements", []))
-    style = s.get("style", trending.DEFAULT_STYLE)
-
-    return (
-        # 角色设计区
-        gr.update(value=role_desc),                        # rd_prompt
-        gr.update(value=f"热榜事件背景：{event}"),          # rd_extra
-        # 场景设计区
-        gr.update(value=scene_desc),                        # sd_prompt
-        # 梗元素设计区
-        gr.update(value=elems_text),                       # ed_prompt
-        # 合成区：风格预填，其他清空
-        gr.update(value=style),                             # meme_style
-        gr.update(value=""),                                # meme_extra
-        gr.update(value=""),                                # meme_prompt_full
-        # 状态
-        (f"✅ 已分发到各设计区：「{event[:30]}」\n"
-         f"→ 逐区点「AI 写提示词」→「生成」→「采用」，"
-         f"再回合成区选角色+多选元素+「✨ 整体生成总提示词」出图"),
-    )
-
-
 def save_meme(img):
     """保存梗图成品到 outputs。"""
     if img is None:
@@ -592,412 +542,74 @@ def save_meme(img):
     return f"已保存：{path}"
 
 
-# —— 今日热点推荐（辅助函数）——
 
-def _scheme_display_text(s: dict) -> str:
-    """把方案转成 dropdown 显示：[已生成] 事件名 | 来源。"""
-    prefix = "✅ " if s.get("generated") else "⚪ "
-    return f"{prefix}{s.get('event', '')[:30]} | {s.get('source', '')}"
-
-
-def _refresh_scheme_dropdown(keep_id: str | None = None) -> gr.update:
-    """读 DB 刷新 dropdown choices。keep_id 命中则保持选中，否则自动选第一条。"""
-    schemes = trending.load_db()
-    choices = []
-    for s in schemes:
-        choices.append((_scheme_display_text(s), s.get("id", "")))
-    if keep_id and any(cid == keep_id for _, cid in choices):
-        selected = keep_id
-    else:
-        selected = choices[0][1] if choices else None
-    return gr.update(choices=choices, value=selected)
-
-
-def _do_refresh_hotspots() -> tuple[str, Any, str]:
-    """手动刷新：抓热榜 + 规则方案（不含 AI 深化）+ 落库 + 刷新下拉。
-
-    Bug 5：手动刷新固定 ai_deepen=False，避免静默消耗 token。
-    想让 AI 深化：点「✨ 仅 AI 深化选中方案」单独调。
-    """
+def _silent_fetch() -> None:
+    """启动时静默抓一次热榜（每日一次）。失败不报错、不弹窗、不写任何 UI。"""
     try:
-        stats = trending.fetch_and_update(ai_deepen=False)
-    except Exception as e:
-        gr.Warning(f"热点抓取异常：{e}")
-        return f"❌ 热点抓取异常：{e}", gr.update(), "（无方案）"
-    parts = [f"抓取 {stats['fetched']} 条"]
-    if stats["new"]:
-        parts.append(f"新增 {stats['new']}")
-    if stats["updated"]:
-        parts.append(f"更新 {stats['updated']}")
-    parts.append(f"总计 {stats['total']} 条方案")
-    if stats["sources_ok"]:
-        parts.append(f"源：{' + '.join(stats['sources_ok'])}")
-    if stats["sources_fail"]:
-        parts.append(f"⚠️ 未覆盖：{' + '.join(stats['sources_fail'])}")
-    status = "✅ " + "｜".join(parts)
-
-    update = _refresh_scheme_dropdown()
-    detail = "（从下拉列表选择方案查看详情）"
-    schemes = trending.load_db()
-    if schemes:
-        detail = _format_scheme_detail(schemes[0])
-    return status, update, detail
-
-
-def _auto_refresh_tick() -> tuple[str, Any, str]:
-    """Bug 5 修复：长间隔 Timer（每小时）触发，只在「今天未刷」时才真正抓。
-
-    不触发出图、不触发 AI 深化（避免静默消耗 token），只抓热榜落库。
-    返回 (状态, dropdown_update, detail_update) — 如果今天已刷过则保持现状不动。
-    """
-    if not trending.needs_daily_refresh():
-        # 今天已刷过 → 保持当前下拉和详情不变，只返回状态说明
-        return ("ℹ️ 今日已刷新过，跳过（下次跨天自动刷新）",
-                gr.update(), gr.update())
-    # 今天没刷过 → 静默抓一次，调用 fetch_and_update（ai_deepen=False）
-    try:
-        stats = trending.fetch_and_update(ai_deepen=False)
-    except Exception as e:
-        return (f"⚠️ 自动刷新异常：{e}", gr.update(), gr.update())
-
-    parts = [f"🕐 后台自动刷新：抓取 {stats['fetched']} 条",
-             f"新增 {stats['new']}", f"更新 {stats['updated']}", f"总计 {stats['total']}"]
-    if stats["sources_ok"]:
-        parts.append(f"源：{' + '.join(stats['sources_ok'])}")
-    status = "✅ " + "｜".join(parts)
-    return status, _refresh_scheme_dropdown(), _format_scheme_detail(trending.load_db()[0]) if trending.load_db() else gr.update()
-
-
-def _deepen_selected(scheme_id: str | None) -> tuple[str, Any, str]:
-    """只 AI 深化选中方案：调用 update_scheme 持久化（Bug 1 修复），刷新下拉但保持当前选中（Bug 2 修复）。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        raise gr.Error("请先选择一个方案")
-    try:
-        from modules.trending import ai_deepen_one
-        try:
-            deep, method, brief = ai_deepen_one(
-                title=s["event"],
-                source=s.get("source", ""),
-                cover_url=s.get("cover_url", "") or "",
-                desc=(s.get("_desc") or ""),
-            )
-        except TypeError:
-            # 旧签名兜底（理论上不会触发）
-            deep, method = ai_deepen_one(s["event"], s.get("source", ""))
-            brief = None
-    except Exception as e:
-        raise gr.Error(f"AI 深化失败：{e}")
-    if method == "rule":
-        merged = {**s, **deep}
-        if brief:
-            merged["research_brief"] = brief
-            merged["research_confidence"] = brief.get("confidence")
-        return ("⚠️ AI 深化失败，已回退规则兜底（检查 .env 中 ARK_API_KEY / ARK_EP_VISION 是否配置）",
-                gr.update(), _format_scheme_detail(merged))
-
-    from modules.meme_single import build_meme_prompt
-    elems_flat = [e["name"] for e in deep.get("elements", [])]
-    prompt = build_meme_prompt(
-        role=deep["role"], scene=deep["scene"], elements="\n".join(elems_flat),
-        style=deep["style"], title="",
-        extra=f"热榜事件：{s['event']}｜梗点：{deep.get('meme_point')}｜情绪：{deep.get('mood')}｜构图：{deep.get('composition')}｜光线：{deep.get('lighting')}",
-    )
-    fields: dict = {
-        "role": deep["role"], "scene": deep["scene"], "elements": deep["elements"],
-        "style": deep["style"], "meme_point": deep.get("meme_point", ""),
-        "mood": deep.get("mood", ""), "composition": deep.get("composition", ""),
-        "lighting": deep.get("lighting", ""), "prompt": prompt, "deepened_by": "ai",
-    }
-    if brief:
-        fields["research_brief"] = brief
-        fields["research_confidence"] = brief.get("confidence")
-    # Bug 1 修复：用 update_scheme 持久化，而不是先 load 再 _save_db 覆盖
-    trending.update_scheme(scheme_id, fields)
-
-    # 重新 load 拿最新数据确认持久化（Bug 1 验证）
-    s_after = _get_scheme(scheme_id) or s
-    # Bug 2 修复：keep_id=scheme_id 保持当前选中，不跳到第一条
-    update = _refresh_scheme_dropdown(keep_id=scheme_id)
-    conf_msg = f"，置信度={brief.get('confidence', '?')}" if brief else ""
-    return (f"✅ AI 深化成功！{s['event'][:40]}  → 角色={deep['role'][:20]}  风格={deep['style']}{conf_msg}",
-            update, _format_scheme_detail(s_after))
-
-
-def _format_brief_text(brief: dict | None) -> str:
-    """把 research_brief 格式化为可读文本用于 UI 展示。"""
-    if not brief:
-        return "（暂无调研档案，点击上方按钮可基于封面 + 简介 + 用户喂料生成）"
-    lines = [
-        f"📊 置信度：{brief.get('confidence', '?')}",
-        f"🕐 调研时间：{brief.get('researched_at', '')}",
-        f"📚 来源：{' ｜ '.join(brief.get('sources', [])[:6]) or '(无)'}",
-        "",
-        "📝 事件总结：",
-        f"  {brief.get('summary', '(空)')}",
-        "",
-        "🎬 关键主体：",
-    ]
-    subs = brief.get("subjects", [])
-    lines.append(f"  {'、'.join(subs) if subs else '(空)'}")
-    lines += ["", "🎯 核心梗点："]
-    mps = brief.get("meme_points", [])
-    for mp in mps[:6]:
-        lines.append(f"  • {mp}")
-    if not mps:
-        lines.append("  (空)")
-    lines += ["", "🖼️ 视觉元素（来源标注：cover/user=事实，inference=推断）："]
-    for ve in brief.get("visual_elements", [])[:10]:
-        if isinstance(ve, dict):
-            lines.append(f"  • {ve.get('name','')}  [来源:{ve.get('source','?')}]  — {ve.get('detail','')[:50]}")
-        else:
-            lines.append(f"  • {ve}")
-    lines += ["", "👁️ 封面图事实："]
-    for f in brief.get("facts_from_cover", [])[:5]:
-        lines.append(f"  • {f}")
-    if not brief.get("facts_from_cover"):
-        lines.append("  (无封面或封面下载失败)")
-    lines += ["", "🤔 模型推断："]
-    infs = brief.get("inferences", [])
-    if infs:
-        for i in infs[:5]:
-            lines.append(f"  • {i}")
-    else:
-        lines.append("  (无推断)")
-    return "\n".join(lines)
-
-
-def _research_selected(
-    scheme_id: str | None,
-    user_text: str = "",
-    user_img=None,
-) -> tuple[str, Any, Any, Any, str]:
-    """调研选中方案。返回 (状态, 下拉update, 封面PIL, brief文本, 状态文本)。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        return "⚠️ 请先选择一个方案", gr.update(), None, "（请先选择方案）", "未调研"
-
-    try:
-        from modules.trending import ai_deepen_one
-        deep, method, brief = ai_deepen_one(
-            title=s["event"],
-            source=s.get("source", ""),
-            cover_url=s.get("cover_url", "") or "",
-            desc=(s.get("_desc") or ""),
-            user_text=user_text or "",
-            user_pil=user_img,
-        )
-    except TypeError:
-        # 旧签名兜底
-        try:
-            from modules.trending import ai_deepen_one
-            deep, method = ai_deepen_one(s["event"], s.get("source", ""))
-            brief = None
-        except Exception as e:
-            return f"❌ 调研失败：{e}", gr.update(), None, "（调研出错）", "失败"
-    except Exception as e:
-        return f"❌ 调研失败：{e}", gr.update(), None, "（调研出错）", "失败"
-
-    # 持久化 brief + 新方案
-    try:
-        from modules.meme_single import build_meme_prompt
-        fields: dict = {
-            "deepened_by": method,
-        }
-        if brief:
-            fields["research_brief"] = brief
-            fields["research_confidence"] = brief.get("confidence")
-            if s.get("cover_url"):
-                fields["cover_url"] = s["cover_url"]
-        # 若也出了新方案（AI 成功），一并持久化
-        if method == "ai":
-            elems_flat = [e["name"] for e in deep.get("elements", [])]
-            fields.update({
-                "role": deep["role"], "scene": deep["scene"], "elements": deep["elements"],
-                "style": deep["style"], "meme_point": deep.get("meme_point", ""),
-                "mood": deep.get("mood", ""), "composition": deep.get("composition", ""),
-                "lighting": deep.get("lighting", ""),
-                "prompt": build_meme_prompt(
-                    role=deep["role"], scene=deep["scene"], elements="\n".join(elems_flat),
-                    style=deep["style"], title="",
-                    extra=f"热榜事件：{s['event']}｜梗点：{deep.get('meme_point')}",
-                ),
-            })
-        trending.update_scheme(scheme_id, fields)
+        if trending.needs_daily_refresh():
+            trending.fetch_and_update(ai_deepen=False)
     except Exception:
-        pass  # 持久化失败不阻断 UI 展示
-
-    # 尝试下载封面给预览
-    cover_pil = None
-    if s.get("cover_url"):
-        try:
-            from modules.event_research import download_cover
-            cover_pil = download_cover(s["cover_url"])
-        except Exception:
-            cover_pil = None
-
-    conf = (brief or {}).get("confidence", "low")
-    src_count = len((brief or {}).get("sources", [])) if brief else 0
-    status_msg = f"✅ 调研完成｜置信度={conf}｜{src_count} 个来源｜方案={method}"
-    brief_text = _format_brief_text(brief)
-    # keep 当前选中
-    update = _refresh_scheme_dropdown(keep_id=scheme_id)
-    return status_msg, update, cover_pil, brief_text, f"调研完成（{conf}）"
+        pass
 
 
-def _save_research_to_elements(scheme_id: str | None) -> str:
-    """把当前方案的 research_brief.visual_elements 加入元素库。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        return "⚠️ 请先选择一个方案"
-    brief = s.get("research_brief")
-    if not brief:
-        return "⚠️ 当前方案暂无调研档案，请先点「🔍 调研并理解选中事件」"
-
-    from modules import elements
-    saved = 0
-    skipped = 0
-    for ve in brief.get("visual_elements", []):
-        if not isinstance(ve, dict):
-            continue
-        name = str(ve.get("name", "")).strip()
-        if not name:
-            continue
-        src = str(ve.get("source", ""))
-        if src == "inference":  # 推断来源默认跳过（非事实）
-            continue
-        detail = str(ve.get("detail", "")).strip()
-        try:
-            elements.save_element(name, description=f"[事件调研-{src}] {detail}")
-            saved += 1
-        except Exception:
-            skipped += 1
-
-    if saved == 0:
-        return f"⚠️ 无可用元素可入库（visual_elements 全是推断来源或为空，跳过 inference 共 {skipped} 条）"
-    msg = f"✅ 已入库 {saved} 个梗元素"
-    if skipped:
-        msg += f"，跳过 {skipped} 条（inference 推断来源）"
-    return msg
+def _do_custom_style_visible(style):
+    """风格下拉：选中自定义项 → 显示小框并清空旧画风；选固定风格 → 隐藏并清空。"""
+    if style == CUSTOM_STYLE_OPTION:
+        return gr.update(visible=True), ""
+    return gr.update(visible=False), ""
 
 
-def _get_scheme(scheme_id: str | None) -> dict | None:
-    if not scheme_id:
-        return None
-    for s in trending.load_db():
-        if s.get("id") == scheme_id:
-            return s
-    return None
-
-
-def _format_scheme_detail(s: dict) -> str:
-    """Bug 3 修复：梗元素按「名称（含义）@位置」格式化，禁止 dict repr。"""
-    status_tag = "✅ 已生成" if s.get("generated") else "⚪ 待生成"
-    deep_tag = f"｜AI深化" if s.get("deepened_by") == "ai" else ""
-    elem_str = trending.format_elements(s.get("elements", []))
-    prompt = s.get("prompt", "")
-    lines = [f"{status_tag}{deep_tag}  来源：{s.get('source', '')}  热榜关键词：{s.get('keyword', '')}"]
-    if s.get("event"):
-        lines.append(f"事件：{s.get('event', '')}")
-    if s.get("role"):
-        lines.append(f"主角：{s.get('role', '')}")
-    if s.get("scene"):
-        lines.append(f"场景：{s.get('scene', '')}")
-    if s.get("style"):
-        lines.append(f"风格：{s.get('style', '')}")
-    lines.append(f"梗元素：\n{elem_str}")
-    extras = []
-    if s.get("meme_point"):
-        extras.append(f"梗点：{s['meme_point']}")
-    if s.get("mood"):
-        extras.append(f"情绪：{s['mood']}")
-    if s.get("composition"):
-        extras.append(f"构图：{s['composition']}")
-    if s.get("lighting"):
-        extras.append(f"光线：{s['lighting']}")
-    if extras:
-        lines.append("补充：" + "｜".join(extras))
-    lines.append(f"——— Prompt ———\n{prompt[:300]}{'…' if len(prompt) > 300 else ''}")
-    return "\n".join(lines)
-
-
-def _on_scheme_select(scheme_id: str | None) -> str:
-    """下拉选中 → 显示详情。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        return "（请先刷新热点或选择方案）"
-    return _format_scheme_detail(s)
-
-
-def _on_scheme_load(scheme_id: str | None):
-    """一键加载 → 把方案字段填入编辑器。返回 7 个值：role, scene, elements, style, title, extra, status。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        gr.Warning("请先选择一个方案")
-        return [gr.update()] * 6 + ["请先刷新热点或选择方案"]
-    # elements 现在是 list[dict]（name/meaning/position），需要提取 name 字段
-    raw_elems = s.get("elements", [])
-    elems_names = []
-    for e in raw_elems:
-        if isinstance(e, dict):
-            n = e.get("name", "")
-            if n:
-                elems_names.append(n)
-        elif isinstance(e, str):
-            elems_names.append(e)
-    elems_str = "\n".join(elems_names)
-    return (
-        gr.update(value=s.get("role", "")),
-        gr.update(value=s.get("scene", "")),
-        gr.update(value=elems_str),
-        gr.update(value=s.get("style", "写实动漫风")),
-        gr.update(value=""),  # title 留空
-        gr.update(value=s.get("event", "")),  # 把事件原标题当 free extra
-        f"✅ 已加载方案：{s.get('event', '')[:40]}  → 可在下方微调后点 🖼️ 生成梗图",
-    )
-
-
-def _on_scheme_generate(scheme_id: str | None):
-    """一键生成：直接调 meme_single.make_meme（不经过编辑器）。角色预检：characters/ 里必须有对应角色。"""
-    s = _get_scheme(scheme_id)
-    if not s:
-        raise gr.Error("请先选择一个创作方案")
-    role = s.get("role", "").strip()
-    if not role:
-        raise gr.Error("该方案未指定主角角色，无法生成")
-    if not meme.load_character_file_exists(role):
-        raise gr.Error(
-            f"缺少主角「{role}」的定妆图！\n"
-            f"请先去「① 角色管理」上传角色（角色名必须是「{role}」），"
-            f"或用「📋 一键加载」加载方案后手动改主角再生成"
-        )
+def _do_custom_style_apply(brief):
+    """自定义画风：一句话描述 → 扩写为 style_prompt 写入 override State。"""
+    if not brief or not brief.strip():
+        return "", "⚠️ 请先写一句画风描述"
+    gr.Info("✨ AI 正在扩写画风...")
     try:
-        gr.Info(f"正在生成梗图「{s.get('event', '')[:40]}」，约 20-60 秒")
-        img = meme_single.make_meme(
-            role_name=role,
-            scene=s.get("scene", ""),
-            elements="\n".join(s.get("elements", [])),
-            style=s.get("style", "写实动漫风"),
-            title="",
-            extra=s.get("event", ""),
-        )
-    except MemeError as e:
+        result = style_lab.expand_style_from_text(brief.strip())
+    except style_lab.StyleLabError as e:
         gr.Warning(str(e))
-        return None, f"❌ 生成失败：{e}", f"方案「{s.get('event', '')[:30]}」生成失败"
-
-    # 标记已生成
-    trending.mark_generated(s.get("id", ""))
-
-    return (
-        img,
-        f"✅ 方案「{s.get('event', '')[:40]}」已生成！风格={s.get('style', '')}",
-        f"✅ 方案「{s.get('event', '')[:40]}」生成成功，数据库已标记 generated=true",
-    )
+        return "", f"❌ {e}"
+    return result["style_prompt"], f"✅ 已采用自定义画风（{len(result['style_prompt'])} 字）"
 
 
 # ============================================================
 # UI 构建
 # ============================================================
+# v25 UI 产品化重构：全局 Sidebar + 三主 Tab + 创作工坊四步骤
+# 后端 modules 零改动；控件 Python 变量名全部保留，事件绑定区不变
+# ============================================================
+
+# —— 视觉设计变量（改色只改变量值，不改结构）——
+CUSTOM_CSS = """
+:root{
+  --is-primary:#5b8def;
+  --is-accent:#ff8fb3;
+  --is-ink:#1f2544;
+  --is-muted:#9aa0b5;
+  --is-bg:#f4f6fb;
+  --is-card:#ffffff;
+  --is-line:#eceef4;
+  --is-radius:14px;
+  --is-shadow:0 8px 24px rgba(31,37,68,.08);
+}
+.gradio-container{background:var(--is-bg)!important;max-width:100%!important}
+/* Sidebar 深色渐变 */
+.sidebar{background:linear-gradient(180deg,#1f2544,#2d3561)!important;border-right:1px solid rgba(255,255,255,.06)!important}
+.sidebar .label-wrap,.sidebar label{color:#cfd4f0!important}
+.sidebar .gr-button{background:rgba(255,255,255,.06)!important;border-radius:8px!important;color:#e8ebff!important;border:1px solid rgba(255,255,255,.08)!important}
+.sidebar .gr-button:hover{background:rgba(255,255,255,.14)!important}
+/* 卡片化容器 */
+.gr-accordion,.gr-box{border-radius:var(--is-radius)!important;background:var(--is-card)!important;border:1px solid var(--is-line)!important;box-shadow:var(--is-shadow)!important}
+/* 按钮主色 */
+.gr-button-primary{background:var(--is-primary)!important;border-radius:var(--is-radius)!important;color:#fff!important;border:none!important}
+.gr-button-primary:hover{filter:brightness(1.08)!important}
+/* Tab 选中高亮 */
+.tabs-bar > .selected{color:var(--is-primary)!important;border-bottom:2px solid var(--is-primary)!important}
+/* 标题 */
+h1,h2,h3,h4{color:var(--is-ink)!important}
+/* 输入框 */
+.gr-input,.gr-textbox textarea{border-radius:10px!important;border:1px solid var(--is-line)!important}
+"""
 
 THEME = gr.themes.Soft(primary_hue="slate", secondary_hue="indigo").set(
     button_primary_background_fill="#4f46e5",
@@ -1006,354 +618,409 @@ THEME = gr.themes.Soft(primary_hue="slate", secondary_hue="indigo").set(
 )
 
 with gr.Blocks(title="Image Studio") as app:
-    gr.Markdown("# Image Studio 图片风格化工作台")
 
-    with gr.Tabs() as main_tabs:
-        # —— Tab 1：智能调色 ——
-        with gr.Tab("智能调色", id="color"):
-            with gr.Row():
-                with gr.Column():
-                    in_img = gr.Image(type="pil", label="上传图片")
-                    preset = gr.Dropdown(list(PRESETS), value="原片（不调整）", label="滤镜预设（一键套用）")
-                    sliders = [
-                        gr.Slider(-100, 100, 0, label="亮度"),
-                        gr.Slider(-100, 100, 0, label="对比度"),
-                        gr.Slider(-100, 100, 0, label="饱和度"),
-                        gr.Slider(-100, 100, 0, label="色温（暖+ / 冷-）"),
-                        gr.Slider(0, 100, 0, label="锐化"),
-                        gr.Slider(0, 100, 0, label="暗角"),
-                    ]
-                    run_btn = gr.Button("开始处理", variant="primary")
-                    ai_btn = gr.Button("🤖 一键 AI 自动调色", variant="secondary")
-                    save_btn = gr.Button("保存到 outputs 文件夹")
-                with gr.Column():
-                    out_img = gr.Image(type="pil", label="处理结果")
-                    ai_diagnosis = gr.Textbox(label="🩺 AI 诊断", lines=3, interactive=False,
-                                             placeholder="点击「一键 AI 自动调色」后显示分析结果")
-                    save_info = gr.Textbox(label="保存状态")
-
-        # —— Tab 2：风格渲染 ——
-        with gr.Tab("风格渲染", id="style"):
-            # 先 ensure_lab()，确保内置风格已迁移、list_styles 可用
-            style_lab.ensure_lab()
-
-            style_list_init = style_lab.list_styles()
-            # 用 indented_name 展示层级，但真实值仍用原始 name（Dropdown choices=[(显示名, 真实名)]）
-            style_choices_init = [
-                (style_lab.indented_name(s), s["name"]) for s in style_list_init
-            ]
-            style_default_init = style_list_init[0]["name"] if style_list_init else None
-
-            with gr.Row():
-                with gr.Column():
-                    style_in_img = gr.Image(type="pil", label="上传图片")
-                    style_dropdown = gr.Dropdown(
-                        choices=style_choices_init,
-                        value=style_default_init,
-                        label="选择风格（内置 + 专属风格，缩进表示子风格）",
-                    )
-                    style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
-                                          info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
-                    style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
-                    style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
-                with gr.Column():
-                    style_out_img = gr.Image(type="pil", label="风格化结果")
-                    style_status = gr.Textbox(label="状态信息", interactive=False)
-                    style_send_btn = gr.Button("↩️ 送回调色（载入智能调色标签页）")
-                    style_save_btn = gr.Button("💾 保存到 outputs")
-                    style_save_info = gr.Textbox(label="保存状态", interactive=False)
-
-            # —— 我的风格创作（默认折叠）——
-            with gr.Accordion("🎨 我的风格创作（上传参考图，AI 提炼成专属风格档案）", open=False):
-                with gr.Row():
-                    with gr.Column(scale=2):
-                        new_style_name = gr.Textbox(label="风格名称", placeholder="例：我的赛博霓虹风")
-                        new_style_desc = gr.Textbox(label="风格定位 / 想法", lines=2,
-                                                    placeholder="一句话：想做什么风格？")
-                        new_style_refs = gr.File(
-                            label="参考图（1~N 张，多图紧凑缩略）",
-                            file_count="multiple", file_types=["image"],
-                        )
-                        new_style_hint = gr.Textbox(label="补充说明（可选）", lines=2,
-                                                     placeholder="例：希望偏冷色调、线条明显、未来感")
-                    with gr.Column(scale=1):
-                        new_style_ai_btn = gr.Button("✨ AI 提炼并保存风格", variant="primary")
-                        new_style_manual_btn = gr.Button("📝 仅用文字创建风格", variant="secondary")
-                        # 手动创建也需要 style_prompt 输入
-                        new_style_manual_prompt = gr.Textbox(label="风格 prompt（80~150 字，可直接用于生图）",
-                                                              lines=4, placeholder="例：...风格，...色调，...光影...")
-                        new_style_status = gr.Textbox(label="状态", interactive=False)
-
-                # —— 子风格延展（基于已有风格做系列）——
-                with gr.Row():
-                    with gr.Column(scale=2):
-                        child_parent_dropdown = gr.Dropdown(
-                            choices=[s["name"] for s in style_list_init],
-                            value=style_default_init,
-                            label="父风格（从全部风格选，含内置与自定义）",
-                        )
-                        child_name = gr.Textbox(label="子风格名称", placeholder="例：日系动漫·赛博霓虹")
-                        child_variation = gr.Textbox(
-                            label="差异化描述（必填：与父风格的不同）",
-                            lines=3,
-                            placeholder="例：霓虹紫红主色 + 金属机械材质 + 未来都市背景",
-                        )
-                        child_refs = gr.File(
-                            label="参考图（可选，1~N 张）",
-                            file_count="multiple", file_types=["image"],
-                        )
-                        child_hint = gr.Textbox(label="补充说明（可选）", lines=2)
-                        child_gen_btn = gr.Button("🎨✨ 生成子风格（系列）", variant="primary")
-                        child_status = gr.Textbox(label="状态", interactive=False)
-
-            # —— 结果反哺与重新提炼（风格渲染结果区）——
-            with gr.Accordion("🔁 结果反哺 & 风格养成", open=False):
-                with gr.Row():
-                    with gr.Column():
-                        fb_target_dropdown = gr.Dropdown(
-                            choices=[s["name"] for s in style_list_init],
-                            value=style_default_init,
-                            label="目标风格（把当前结果反哺给它）",
-                        )
-                    with gr.Column():
-                        fb_feedback_btn = gr.Button("📥 把当前结果加入参考图", variant="secondary")
-                        fb_refine_btn = gr.Button("🪄 基于参考图重新提炼风格档案", variant="secondary")
-                    with gr.Column():
-                        fb_status = gr.Textbox(label="反哺状态", interactive=False)
-
-        # —— Tab 3：梗图工坊 ——
-        with gr.Tab("梗图工坊", id="meme"):
+    # ============================================================
+    # 全局布局：左 Sidebar + 右主区域
+    # ============================================================
+    with gr.Row():
+        with gr.Sidebar(width=260, open=True, position="left"):
+            # 品牌占位（Logo 待设计，虚线框）
             gr.Markdown(
-                "💡 **两步走创作**：先在下方「角色/场景/梗元素」设计区（可 AI 辅助写提示词），"
-                "再在「合成区」组装完整 prompt 出图。参考图越多，Seedream 4.0 还原越准。"
+                """
+                <div style="
+                    padding:12px; text-align:center;
+                    border:1px dashed rgba(255,255,255,.25);
+                    border-radius:12px; margin-bottom:18px;
+                    color:#cfd4f0;
+                ">
+                <div style="font-size:22px; font-weight:700; letter-spacing:.5px;">📐 Image Studio</div>
+                <div style="font-size:12px; opacity:.6; margin-top:4px;">Logo 占位 · 待设计</div>
+                </div>
+                """.strip()
             )
 
-            # —— 🔥 今日热点推荐（可折叠）——
-            with gr.Accordion("🔥 今日热点推荐（可折叠）", open=False):
-                with gr.Row():
-                    refresh_btn = gr.Button("🔄 刷新热点（联网抓取）", variant="primary")
-                    scheme_gen_btn = gr.Button("🖼️ 一键生成梗图（用方案直接出图）", variant="primary")
-                    ai_deepen_btn = gr.Button("✨ 仅 AI 深化选中方案", variant="secondary")
-                recommend_status = gr.Textbox(label="抓取状态", interactive=False)
-                with gr.Row():
-                    scheme_dropdown = gr.Dropdown([], value=None, label="选择创作方案", scale=2)
-                    scheme_join_btn = gr.Button("📋 加入下方创作区", scale=1, variant="secondary")
-                scheme_detail = gr.Textbox(label="方案详情", lines=4, interactive=False)
+            # 资产分组
+            gr.Markdown("**资产**", elem_classes=["sidebar-section-title"])
+            nav_style_btn = gr.Button("🎨 风格库", elem_classes=["sidebar-nav"])
+            nav_elem_btn = gr.Button("🎭 元素角色库", elem_classes=["sidebar-nav"])
 
-                # —— 🔍 事件调研 Accordion（v22 新增）——
-                with gr.Accordion("🔍 事件调研（看懂热点再创作）", open=False):
-                    gr.Markdown(
-                        "💡 先把热点事件的真实内容、核心梗点、视觉元素搞清楚，"
-                        "再基于事实做创作方案。支持 B 站封面自动理解 + 用户手动喂料。"
-                    )
+            # 底部状态（只读）
+            gr.Markdown("---")
+            gr.Markdown(
+                """
+                <div style="font-size:12px; color:#9aa0b5; line-height:1.7;">
+                当前模型：Seedream 4.0<br/>
+                风格数：<span id="nav-style-count">-</span><br/>
+                元素数：<span id="nav-elem-count">-</span>
+                </div>
+                """.strip()
+            )
+
+        # —— 主区域：三主导航 Tab ——
+        with gr.Column(scale=8):
+            with gr.Tabs(elem_id="main_tabs") as main_tabs:
+
+                # ============================================================
+                # Tab 1：智能调色（原样平移）
+                # ============================================================
+                with gr.Tab("智能调色", id="color"):
                     with gr.Row():
-                        with gr.Column(scale=1):
-                            research_user_text = gr.Textbox(
-                                label="用户补充说明（可选，高优先级）",
-                                lines=3,
-                                placeholder="已知事件背景、关键信息、想强调的梗点等",
-                            )
-                            research_user_img = gr.Image(label="用户参考截图（可选）", type="pil")
-                        with gr.Column(scale=1):
-                            research_btn = gr.Button("🔍 调研并理解选中事件", variant="primary")
-                            research_cover = gr.Image(label="封面预览（只读）", interactive=False, height=160)
-                    research_brief_box = gr.Textbox(
-                        label="调研档案（summary / 梗点 / 视觉元素 / 置信度 / 来源）",
-                        lines=6, interactive=False,
-                    )
+                        with gr.Column():
+                            in_img = gr.Image(type="pil", label="上传图片")
+                            preset = gr.Dropdown(list(PRESETS), value="原片（不调整）", label="滤镜预设（一键套用）")
+                            sliders = [
+                                gr.Slider(-100, 100, 0, label="亮度"),
+                                gr.Slider(-100, 100, 0, label="对比度"),
+                                gr.Slider(-100, 100, 0, label="饱和度"),
+                                gr.Slider(-100, 100, 0, label="色温（暖+ / 冷-）"),
+                                gr.Slider(0, 100, 0, label="锐化"),
+                                gr.Slider(0, 100, 0, label="暗角"),
+                            ]
+                            run_btn = gr.Button("开始处理", variant="primary")
+                            ai_btn = gr.Button("🤖 一键 AI 自动调色", variant="secondary")
+                            save_btn = gr.Button("保存到 outputs 文件夹")
+                        with gr.Column():
+                            out_img = gr.Image(type="pil", label="处理结果")
+                            ai_diagnosis = gr.Textbox(label="🩺 AI 诊断", lines=3, interactive=False,
+                                                     placeholder="点击「一键 AI 自动调色」后显示分析结果")
+                            save_info = gr.Textbox(label="保存状态")
+
+                # ============================================================
+                # Tab 2：风格渲染（原样平移）
+                # ============================================================
+                with gr.Tab("风格渲染", id="style"):
+                    style_lab.ensure_lab()
+                    style_list_init = style_lab.list_styles()
+                    style_choices_init = [
+                        (style_lab.indented_name(s), s["name"]) for s in style_list_init
+                    ]
+                    style_default_init = style_list_init[0]["name"] if style_list_init else None
+
                     with gr.Row():
-                        research_save_btn = gr.Button("📥 把调研梗元素加入元素库", variant="secondary")
-                        research_status = gr.Textbox(label="调研状态", interactive=False, scale=2)
+                        with gr.Column():
+                            style_in_img = gr.Image(type="pil", label="上传图片")
+                            style_dropdown = gr.Dropdown(
+                                choices=style_choices_init,
+                                value=style_default_init,
+                                label="选择风格（内置 + 专属风格，缩进表示子风格）",
+                            )
+                            style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
+                                                  info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
+                            style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
+                            style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
+                        with gr.Column():
+                            style_out_img = gr.Image(type="pil", label="风格化结果")
+                            style_status = gr.Textbox(label="状态信息", interactive=False)
+                            style_send_btn = gr.Button("↩️ 送回调色（载入智能调色标签页）")
+                            style_save_btn = gr.Button("💾 保存到 outputs")
+                            style_save_info = gr.Textbox(label="保存状态", interactive=False)
 
-            # —— 三个设计区 Tabs（角色 / 场景 / 梗元素，左右两栏范式一致）——
-            DESIGN_IMG_H = 400  # 统一预览图高度（右栏主体）
+                    # —— 我的风格创作 ——
+                    with gr.Accordion("🎨 我的风格创作（上传参考图，AI 提炼成专属风格档案）", open=False):
+                        with gr.Row():
+                            with gr.Column(scale=2):
+                                new_style_name = gr.Textbox(label="风格名称", placeholder="例：我的赛博霓虹风")
+                                new_style_desc = gr.Textbox(label="风格定位 / 想法", lines=2,
+                                                            placeholder="一句话：想做什么风格？")
+                                new_style_refs = gr.File(
+                                    label="参考图（1~N 张，多图紧凑缩略）",
+                                    file_count="multiple", file_types=["image"],
+                                )
+                                new_style_hint = gr.Textbox(label="补充说明（可选）", lines=2,
+                                                             placeholder="例：希望偏冷色调、线条明显、未来感")
+                            with gr.Column(scale=1):
+                                new_style_ai_btn = gr.Button("✨ AI 提炼并保存风格", variant="primary")
+                                new_style_manual_btn = gr.Button("📝 仅用文字创建风格", variant="secondary")
+                                new_style_manual_prompt = gr.Textbox(label="风格 prompt（80~150 字）",
+                                                                      lines=4, placeholder="例：...风格，...色调，...光影...")
+                                new_style_status = gr.Textbox(label="状态", interactive=False)
 
-            with gr.Tabs() as design_tabs:
+                        # 子风格延展
+                        with gr.Row():
+                            with gr.Column(scale=2):
+                                child_parent_dropdown = gr.Dropdown(
+                                    choices=[s["name"] for s in style_list_init],
+                                    value=style_default_init,
+                                    label="父风格（从全部风格选，含内置与自定义）",
+                                )
+                                child_name = gr.Textbox(label="子风格名称", placeholder="例：日系动漫·赛博霓虹")
+                                child_variation = gr.Textbox(
+                                    label="差异化描述（必填：与父风格的不同）",
+                                    lines=3,
+                                    placeholder="例：霓虹紫红主色 + 金属机械材质 + 未来都市背景",
+                                )
+                                child_refs = gr.File(
+                                    label="参考图（可选，1~N 张）",
+                                    file_count="multiple", file_types=["image"],
+                                )
+                                child_hint = gr.Textbox(label="补充说明（可选）", lines=2)
+                                child_gen_btn = gr.Button("🎨✨ 生成子风格（系列）", variant="primary")
+                                child_status = gr.Textbox(label="状态", interactive=False)
 
-                # ===== 角色设计区 =====
-                with gr.Tab("① 角色设计", id="role_design"):
-                    with gr.Row():
-                        # 左栏：输入控制面板（scale=2，约 35%）
-                        with gr.Column(scale=2):
-                            rd_prompt = gr.Textbox(
-                                label="生成提示词",
-                                placeholder="例：卡通化的 BLG 上单 Bin，蓝色应援队服，攥紧拳头不服输",
-                                lines=5,
-                            )
-                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                            rd_refs = gr.File(
-                                label="参考图（多图紧凑缩略，仅作输入素材）",
-                                file_count="multiple", file_types=["image"],
-                                visible=True,  # gr.File 自带缩略图列表，限高由容器控制
-                            )
-                            rd_extra = gr.Textbox(
-                                label="补充描述（可选）",
-                                placeholder="例：表情凶狠，眼神锐利",
-                                lines=2,
-                            )
-                            rd_save_name = gr.Textbox(
-                                label="保存为角色时填写名称",
-                                placeholder="例：BLG 上单 Bin",
-                            )
-                            rd_gen_btn = gr.Button("🖼️ 生成角色定妆图", variant="primary", size="lg")
-                        # 右栏：结果区（scale=3，约 65%）
-                        with gr.Column(scale=3):
-                            rd_preview = gr.Image(
-                                type="pil", label="预览（生成后显示）",
-                                height=DESIGN_IMG_H, interactive=False,
+                    # —— 结果反哺与养成 ——
+                    with gr.Accordion("🔁 结果反哺 & 风格养成", open=False):
+                        with gr.Row():
+                            with gr.Column():
+                                fb_target_dropdown = gr.Dropdown(
+                                    choices=[s["name"] for s in style_list_init],
+                                    value=style_default_init,
+                                    label="目标风格（把当前结果反哺给它）",
+                                )
+                            with gr.Column():
+                                fb_feedback_btn = gr.Button("📥 把当前结果加入参考图", variant="secondary")
+                                fb_refine_btn = gr.Button("🪄 基于参考图重新提炼风格档案", variant="secondary")
+                            with gr.Column():
+                                fb_status = gr.Textbox(label="反哺状态", interactive=False)
+
+                # ============================================================
+                # Tab 3：创作工坊（原「梗图工坊」重构为四步骤）
+                # ============================================================
+                with gr.Tab("创作工坊", id="studio"):
+                    with gr.Tabs(elem_id="studio_steps") as studio_steps:
+
+                        # —— ① 准备（起点：选已有主角 或 上传主角图 → 进入设计）——
+                        with gr.Tab("① 准备", id="step_prepare"):
+                            gr.Markdown(
+                                "### 🚀 开始创作\n"
+                                "选一个已有主角，或上传一张主角图保存为新角色，然后进入设计。"
                             )
                             with gr.Row():
-                                rd_save_btn = gr.Button("💾 保存为角色", variant="primary")
-                                rd_apply_btn = gr.Button("✅ 采用为当前主角", variant="secondary")
-                            rd_status = gr.Textbox(label="状态", interactive=False)
+                                with gr.Column(scale=1):
+                                    meme_role = gr.Dropdown(
+                                        choices=meme.list_characters(),
+                                        value=meme.list_characters()[0] if meme.list_characters() else None,
+                                        label="选择已有主角",
+                                        interactive=True,
+                                    )
+                                    char_preview = gr.Image(
+                                        type="pil", label="定妆预览",
+                                        height=200, interactive=False,
+                                    )
+                                with gr.Column(scale=1):
+                                    gr.Markdown("**没有合适的主角？上传一张定妆图，保存为新角色**")
+                                    prepare_role_img = gr.Image(type="pil", label="上传主角图")
+                                    prepare_role_name = gr.Textbox(
+                                        label="角色名称", placeholder="例：BLG 上单 Bin",
+                                    )
+                                    prepare_role_save_btn = gr.Button("💾 保存为主角", variant="secondary")
+                                    prepare_status = gr.Textbox(label="状态", interactive=False)
+                            prepare_indie_btn = gr.Button("▶️ 进入设计 →", variant="primary", size="lg")
 
-                # ===== 场景设计区 =====
-                with gr.Tab("② 场景设计", id="scene_design"):
-                    with gr.Row():
-                        with gr.Column(scale=2):
-                            sd_prompt = gr.Textbox(
-                                label="生成提示词",
-                                placeholder="例：BLG 训练室，堆满外设和零食，墙上贴着战队海报，暖光",
-                                lines=5,
-                            )
-                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                            sd_refs = gr.File(
-                                label="参考图（多图紧凑缩略）",
-                                file_count="multiple", file_types=["image"],
-                            )
-                            sd_extra = gr.Textbox(
-                                label="补充描述（可选）",
-                                placeholder="例：高饱和，整体氛围搞笑",
-                                lines=2,
-                            )
-                            sd_save_name = gr.Textbox(
-                                label="保存为背景素材时填写名称",
-                                placeholder="例：BLG 训练室背景",
-                            )
-                            sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
-                        with gr.Column(scale=3):
-                            sd_preview = gr.Image(
-                                type="pil", label="预览（生成后显示）",
-                                height=DESIGN_IMG_H, interactive=False,
-                            )
-                            with gr.Row():
-                                sd_save_btn = gr.Button("💾 保存进元素库", variant="primary")
-                                sd_apply_btn = gr.Button("✅ 采用为当前场景", variant="secondary")
-                            sd_status = gr.Textbox(label="状态", interactive=False)
+                        # —— ② 设计（角色 / 场景 / 梗元素，原样平移）——
+                        with gr.Tab("② 设计", id="step_design"):
+                            DESIGN_IMG_H = 400
+                            with gr.Tabs() as design_tabs:
+                                # ===== 角色设计区 =====
+                                with gr.Tab("① 角色设计", id="role_design"):
+                                    with gr.Row():
+                                        with gr.Column(scale=2):
+                                            rd_prompt = gr.Textbox(
+                                                label="生成提示词",
+                                                placeholder="例：卡通化的 BLG 上单 Bin，蓝色应援队服，攥紧拳头不服输",
+                                                lines=5,
+                                            )
+                                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            rd_refs = gr.File(
+                                                label="参考图（多图紧凑缩略，仅作输入素材）",
+                                                file_count="multiple", file_types=["image"],
+                                                visible=True,
+                                            )
+                                            rd_extra = gr.Textbox(
+                                                label="补充描述（可选）",
+                                                placeholder="例：表情凶狠，眼神锐利",
+                                                lines=2,
+                                            )
+                                            rd_save_name = gr.Textbox(
+                                                label="保存为角色时填写名称",
+                                                placeholder="例：BLG 上单 Bin",
+                                            )
+                                            rd_gen_btn = gr.Button("🖼️ 生成角色定妆图", variant="primary", size="lg")
+                                        with gr.Column(scale=3):
+                                            rd_preview = gr.Image(
+                                                type="pil", label="预览（生成后显示）",
+                                                height=DESIGN_IMG_H, interactive=False,
+                                            )
+                                            with gr.Row():
+                                                rd_save_btn = gr.Button("💾 保存为角色", variant="primary")
+                                                rd_apply_btn = gr.Button("✅ 采用为当前主角", variant="secondary")
+                                            rd_status = gr.Textbox(label="状态", interactive=False)
 
-                # ===== 梗元素设计区 =====
-                with gr.Tab("③ 梗元素设计", id="elem_design"):
-                    with gr.Row():
-                        with gr.Column(scale=2):
-                            ed_prompt = gr.Textbox(
-                                label="生成提示词",
-                                placeholder="例：大飞鼠玩偶，圆滚滚橘色，卡通风格",
-                                lines=5,
-                            )
-                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                            ed_refs = gr.File(
-                                label="参考图（多图紧凑缩略）",
-                                file_count="multiple", file_types=["image"],
-                            )
-                            ed_extra = gr.Textbox(
-                                label="补充描述（可选）",
-                                placeholder="例：放在右上角作为彩蛋",
-                                lines=2,
-                            )
-                            ed_save_name = gr.Textbox(
-                                label="保存进元素库时填写名称",
-                                placeholder="例：大飞鼠玩偶",
-                            )
-                            ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
-                        with gr.Column(scale=3):
-                            ed_preview = gr.Image(
-                                type="pil", label="预览（生成后显示）",
-                                height=DESIGN_IMG_H, interactive=False,
-                            )
-                            with gr.Row():
-                                ed_save_btn = gr.Button("💾 保存进元素库", variant="primary")
-                                ed_apply_btn = gr.Button("✅ 加入当前梗元素清单", variant="secondary")
-                            ed_status = gr.Textbox(label="状态", interactive=False)
+                                # ===== 场景设计区 =====
+                                with gr.Tab("② 场景设计", id="scene_design"):
+                                    with gr.Row():
+                                        with gr.Column(scale=2):
+                                            sd_prompt = gr.Textbox(
+                                                label="生成提示词",
+                                                placeholder="例：BLG 训练室，堆满外设和零食，墙上贴着战队海报，暖光",
+                                                lines=5,
+                                            )
+                                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            sd_refs = gr.File(
+                                                label="参考图（多图紧凑缩略）",
+                                                file_count="multiple", file_types=["image"],
+                                            )
+                                            sd_extra = gr.Textbox(
+                                                label="补充描述（可选）",
+                                                placeholder="例：高饱和，整体氛围搞笑",
+                                                lines=2,
+                                            )
+                                            sd_save_name = gr.Textbox(
+                                                label="保存为背景素材时填写名称",
+                                                placeholder="例：BLG 训练室背景",
+                                            )
+                                            sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
+                                        with gr.Column(scale=3):
+                                            sd_preview = gr.Image(
+                                                type="pil", label="预览（生成后显示）",
+                                                height=DESIGN_IMG_H, interactive=False,
+                                            )
+                                            with gr.Row():
+                                                sd_save_btn = gr.Button("💾 保存进元素库", variant="primary")
+                                                sd_apply_btn = gr.Button("✅ 采用为当前场景", variant="secondary")
+                                            sd_status = gr.Textbox(label="状态", interactive=False)
 
-            # —— 合成区（分组卡片对齐）——
-            # 跨组件 State：从场景设计区「采用」写入，合成区读取
-            scene_state = gr.State(value={
-                "img": None,        # PIL.Image | None
-                "prompt": "",       # str
-            })
+                                # ===== 梗元素设计区 =====
+                                with gr.Tab("③ 梗元素设计", id="elem_design"):
+                                    with gr.Row():
+                                        with gr.Column(scale=2):
+                                            ed_prompt = gr.Textbox(
+                                                label="生成提示词",
+                                                placeholder="例：大飞鼠玩偶，圆滚滚橘色，卡通风格",
+                                                lines=5,
+                                            )
+                                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            ed_refs = gr.File(
+                                                label="参考图（多图紧凑缩略）",
+                                                file_count="multiple", file_types=["image"],
+                                            )
+                                            ed_extra = gr.Textbox(
+                                                label="补充描述（可选）",
+                                                placeholder="例：放在右上角作为彩蛋",
+                                                lines=2,
+                                            )
+                                            ed_save_name = gr.Textbox(
+                                                label="保存进元素库时填写名称",
+                                                placeholder="例：大飞鼠玩偶",
+                                            )
+                                            ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
+                                        with gr.Column(scale=3):
+                                            ed_preview = gr.Image(
+                                                type="pil", label="预览（生成后显示）",
+                                                height=DESIGN_IMG_H, interactive=False,
+                                            )
+                                            with gr.Row():
+                                                ed_save_btn = gr.Button("💾 保存进元素库", variant="primary")
+                                                ed_apply_btn = gr.Button("✅ 加入当前梗元素清单", variant="secondary")
+                                            ed_status = gr.Textbox(label="状态", interactive=False)
 
-            with gr.Accordion("🎨 合成区（从各设计区「采用」后整体生成总提示词）", open=True):
-                # 行 1：主角 + 定妆 + 风格（等宽）
-                with gr.Row():
-                    meme_role = gr.Dropdown(
-                        choices=meme.list_characters(),
-                        value=meme.list_characters()[0] if meme.list_characters() else None,
-                        label="主角角色（characters/）",
-                        interactive=True, scale=2,
-                    )
-                    char_preview = gr.Image(
-                        type="pil", label="定妆预览",
-                        height=80, width=80, interactive=False, scale=1,
-                    )
-                    meme_style = gr.Dropdown(
-                        choices=trending.get_available_styles(),
-                        value=trending.DEFAULT_STYLE,
-                        label="画面风格（presets/styles.json）",
-                        interactive=True, scale=2,
-                    )
-                # 行 2：场景预览 + 元素多选（左右各半）
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        gr.Markdown("**🏞️ 场景（从设计区「采用」后显示）**")
-                        scene_preview = gr.Image(
-                            type="pil", label="场景预览",
-                            height=180, interactive=False,
-                        )
-                        scene_prompt_display = gr.Textbox(
-                            label="场景提示词", lines=2, interactive=False,
-                            placeholder="从场景设计区点「✅ 采用为当前场景」后这里显示",
-                        )
-                    with gr.Column(scale=1):
-                        gr.Markdown("**🎭 梗元素（多选 elements 库）**")
-                        elem_multiselect = gr.Dropdown(
-                            choices=[e["name"] for e in elements.list_elements()],
-                            value=[], multiselect=True,
-                            label="选择梗元素", interactive=True,
-                        )
-                        elem_gallery = gr.Gallery(
-                            label="元素缩略图",
-                            columns=4, height=150, interactive=False,
-                            object_fit="contain",
-                        )
-                # 行 3：补充设定
-                meme_extra = gr.Textbox(
-                    label="补充设定（可选，整行）",
-                    placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
-                    lines=2,
-                )
-                # 行 4：整体生成 + 总提示词
-                with gr.Row():
-                    total_prompt_gen_btn = gr.Button(
-                        "✨ 整体生成总提示词（多图多模态）",
-                        variant="primary", scale=1,
-                    )
-                    meme_prompt_full = gr.Textbox(
-                        label="总提示词（AI 整体生成后可编辑，最终以此为准）",
-                        lines=5, scale=4,
-                    )
+                        # —— ③ 合成（原样平移 + 蓝图 Accordion）——
+                        with gr.Tab("③ 合成", id="step_compose"):
+                            scene_state = gr.State(value={
+                                "img": None,
+                                "prompt": "",
+                            })
 
-            # —— 成品区 ——
+                            with gr.Group():
+                                gr.Markdown("### 🎨 合成区（从各设计区「采用」后整体生成总提示词）")
+                                with gr.Row():
+                                    meme_style = gr.Dropdown(
+                                        choices=trending.get_available_styles() + [CUSTOM_STYLE_OPTION],
+                                        value=trending.DEFAULT_STYLE,
+                                        label="画面风格（选「✏️ 自定义风格…」可现写现用）",
+                                        interactive=True, scale=2,
+                                    )
+                                with gr.Group(visible=False) as custom_box:
+                                    custom_brief = gr.Textbox(
+                                        label="一句话描述你的画风", lines=2,
+                                        placeholder="例：冷冷的高级赛博风，蓝紫霓虹，金属质感",
+                                    )
+                                    with gr.Row():
+                                        custom_apply_btn = gr.Button("✨ 生成并采用", variant="secondary", scale=1)
+                                        custom_status = gr.Textbox(label="状态", interactive=False, scale=3)
+                                with gr.Row():
+                                    with gr.Column(scale=1):
+                                        gr.Markdown("**🏞️ 场景（从设计区「采用」后显示）**")
+                                        scene_preview = gr.Image(
+                                            type="pil", label="场景预览",
+                                            height=180, interactive=False,
+                                        )
+                                        scene_prompt_display = gr.Textbox(
+                                            label="场景提示词", lines=2, interactive=False,
+                                            placeholder="从场景设计区点「✅ 采用为当前场景」后这里显示",
+                                        )
+                                    with gr.Column(scale=1):
+                                        gr.Markdown("**🎭 梗元素（多选 elements 库）**")
+                                        elem_multiselect = gr.Dropdown(
+                                            choices=[e["name"] for e in elements.list_elements()],
+                                            value=[], multiselect=True,
+                                            label="选择梗元素", interactive=True,
+                                        )
+                                        elem_gallery = gr.Gallery(
+                                            label="元素缩略图",
+                                            columns=4, height=150, interactive=False,
+                                            object_fit="contain",
+                                        )
+                                meme_extra = gr.Textbox(
+                                    label="补充设定（可选，整行）",
+                                    placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
+                                    lines=2,
+                                )
+                                with gr.Row():
+                                    total_prompt_gen_btn = gr.Button(
+                                        "✨ 整体生成总提示词（多图多模态）",
+                                        variant="primary", scale=1,
+                                    )
+                                    gr.Markdown(
+                                        "💡 点一次即可：后端自动完成「结构化 + 强约束 + 润色」，"
+                                        "生成可直接出图的提示词。",
+                                        scale=2,
+                                    )
 
-            # —— 成品区 ——
-            with gr.Accordion("🖼️ 成品区", open=True):
-                meme_gen_btn = gr.Button("🖼️ 生成梗图", variant="primary", size="lg")
-                with gr.Row():
-                    meme_out = gr.Image(type="pil", label="梗图成品（只读）", height=450, interactive=False, scale=2)
-                    meme_status = gr.Textbox(label="状态", interactive=False, scale=1)
-                with gr.Row():
-                    meme_save_btn = gr.Button("💾 保存到 outputs")
-                    meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
-                meme_save_info = gr.Textbox(label="保存状态", interactive=False)
+                                # 总提示词默认隐藏，需要时在高级区展开查看/微调
+                                with gr.Accordion("高级·查看/编辑提示词", open=False):
+                                    meme_prompt_full = gr.Textbox(
+                                        label="总提示词（AI 生成后可微调，最终以此为准）",
+                                        lines=5,
+                                    )
+
+                                expanded_style_state = gr.State("")
+
+                        # —— ④ 成品（原样平移 + 新增加字 Accordion）——
+                        with gr.Tab("④ 成品", id="step_final"):
+                            with gr.Group():
+                                gr.Markdown("### 🖼️ 成品区（生成 + 保存）")
+                                meme_gen_btn = gr.Button("🖼️ 生成梗图", variant="primary", size="lg")
+                                with gr.Row():
+                                    meme_out = gr.Image(type="pil", label="梗图成品（只读）", height=450, interactive=False, scale=2)
+                                    meme_status = gr.Textbox(label="状态", interactive=False, scale=1)
+                                with gr.Row():
+                                    meme_save_btn = gr.Button("💾 保存到 outputs")
+                                    meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
+                                meme_save_info = gr.Textbox(label="保存状态", interactive=False)
+
+                            # —— ✍️ 本地加字（v25 新增：零成本，draw_caption 后端已存在）——
+                            with gr.Accordion("✍️ 本地加字（零成本，不调 API）", open=False):
+                                gr.Markdown(
+                                    "💡 在已生成的梗图成品上直接加字。字幕条=底部黑条白字、"
+                                    "对白气泡=右上角漫画气泡、自由贴=左上角半透明黑底。"
+                                    "字体探测：msyh.ttc → simhei.ttf → simsun.ttc。"
+                                )
+                                with gr.Row():
+                                    cap_text = gr.Textbox(label="文字内容", lines=2, scale=3,
+                                                          placeholder="例：BLG S赛加油！")
+                                    cap_style = gr.Radio(
+                                        ["字幕条", "对白气泡", "自由贴"],
+                                        value="字幕条",
+                                        label="样式",
+                                    )
+                                with gr.Row():
+                                    cap_apply_btn = gr.Button("🎨 应用加字", variant="primary")
+                                    cap_save_btn = gr.Button("💾 保存加字结果", variant="secondary")
+                                    cap_status = gr.Textbox(label="状态", interactive=False, scale=2)
+                                cap_result = gr.Image(
+                                    type="pil", label="加字结果（可右键另存）",
+                                    height=360, interactive=False,
+                                )
 
     # ============================================================
     # 事件绑定
@@ -1665,95 +1332,70 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[scene_prompt_display, scene_preview, scene_state, sd_status],
     )
 
-    def _do_total_prompt_gen(role_name, scene_display_text, elem_names, style, extra, scene_state_val):
+    def _do_total_prompt_gen(role_name, scene_display_text, elem_names, style, extra, scene_state_val, style_override=""):
         """整体生成总提示词（多图多模态方舟 chat）。"""
         if not role_name or not role_name.strip():
             raise gr.Error("请先选择主角角色")
         if not elem_names:
             gr.Warning("⚠️ 还没选梗元素（可选，但建议选）")
+        # 风格智能扩写结果优先（「✅ 用于本次合成」写入）
+        style = (style_override or "").strip() or style
 
         scene_prompt_from_state = (scene_state_val or {}).get("prompt", "")
         scene_text = scene_display_text or scene_prompt_from_state or ""
         scene_img = (scene_state_val or {}).get("img")
 
-        gr.Info("✨ AI 正在整体生成总提示词（多图多模态）...")
+        gr.Info("✨ AI 正在整体生成总提示词（自动蓝图增强）...")
         try:
-            total = _assemble_total_prompt(
+            # 统一管线：自然语言意图 → 结构化蓝图 → 强约束骨架 → 润色
+            from modules.blueprint import compose_final_prompt
+            total = compose_final_prompt(
                 role_name=role_name,
                 scene_text=scene_text,
                 elem_names=elem_names or [],
                 style=style or "写实动漫风",
                 extra=extra or "",
-                scene_img=scene_img,
             )
+            if not total or not str(total).strip():
+                raise RuntimeError("管线返回空提示词")
         except Exception as e:
-            gr.Warning(f"⚠️ AI 整体生成失败：{e}，已回退规则拼接")
-            total = meme_single.build_meme_prompt(
-                role=role_name or "", scene=scene_text,
-                elements="\n".join(elem_names or []),
-                style=style or "写实动漫风", title="", extra=extra or "",
-            )
+            gr.Warning(f"⚠️ 蓝图增强管线不可用（{e}），改用多模态整体生成")
+            try:
+                total = _assemble_total_prompt(
+                    role_name=role_name,
+                    scene_text=scene_text,
+                    elem_names=elem_names or [],
+                    style=style or "写实动漫风",
+                    extra=extra or "",
+                    scene_img=scene_img,
+                )
+            except Exception as e2:
+                gr.Warning(f"⚠️ AI 整体生成失败：{e2}，已回退规则拼接")
+                total = meme_single.build_meme_prompt(
+                    role=role_name or "", scene=scene_text,
+                    elements="\n".join(elem_names or []),
+                    style=style or "写实动漫风", title="", extra=extra or "",
+                )
         return total
 
     total_prompt_gen_btn.click(
         _do_total_prompt_gen,
-        inputs=[meme_role, scene_prompt_display, elem_multiselect, meme_style, meme_extra, scene_state],
+        inputs=[meme_role, scene_prompt_display, elem_multiselect, meme_style, meme_extra,
+                scene_state, expanded_style_state],
         outputs=meme_prompt_full,
     )
 
-    # —— 梗图工坊：今日热点推荐 ——
-    refresh_btn.click(_do_refresh_hotspots,
-                      outputs=[recommend_status, scheme_dropdown, scheme_detail])
-    scheme_dropdown.change(_on_scheme_select, scheme_dropdown, scheme_detail)
-    scheme_join_btn.click(
-        _scheme_join_workspace, scheme_dropdown,
-        outputs=[rd_prompt, rd_extra, sd_prompt, ed_prompt, meme_style,
-                 meme_extra, meme_prompt_full, recommend_status],
-    )
-    scheme_gen_btn.click(_on_scheme_generate, scheme_dropdown,
-                         outputs=[meme_out, meme_status, recommend_status],
-                         concurrency_limit=1)
-    ai_deepen_btn.click(_deepen_selected, scheme_dropdown,
-                        outputs=[recommend_status, scheme_dropdown, scheme_detail])
+    # —— 热点完全后端化：启动时静默抓一次（每日一次，无 UI、失败静默）——
+    app.load(_silent_fetch)
 
-    # —— 🔍 事件调研（v22 新增）——
-    research_btn.click(
-        _research_selected,
-        inputs=[scheme_dropdown, research_user_text, research_user_img],
-        outputs=[recommend_status, scheme_dropdown, research_cover, research_brief_box, research_status],
-    )
-    research_save_btn.click(
-        _save_research_to_elements,
-        inputs=[scheme_dropdown],
-        outputs=[research_status],
-    )
-    # 下拉切换时若该方案已有 brief，自动展示
-    def _on_scheme_select_with_brief(scheme_id):
-        s = _get_scheme(scheme_id)
-        detail = _format_scheme_detail(s) if s else gr.update()
-        brief_text = _format_brief_text((s or {}).get("research_brief"))
-        cover_pil = None
-        if s and s.get("cover_url"):
-            try:
-                from modules.event_research import download_cover
-                cover_pil = download_cover(s["cover_url"])
-            except Exception:
-                pass
-        return detail, brief_text, cover_pil
-    scheme_dropdown.change(
-        _on_scheme_select_with_brief, scheme_dropdown,
-        outputs=[scheme_detail, research_brief_box, research_cover],
-    )
-
-    auto_timer = gr.Timer(value=3600, active=True)
-    auto_timer.tick(_auto_refresh_tick,
-                    outputs=[recommend_status, scheme_dropdown, scheme_detail])
 
     # —— 梗图工坊：成品区（自动收集 refs）——
-    def _do_final_gen(role_name, scene_disp, elem_names, style, extra, total_prompt, scene_state_val):
+    def _do_final_gen(role_name, scene_disp, elem_names, style, extra, total_prompt, scene_state_val, style_override=""):
         scene_img = (scene_state_val or {}).get("img")
         scene_text = scene_disp or (scene_state_val or {}).get("prompt", "")
         elem_imgs = _collect_selected_elem_imgs(elem_names or [])
+        # 风格智能扩写结果优先（「✅ 用于本次合成」写入）
+        style = (style_override or "").strip() or style
 
         return generate_meme(
             role_name=role_name,
@@ -1769,13 +1411,80 @@ with gr.Blocks(title="Image Studio") as app:
     meme_gen_btn.click(
         _do_final_gen,
         inputs=[meme_role, scene_prompt_display, elem_multiselect, meme_style, meme_extra,
-                meme_prompt_full, scene_state],
+                meme_prompt_full, scene_state, expanded_style_state],
         outputs=[meme_out, meme_status],
         concurrency_limit=1,
     )
     meme_save_btn.click(save_meme, meme_out, meme_save_info)
     meme_send_btn.click(send_to_color, meme_out, outputs=[in_img, main_tabs])
 
+    # ============================================================
+    # v26：准备步骤 + 风格智能扩写事件
+    # ============================================================
+
+    def _do_prepare_indie():
+        """进入设计步骤。"""
+        return gr.update(selected="step_design")
+
+    prepare_indie_btn.click(_do_prepare_indie, outputs=[studio_steps])
+    prepare_role_save_btn.click(
+        upload_character,
+        inputs=[prepare_role_img, prepare_role_name],
+        outputs=[prepare_status, meme_role],
+    )
+
+    # —— Sidebar 快捷导航 ——
+    nav_style_btn.click(lambda: gr.update(selected="style"), outputs=[main_tabs])
+    nav_elem_btn.click(lambda: gr.update(selected="step_design"), outputs=[studio_steps])
+
+    # —— ✏️ 自定义风格（收进风格下拉，轻量小框）——
+    meme_style.change(_do_custom_style_visible, meme_style, [custom_box, expanded_style_state])
+    custom_apply_btn.click(_do_custom_style_apply, custom_brief, [expanded_style_state, custom_status])
+
+    # —— ✍️ 本地加字（draw_caption 后端已存在，零 API 调用）——
+    STYLE_MAP = {"字幕条": "subtitle", "对白气泡": "bubble", "自由贴": "free"}
+
+    def _do_caption(text, style_label, img):
+        """对 meme_out 成品图加字。"""
+        if img is None:
+            gr.Warning("请先生成梗图再加字")
+            return None, "⚠️ 成图为空"
+        if not text or not text.strip():
+            gr.Warning("请填写要加的文字")
+            return img, "⚠️ 请先填文字"
+        try:
+            from modules.caption import draw_caption
+            result = draw_caption(img=img, text=text.strip(), style=STYLE_MAP.get(style_label, "subtitle"))
+            return result, f"✅ 已按「{style_label}」样式加字"
+        except Exception as e:
+            return None, f"❌ 加字失败：{e}"
+
+    def _do_save_cap(img, text):
+        """保存加字结果（复用 save_meme 逻辑）。"""
+        if img is None:
+            return "⚠️ 请先加字再保存"
+        try:
+            from datetime import datetime
+            import os
+            os.makedirs("outputs", exist_ok=True)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            fname = f"outputs/caption_{ts}.png"
+            img.save(fname)
+            return f"💾 已保存到 {fname}"
+        except Exception as e:
+            return f"❌ 保存失败：{e}"
+
+    cap_apply_btn.click(
+        _do_caption,
+        inputs=[cap_text, cap_style, meme_out],
+        outputs=[cap_result, cap_status],
+    )
+    cap_save_btn.click(
+        _do_save_cap,
+        inputs=[cap_result, cap_text],
+        outputs=[cap_status],
+    )
+
 
 if __name__ == "__main__":
-    app.launch(inbrowser=True, show_error=True, theme=THEME)
+    app.launch(inbrowser=True, show_error=True, theme=THEME, css=CUSTOM_CSS)

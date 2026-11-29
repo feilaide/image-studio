@@ -83,10 +83,37 @@ def build_meme_prompt(
 
 # —— 单张生图 ——
 
+def _validate_size(size: str) -> str:
+    """校验 size：允许 1K/2K/4K（大小写不敏感）或「宽x高」像素值。非法抛 MemeError。"""
+    s = str(size).strip()
+    if not s:
+        raise MemeError("size 不能为空")
+    upper = s.upper()
+    if upper in ("1K", "2K", "4K"):
+        return upper
+    # 像素值：宽x高，分隔符支持 x / X
+    parts = upper.replace("X", "x").split("x")
+    if len(parts) != 2:
+        raise MemeError(f"非法 size：{size}（应为 1K/2K/4K 或 宽x高，如 3136x1344）")
+    try:
+        w, h = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise MemeError(f"非法 size：{size}，宽高必须是整数")
+    if w <= 0 or h <= 0:
+        raise MemeError(f"非法 size：{size}，宽高必须为正整数")
+    ratio = w / h
+    if not (1 / 16 <= ratio <= 16):
+        raise MemeError(f"非法 size：{size}，宽高比超出 [1/16, 16]")
+    if not (921600 <= w * h <= 16777216):
+        raise MemeError(f"非法 size：{size}，总像素超出 Seedream 4.0 允许范围")
+    return f"{w}x{h}"
+
+
 def generate_single(
     role_img: Image.Image | None,
     prompt: str,
     extra_refs: list[Image.Image] | None = None,
+    size: str = "2K",
 ) -> Image.Image:
     """以主角定妆图为参考（image 数组首位），加上可选多张灵感参考图。
 
@@ -94,6 +121,9 @@ def generate_single(
         role_img:   主角定妆 PIL.Image（可为 None，但建议有）
         prompt:     已组装好的中文 prompt
         extra_refs: 可选灵感参考图列表（最多 13 张，角色图+灵感图合计 ≤ 14）
+        size:       画布尺寸，默认 "2K"（与旧行为一致）；
+                    支持 "1K" / "2K" / "4K"（大小写不敏感）或 "宽x高" 像素值，
+                    宽高比范围 [1/16, 16]，总像素 [921600, 16777216]
 
     返回:
         PIL.Image，单张结果图
@@ -115,6 +145,9 @@ def generate_single(
     if not prompt.strip():
         raise MemeError("prompt 为空，请至少填写场景或梗元素")
 
+    # 校验 size（新增：默认值与旧行为完全一致）
+    size = _validate_size(size)
+
     # 参考图列表：角色图（如果有）+ 灵感参考图，Seedream 最多 14 张
     refs: list[str] = []
     if role_img is not None:
@@ -127,7 +160,7 @@ def generate_single(
     payload: dict = {
         "model": ep,
         "prompt": prompt,
-        "size": "2K",
+        "size": size,
         "sequential_image_generation": "disabled",
         "response_format": "b64_json",
         "watermark": False,
