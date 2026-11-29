@@ -262,7 +262,8 @@ class TestSizeNormalize(unittest.TestCase):
 
     def test_qwen_tier_to_pixel_star(self):
         self.assertEqual(self._norm("qwen", "2K"), "2048*2048")
-        self.assertEqual(self._norm("qwen", "4k"), "4096*4096")
+        # v29：长边超 2048 按比例钳制
+        self.assertEqual(self._norm("qwen", "4k"), "2048*2048")
 
     def test_zimage_tier_to_pixel(self):
         self.assertEqual(self._norm("zimage", "2K"), "2048x2048")

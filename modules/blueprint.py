@@ -366,6 +366,18 @@ def build_intent_text(role_name, scene_text, elem_names, style, extra) -> str:
     return "请绘制一张完整的梗图。" + "".join(parts)
 
 
+def _strip_code_fence(text: str) -> str:
+    """剥掉模型偶尔包上的 ``` 代码块围栏。"""
+    t = str(text).strip()
+    if t.startswith("```"):
+        t = t.strip("`").strip()
+        if "\n" in t:
+            first, rest = t.split("\n", 1)
+            if first.strip().lower() in ("text", "markdown", "中文", ""):
+                t = rest.strip()
+    return t
+
+
 def _polish_prompt(skeleton: str, must_keep: list[str]) -> str:
     """把骨架润色成流畅提示词；若硬约束/负面项丢失则返回空串（由调用方回退骨架）。"""
     if not skeleton or not skeleton.strip():
@@ -381,14 +393,7 @@ def _polish_prompt(skeleton: str, must_keep: list[str]) -> str:
     if not raw or not str(raw).strip():
         return ""
 
-    text = str(raw).strip()
-    # 去除可能的代码块包裹
-    if text.startswith("```"):
-        text = text.strip("`").strip()
-        if "\n" in text:
-            first, rest = text.split("\n", 1)
-            if first.strip().lower() in ("text", "markdown", "中文", ""):
-                text = rest.strip()
+    text = _strip_code_fence(raw)
 
     # 硬约束与负面清单必须逐字保留，否则视为润色失败
     for frag in must_keep:
@@ -421,6 +426,62 @@ def compose_final_prompt(
 
     polished = _polish_prompt(skeleton, must_keep)
     return polished or skeleton
+
+
+# ----------------------------------------------------------
+# 对话式修订（预览迭代）
+# ----------------------------------------------------------
+
+_REVISE_SYSTEM = """你是资深 AI 生图提示词工程师。用户会给你一段当前生效的完整提示词和一条修改意见。
+请只针对修改意见涉及的部分调整，输出修改后的完整提示词：
+1. 必须逐字保留解剖硬约束与全部负面禁止项，不得改写、删减、弱化
+2. 不得新增修改意见和当前提示词里都没有的角色、道具、场景
+3. 保持提示词连贯、可直接生图；直接输出正文，不要标题、编号、Markdown 或解释
+"""
+
+
+def revise_prompt(current_prompt: str, feedback: str, must_keep: list[str] | None = None) -> str:
+    """按用户意见修订提示词；任何异常或硬约束丢失都安全回退到当前提示词。
+
+    must_keep 为 None 时用模块级默认基线（解剖硬约束 + 负面清单），
+    但只校验「当前提示词里确实存在」的条目，避免基线文本与实际骨架措辞不一致导致永远失败。
+    """
+    current = str(current_prompt or "")
+    if not current.strip():
+        return current
+    fb = str(feedback or "").strip()
+    if not fb:
+        return current
+
+    if must_keep is None:
+        base = [_DEFAULT_ANATOMY] + list(_DEFAULT_NEGATIVE)
+        must_keep = [f for f in base if f and f in current]
+    else:
+        must_keep = [str(f) for f in must_keep if str(f).strip()]
+
+    user_prompt = (
+        f"当前提示词：\n{current}\n\n"
+        f"用户的修改意见：{fb}\n\n"
+        "请输出修改后的完整提示词。"
+    )
+    try:
+        raw = ark_chat.call_ark_chat(
+            system_prompt=_REVISE_SYSTEM,
+            user_prompt=user_prompt,
+            timeout=60,
+        )
+    except Exception:
+        return current
+    if not raw or not str(raw).strip():
+        return current
+
+    text = _strip_code_fence(raw)
+    if not text:
+        return current
+    for frag in must_keep:
+        if frag not in text:
+            return current
+    return text
 
 
 # ----------------------------------------------------------

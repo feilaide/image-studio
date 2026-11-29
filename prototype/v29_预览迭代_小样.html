@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 预览与对话迭代 v29 小样</title>
+<style>
+  :root{
+    --pri:#5b5bf0; --pri-deep:#4545d6;
+    --ink:#20243a; --ink-soft:#565c72; --mut:#9aa0b4;
+    --bg:#f3f5fa; --card:#fff; --sub:#f7f8fc; --line:#e9ebf2;
+    --ok:#1f9e6c;
+    --shadow:0 8px 24px rgba(32,36,58,.07); --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);padding:28px 34px}
+  .wrap{max-width:1080px;margin:0 auto}
+  .steps{display:flex;gap:8px;margin-bottom:22px}
+  .step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);padding:8px 15px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+  .step .num{width:20px;height:20px;border-radius:50%;background:#eef0f7;color:var(--ink-soft);display:grid;place-items:center;font-size:12px;font-weight:700}
+  .step.active{color:var(--pri-deep);border-color:var(--pri);font-weight:600}
+  .step.active .num{background:var(--pri);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow);margin-bottom:16px}
+  .card h3{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:15px}
+  .hint-inline{font-size:12px;color:var(--mut);font-weight:400;margin-left:2px}
+  label{display:block;font-size:12px;color:var(--ink-soft);font-weight:600;margin-bottom:6px}
+  input,select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink);background:#fff;font-family:inherit;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--pri)}
+  textarea{resize:vertical;line-height:1.6}
+  .btn{border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid transparent;padding:10px 18px;transition:.15s}
+  .btn-primary{background:var(--pri);color:#fff;box-shadow:0 6px 16px rgba(91,91,240,.3)}
+  .btn-primary:hover{background:var(--pri-deep)}
+  .btn-secondary{background:#fff;border-color:var(--line);color:var(--ink-soft)}
+  .btn-secondary:hover{border-color:var(--pri);color:var(--pri-deep)}
+  .btn-ok{background:var(--ok);color:#fff}
+  .btn-ok:hover{filter:brightness(.95)}
+  .btn-sm{padding:8px 14px;font-size:12.5px}
+  .btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+  /* 状态徽章（仅状态 + 轮次，无费用） */
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .badge{font-size:12px;font-weight:700;padding:5px 12px;border-radius:20px;background:#eef0f7;color:var(--ink-soft)}
+  .badge b{color:var(--pri-deep)}
+  .badge.state-prev{background:#e9e9fd;color:var(--pri-deep)}
+  .badge.state-done{background:#e3f6ee;color:var(--ok)}
+  /* 预览 + 对话 两栏 */
+  .pv-grid{display:flex;gap:16px}
+  .pv-left{flex:1.25;min-width:0}
+  .pv-right{flex:1;min-width:0;display:flex;flex-direction:column}
+  .canvas{position:relative;height:300px;border-radius:12px;border:1px solid var(--line);overflow:hidden;display:grid;place-items:center;background:#fafbfe}
+  .canvas.empty{border-style:dashed;color:var(--mut);font-size:12.5px;text-align:center;line-height:1.8}
+  .fake-img{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,.35);transition:.3s}
+  .corner{position:absolute;top:10px;left:10px;font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;background:rgba(0,0,0,.45);color:#fff;z-index:3}
+  /* 字幕叠加（本地加字演示） */
+  .cap-layer{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:10px 14px;background:rgba(0,0,0,.62);color:#fff;font-size:14px;font-weight:700;text-align:center;display:none}
+  .cap-layer.show{display:block}
+  /* 分段控件：画面 / 字幕（无费用文字） */
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:11px}
+  .seg button{flex:1;border:none;border-radius:0;background:#fff;padding:10px 6px;font-size:12.5px;font-weight:600;color:var(--ink-soft);cursor:pointer;font-family:inherit}
+  .seg button.on{background:var(--pri);color:#fff}
+  /* 迭代历史 */
+  .history{flex:1;overflow-y:auto;max-height:170px;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:11px;background:#fafbfe;display:flex;flex-direction:column;gap:8px}
+  .history .empty-h{font-size:12px;color:var(--mut);text-align:center;margin:auto}
+  .h-item{font-size:12px;line-height:1.55}
+  .h-item .who{font-weight:700;margin-right:5px}
+  .h-item.user .who{color:var(--pri-deep)}
+  .h-item.sys .who{color:var(--ok)}
+  .h-item .tag{font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:10px;margin-left:4px}
+  .tag.visual{background:#e9e9fd;color:var(--pri-deep)}
+  .tag.caption{background:#e3f6ee;color:var(--ok)}
+  .final-card{opacity:.5;pointer-events:none}
+  .final-card.active{opacity:1;pointer-events:auto}
+  .mini-note{font-size:11.5px;color:var(--mut);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="steps">
+    <div class="step"><span class="num">1</span>准备</div>
+    <div class="step"><span class="num">2</span>设计</div>
+    <div class="step active"><span class="num">3</span>合成 / 预览</div>
+    <div class="step"><span class="num">4</span>成品</div>
+  </div>
+
+  <!-- 合成区：模型切换，无计费 -->
+  <div class="card">
+    <h3>🎨 合成区 <span class="hint-inline">自然语言描述后一键生成，蓝图在后端自动完成，提示词默认隐藏</span></h3>
+    <p style="font-size:12.5px;color:var(--mut);line-height:1.7;margin-bottom:14px">
+      已采用：主角「格温」· 场景「训练室」· 元素「小橘猫」· 画风「日系动漫」。后端已自动生成总提示词（收进高级折叠，无需查看）。
+    </p>
+    <div style="display:flex;gap:14px;align-items:flex-end;margin-bottom:13px">
+      <div style="flex:1">
+        <label>出图模型 <span class="hint-inline">选哪个 AI 引擎出图；与上方「画面风格」是两回事</span></label>
+        <select id="providerSel" onchange="switchProvider()">
+          <option value="qwen">qwen-image-3.0</option>
+          <option value="seedream">Seedream 4.0</option>
+        </select>
+      </div>
+      <span class="mini-note" id="providerNote" style="flex:1;margin-bottom:8px">qwen 最多带 3 张参考图；需要多参考可切 Seedream（14 张）。</span>
+    </div>
+    <button class="btn btn-primary" id="previewBtn" onclick="genPreview()">🖼️ 生成预览（可直接定稿）</button>
+  </div>
+
+  <!-- 核心：预览 + 对话迭代 -->
+  <div class="card">
+    <h3>👁️ 预览与对话迭代 <span class="hint-inline">定稿前可反复改；改画面重新出图，改字幕本地处理</span></h3>
+
+    <div class="badges">
+      <span class="badge state-prev" id="stateBadge">状态：未生成预览</span>
+      <span class="badge">迭代轮次 <b id="roundNum">0</b></span>
+    </div>
+
+    <div class="pv-grid">
+      <!-- 左：预览图 + 字幕层 -->
+      <div class="pv-left">
+        <div class="canvas empty" id="canvas">
+          <div>点上方「生成预览」开始<br>这里会显示定稿前的最终预览</div>
+          <div class="fake-img" id="fakeImg" style="display:none"></div>
+          <div class="corner" id="corner" style="display:none">预览中</div>
+          <div class="cap-layer" id="capLayer"></div>
+        </div>
+      </div>
+
+      <!-- 右：对话面板 -->
+      <div class="pv-right">
+        <div class="seg">
+          <button class="on" id="segVisual" onclick="setMode('visual')">改画面</button>
+          <button id="segCaption" onclick="setMode('caption')">改字幕</button>
+        </div>
+
+        <div class="history" id="history"><div class="empty-h">修改记录会显示在这里</div></div>
+
+        <textarea id="fbInput" rows="3" placeholder='改画面：例：把小橘猫移到左下角，主角表情更坚定&#10;改字幕：例：底部加一行「BLG 加油」'></textarea>
+        <div style="margin-top:9px">
+          <button class="btn btn-primary btn-sm" id="applyBtn" onclick="applyFeedback()" disabled>提交修改</button>
+          <button class="btn btn-ok btn-sm" id="finalBtn" onclick="finalize()" disabled>✅ 定稿为成品</button>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="reopenBtn" style="margin-top:8px;display:none" onclick="reopen()">↩️ 退回继续修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 成品区：定稿后激活 -->
+  <div class="card final-card" id="finalCard">
+    <h3>🖼️ 成品区 <span class="hint-inline">定稿后可保存 / 送回调色</span></h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:13px">当前预览已定稿，可直接使用。</p>
+    <button class="btn btn-secondary btn-sm">💾 保存到 outputs</button>
+    <button class="btn btn-secondary btn-sm">↩️ 送回调色</button>
+  </div>
+
+</div>
+
+<script>
+  // 模拟出图的不同渐变（代表每次重新生成）
+  const GRADS = [
+    "linear-gradient(135deg,#6a5cf0,#9b8cff)",
+    "linear-gradient(135deg,#3f6fd8,#7fb0ff)",
+    "linear-gradient(135deg,#7a4fd0,#d98cff)",
+    "linear-gradient(135deg,#2f8f7a,#7fd6bf)",
+    "linear-gradient(135deg,#d86a5c,#ffb38c)"
+  ];
+  // 只保留功能差异（参考图上限），不含任何计费信息
+  const PROVIDER = {
+    qwen:     {maxRef:3},
+    seedream: {maxRef:14}
+  };
+  let mode = "visual";
+  let provider = "qwen";
+  let round = 0, genCount = 0;
+  let hasPreview = false, finalized = false, gradIdx = 0;
+
+  const $ = id => document.getElementById(id);
+
+  // 出图一次：仅内部计数用于演示画面变化
+  function charge(){ genCount++; }
+
+  function switchProvider(){
+    provider = $("providerSel").value;
+    $("providerNote").textContent = provider === "qwen"
+      ? "qwen 最多带 3 张参考图；需要多参考可切 Seedream（14 张）。"
+      : "Seedream 最多 14 张参考图；参考图较少时也可用 qwen（3 张）。";
+  }
+
+  function genPreview(){
+    if (hasPreview) return;
+    hasPreview = true;
+    round = 1; gradIdx = 0;
+    charge();
+    renderImage();
+    $("canvas").classList.remove("empty");
+    $("fakeImg").style.display = "grid";
+    $("corner").style.display = "block";
+    $("applyBtn").disabled = false;
+    $("finalBtn").disabled = false;
+    refreshBadges("状态：预览中（可继续修改）", "state-prev");
+    addHistory("sys", "已生成首张预览", "visual");
+  }
+
+  function setMode(m){
+    mode = m;
+    $("segVisual").classList.toggle("on", m === "visual");
+    $("segCaption").classList.toggle("on", m === "caption");
+  }
+
+  function applyFeedback(){
+    const text = $("fbInput").value.trim();
+    if (!text){ alert("先写一句要修改的内容"); return; }
+    if (mode === "visual"){
+      round++;
+      charge();
+      gradIdx = (gradIdx + 1) % GRADS.length;
+      renderImage();
+      addHistory("user", text, "visual");
+      addHistory("sys", "已保留全部硬约束并重新出图", "visual");
+    } else {
+      round++;                 // 本地加字：不重新出图
+      $("capLayer").textContent = text;
+      $("capLayer").classList.add("show");
+      addHistory("user", text, "caption");
+      addHistory("sys", "已本地加字，未重新出图", "caption");
+    }
+    $("fbInput").value = "";
+    refreshBadges("状态：预览中（可继续修改）", "state-prev");
+  }
+
+  function finalize(){
+    finalized = true;
+    $("corner").textContent = "已定稿";
+    $("applyBtn").disabled = true;
+    $("finalBtn").style.display = "none";
+    $("reopenBtn").style.display = "inline-block";
+    $("fbInput").disabled = true;
+    $("segVisual").disabled = true;
+    $("segCaption").disabled = true;
+    $("finalCard").classList.add("active");
+    refreshBadges("状态：已定稿", "state-done");
+  }
+
+  function reopen(){
+    finalized = false;
+    $("corner").textContent = "预览中";
+    $("applyBtn").disabled = false;
+    $("finalBtn").style.display = "inline-block";
+    $("reopenBtn").style.display = "none";
+    $("fbInput").disabled = false;
+    $("segVisual").disabled = false;
+    $("segCaption").disabled = false;
+    $("finalCard").classList.remove("active");
+    refreshBadges("状态：预览中（可继续修改）", "state-prev");
+  }
+
+  function renderImage(){
+    $("fakeImg").style.background = GRADS[gradIdx];
+    $("fakeImg").textContent = "预览图 · 第 " + genCount + " 张";
+  }
+
+  function refreshBadges(stateText, stateClass){
+    $("stateBadge").textContent = stateText;
+    $("stateBadge").className = "badge " + stateClass;
+    $("roundNum").textContent = round;
+  }
+
+  function addHistory(kind, text, tagType){
+    const box = $("history");
+    const empty = box.querySelector(".empty-h");
+    if (empty) empty.remove();
+    const item = document.createElement("div");
+    item.className = "h-item " + kind;
+    const tagLabel = tagType === "visual" ? "画面" : "字幕";
+    item.innerHTML = '<span class="who">' + (kind === "user" ? "我：" : "系统：") + '</span>' +
+      text + '<span class="tag ' + tagType + '">' + tagLabel + '</span>';
+    box.appendChild(item);
+    box.scrollTop = box.scrollHeight;
+  }
+</script>
+</body>
+</html>

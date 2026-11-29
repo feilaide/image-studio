@@ -573,6 +573,130 @@ def _do_custom_style_apply(brief):
 
 
 # ============================================================
+# v29：预览 → 对话迭代 → 定稿（模块级，便于离线测试）
+# ============================================================
+
+def _collect_refs(role_name, scene_state_val, elem_names) -> list[Image.Image]:
+    """参考图顺序：角色定妆图首位 → 场景 → 梗元素（截断时优先保留角色）。"""
+    refs: list[Image.Image] = []
+    try:
+        if role_name:
+            role_img = meme.load_character(role_name)
+            if role_img is not None:
+                refs.append(role_img)
+    except Exception:
+        pass
+    scene_img = (scene_state_val or {}).get("img")
+    if scene_img is not None:
+        refs.append(scene_img)
+    refs.extend(_collect_selected_elem_imgs(elem_names or []))
+    return refs
+
+
+def _do_preview(role_name, scene_st, elem_names, total_prompt, provider, ws):
+    """生成第 1 轮预览。"""
+    ws = dict(ws or {})
+    prompt = str(total_prompt or "").strip()
+    if not prompt:
+        gr.Warning("请先点「✨ 整体生成总提示词」")
+        return gr.update(), "⚠️ 还没有总提示词", ws, gr.update(), gr.update()
+    gr.Info("🖼️ 正在生成预览...")
+    try:
+        from modules.image_providers import generate_image
+        refs = _collect_refs(role_name, scene_st, elem_names)
+        img = generate_image(provider, prompt, refs, size="2K")
+    except Exception as e:
+        gr.Warning(f"预览生成失败：{e}")
+        return gr.update(), f"❌ {e}", ws, gr.update(), gr.update()
+
+    ws.update({"prompt": prompt, "round": 1, "finalized": False, "has_preview": True})
+    return (
+        img,
+        "✅ 预览中（第 1 轮）——可继续用一句话提修改意见",
+        ws,
+        gr.update(interactive=True),
+        gr.update(interactive=True),
+    )
+
+
+def _do_revise(revise_kind, feedback, current_img, role_name, scene_st, elem_names, provider, ws):
+    """按意见迭代：改画面=重绘；改字幕=本地加字（不出图、不改 prompt）。"""
+    ws = dict(ws or {})
+    if not ws.get("has_preview") or current_img is None:
+        gr.Warning("请先生成预览")
+        return gr.update(), "⚠️ 请先生成预览", ws
+    fb = str(feedback or "").strip()
+    if not fb:
+        gr.Warning("请填写修改意见")
+        return gr.update(), "⚠️ 请填写修改意见", ws
+
+    rnd = int(ws.get("round", 1)) + 1
+
+    if revise_kind == "改字幕":
+        try:
+            from modules.caption import draw_caption
+            img = draw_caption(current_img, fb, style="subtitle")
+        except Exception as e:
+            return gr.update(), f"❌ 加字幕失败：{e}", ws
+        ws["round"] = rnd
+        return img, f"✅ 已加字幕（第 {rnd} 轮）", ws
+
+    gr.Info("🎨 正在按意见重绘...")
+    try:
+        from modules.blueprint import revise_prompt
+        from modules.image_providers import generate_image
+        new_prompt = revise_prompt(ws.get("prompt", ""), fb)
+        refs = _collect_refs(role_name, scene_st, elem_names)
+        img = generate_image(provider, new_prompt, refs, size="2K")
+    except Exception as e:
+        return gr.update(), f"❌ 修改失败：{e}", ws
+
+    ws["prompt"] = new_prompt
+    ws["round"] = rnd
+    return img, f"✅ 已按意见重绘（第 {rnd} 轮）", ws
+
+
+def _do_finalize(current_img, ws):
+    """定稿：把预览冻结为成品，锁定迭代控件。"""
+    ws = dict(ws or {})
+    if current_img is None or not ws.get("has_preview"):
+        gr.Warning("请先生成预览再定稿")
+        return (
+            gr.update(visible=False), "⚠️ 请先生成预览", ws,
+            gr.update(), gr.update(), gr.update(), gr.update(visible=False),
+            gr.update(), gr.update(),
+        )
+    ws["finalized"] = True
+    return (
+        gr.update(value=current_img, visible=True),
+        "✅ 已定稿，可保存或送回调色",
+        ws,
+        gr.update(interactive=False),
+        gr.update(interactive=False),
+        gr.update(interactive=False),
+        gr.update(visible=True),
+        gr.update(interactive=True),
+        gr.update(interactive=True),
+    )
+
+
+def _do_reopen(ws):
+    """退回继续修改：解锁迭代控件、隐藏成品图。"""
+    ws = dict(ws or {})
+    ws["finalized"] = False
+    return (
+        ws,
+        gr.update(interactive=True),
+        gr.update(interactive=True),
+        gr.update(interactive=True),
+        gr.update(visible=False),
+        gr.update(visible=False),
+        gr.update(interactive=False),
+        gr.update(interactive=False),
+    )
+
+
+# ============================================================
 # UI 构建
 # ============================================================
 # v25 UI 产品化重构：全局 Sidebar + 三主 Tab + 创作工坊四步骤
@@ -965,6 +1089,17 @@ with gr.Blocks(title="Image Studio") as app:
                                     placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
                                     lines=2,
                                 )
+                                provider_dd = gr.Dropdown(
+                                    choices=["qwen", "seedream"],
+                                    value="qwen",
+                                    label="出图模型（与上方「画面风格」是两回事）",
+                                    interactive=True,
+                                )
+                                gr.Markdown(
+                                    "💡 qwen 最多带 3 张参考图；需要更多参考可切 seedream（最多 14 张）。",
+                                    elem_classes=["hint"],
+                                )
+
                                 with gr.Row():
                                     total_prompt_gen_btn = gr.Button(
                                         "✨ 整体生成总提示词（多图多模态）",
@@ -985,42 +1120,42 @@ with gr.Blocks(title="Image Studio") as app:
 
                                 expanded_style_state = gr.State("")
 
-                        # —— ④ 成品（原样平移 + 新增加字 Accordion）——
+                        # —— ④ 成品（预览 → 对话迭代 → 定稿）——
                         with gr.Tab("④ 成品", id="step_final"):
                             with gr.Group():
-                                gr.Markdown("### 🖼️ 成品区（生成 + 保存）")
-                                meme_gen_btn = gr.Button("🖼️ 生成梗图", variant="primary", size="lg")
+                                gr.Markdown(
+                                    "### 🖼️ 预览与迭代\n"
+                                    "先生成预览，再用一句话提修改意见；满意后点「定稿为成品」再保存。"
+                                )
+                                preview_state = gr.State({
+                                    "prompt": "", "round": 0, "finalized": False, "has_preview": False,
+                                })
+                                preview_btn = gr.Button("🖼️ 生成预览", variant="primary", size="lg")
+                                preview_image = gr.Image(
+                                    type="pil", label="定稿前预览（可反复修改）",
+                                    height=450, interactive=False,
+                                )
+                                revise_type = gr.Radio(
+                                    ["改画面", "改字幕"], value="改画面", label="修改方式",
+                                )
+                                revise_text = gr.Textbox(
+                                    label="用一句话描述要改什么", lines=2,
+                                    placeholder="改画面：把小橘猫移到左下角｜改字幕：底部加一行「BLG 加油」",
+                                )
                                 with gr.Row():
-                                    meme_out = gr.Image(type="pil", label="梗图成品（只读）", height=450, interactive=False, scale=2)
-                                    meme_status = gr.Textbox(label="状态", interactive=False, scale=1)
+                                    revise_btn = gr.Button("提交修改", variant="primary")
+                                    finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary")
+                                reopen_btn = gr.Button("↩️ 退回继续修改", visible=False)
+                                round_text = gr.Textbox(label="状态", interactive=False)
+
+                                final_image = gr.Image(
+                                    type="pil", label="成品（定稿后可保存）",
+                                    height=450, interactive=False, visible=False,
+                                )
                                 with gr.Row():
                                     meme_save_btn = gr.Button("💾 保存到 outputs")
                                     meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
                                 meme_save_info = gr.Textbox(label="保存状态", interactive=False)
-
-                            # —— ✍️ 本地加字（v25 新增：零成本，draw_caption 后端已存在）——
-                            with gr.Accordion("✍️ 本地加字（零成本，不调 API）", open=False):
-                                gr.Markdown(
-                                    "💡 在已生成的梗图成品上直接加字。字幕条=底部黑条白字、"
-                                    "对白气泡=右上角漫画气泡、自由贴=左上角半透明黑底。"
-                                    "字体探测：msyh.ttc → simhei.ttf → simsun.ttc。"
-                                )
-                                with gr.Row():
-                                    cap_text = gr.Textbox(label="文字内容", lines=2, scale=3,
-                                                          placeholder="例：BLG S赛加油！")
-                                    cap_style = gr.Radio(
-                                        ["字幕条", "对白气泡", "自由贴"],
-                                        value="字幕条",
-                                        label="样式",
-                                    )
-                                with gr.Row():
-                                    cap_apply_btn = gr.Button("🎨 应用加字", variant="primary")
-                                    cap_save_btn = gr.Button("💾 保存加字结果", variant="secondary")
-                                    cap_status = gr.Textbox(label="状态", interactive=False, scale=2)
-                                cap_result = gr.Image(
-                                    type="pil", label="加字结果（可右键另存）",
-                                    height=360, interactive=False,
-                                )
 
     # ============================================================
     # 事件绑定
@@ -1389,34 +1524,37 @@ with gr.Blocks(title="Image Studio") as app:
     app.load(_silent_fetch)
 
 
-    # —— 梗图工坊：成品区（自动收集 refs）——
-    def _do_final_gen(role_name, scene_disp, elem_names, style, extra, total_prompt, scene_state_val, style_override=""):
-        scene_img = (scene_state_val or {}).get("img")
-        scene_text = scene_disp or (scene_state_val or {}).get("prompt", "")
-        elem_imgs = _collect_selected_elem_imgs(elem_names or [])
-        # 风格智能扩写结果优先（「✅ 用于本次合成」写入）
-        style = (style_override or "").strip() or style
-
-        return generate_meme(
-            role_name=role_name,
-            scene_text=scene_text,
-            elements_text="\n".join(elem_names or []),
-            style=style,
-            extra=extra,
-            prompt_override=total_prompt,
-            scene_img=scene_img,
-            elem_imgs=elem_imgs,
-        )
-
-    meme_gen_btn.click(
-        _do_final_gen,
-        inputs=[meme_role, scene_prompt_display, elem_multiselect, meme_style, meme_extra,
-                meme_prompt_full, scene_state, expanded_style_state],
-        outputs=[meme_out, meme_status],
+    # ============================================================
+    # v29：预览 → 对话迭代 → 定稿
+    # ============================================================
+    preview_btn.click(
+        _do_preview,
+        inputs=[meme_role, scene_state, elem_multiselect, meme_prompt_full, provider_dd, preview_state],
+        outputs=[preview_image, round_text, preview_state, revise_btn, finalize_btn],
         concurrency_limit=1,
     )
-    meme_save_btn.click(save_meme, meme_out, meme_save_info)
-    meme_send_btn.click(send_to_color, meme_out, outputs=[in_img, main_tabs])
+    revise_btn.click(
+        _do_revise,
+        inputs=[revise_type, revise_text, preview_image, meme_role, scene_state,
+                elem_multiselect, provider_dd, preview_state],
+        outputs=[preview_image, round_text, preview_state],
+        concurrency_limit=1,
+    )
+    finalize_btn.click(
+        _do_finalize,
+        inputs=[preview_image, preview_state],
+        outputs=[final_image, round_text, preview_state, preview_btn, revise_btn,
+                 finalize_btn, reopen_btn, meme_save_btn, meme_send_btn],
+        concurrency_limit=1,
+    )
+    reopen_btn.click(
+        _do_reopen,
+        inputs=[preview_state],
+        outputs=[preview_state, preview_btn, revise_btn, finalize_btn, reopen_btn,
+                 final_image, meme_save_btn, meme_send_btn],
+    )
+    meme_save_btn.click(save_meme, final_image, meme_save_info)
+    meme_send_btn.click(send_to_color, final_image, outputs=[in_img, main_tabs])
 
     # ============================================================
     # v26：准备步骤 + 风格智能扩写事件
@@ -1440,50 +1578,6 @@ with gr.Blocks(title="Image Studio") as app:
     # —— ✏️ 自定义风格（收进风格下拉，轻量小框）——
     meme_style.change(_do_custom_style_visible, meme_style, [custom_box, expanded_style_state])
     custom_apply_btn.click(_do_custom_style_apply, custom_brief, [expanded_style_state, custom_status])
-
-    # —— ✍️ 本地加字（draw_caption 后端已存在，零 API 调用）——
-    STYLE_MAP = {"字幕条": "subtitle", "对白气泡": "bubble", "自由贴": "free"}
-
-    def _do_caption(text, style_label, img):
-        """对 meme_out 成品图加字。"""
-        if img is None:
-            gr.Warning("请先生成梗图再加字")
-            return None, "⚠️ 成图为空"
-        if not text or not text.strip():
-            gr.Warning("请填写要加的文字")
-            return img, "⚠️ 请先填文字"
-        try:
-            from modules.caption import draw_caption
-            result = draw_caption(img=img, text=text.strip(), style=STYLE_MAP.get(style_label, "subtitle"))
-            return result, f"✅ 已按「{style_label}」样式加字"
-        except Exception as e:
-            return None, f"❌ 加字失败：{e}"
-
-    def _do_save_cap(img, text):
-        """保存加字结果（复用 save_meme 逻辑）。"""
-        if img is None:
-            return "⚠️ 请先加字再保存"
-        try:
-            from datetime import datetime
-            import os
-            os.makedirs("outputs", exist_ok=True)
-            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-            fname = f"outputs/caption_{ts}.png"
-            img.save(fname)
-            return f"💾 已保存到 {fname}"
-        except Exception as e:
-            return f"❌ 保存失败：{e}"
-
-    cap_apply_btn.click(
-        _do_caption,
-        inputs=[cap_text, cap_style, meme_out],
-        outputs=[cap_result, cap_status],
-    )
-    cap_save_btn.click(
-        _do_save_cap,
-        inputs=[cap_result, cap_text],
-        outputs=[cap_status],
-    )
 
 
 if __name__ == "__main__":

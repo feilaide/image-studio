@@ -43,6 +43,7 @@ class ProviderSpec:
     supports_multi_ref: bool  # 是否支持多参考图
     accepts_size_tier: bool   # 是否接受 2K 这种档位（否则要转像素）
     url_download: bool        # 返回图需要从 URL 下载（False 时直收 b64_json）
+    max_refs: int = 14        # 单次请求最多接受的参考图张数
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -55,6 +56,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         supports_multi_ref=True,
         accepts_size_tier=True,
         url_download=False,
+        max_refs=14,
     ),
     "qwen": ProviderSpec(
         name="qwen",
@@ -65,6 +67,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         supports_multi_ref=True,
         accepts_size_tier=False,
         url_download=True,
+        max_refs=3,
     ),
     "zimage": ProviderSpec(
         name="zimage",
@@ -75,6 +78,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         supports_multi_ref=False,
         accepts_size_tier=False,
         url_download=True,
+        max_refs=0,
     ),
 }
 
@@ -137,8 +141,15 @@ def _normalize_size(size: str, spec: ProviderSpec) -> str:
     if not (lo_px <= w * h <= hi_px):
         raise ImageProviderError(f"非法 size：{size}，总像素超出允许范围")
 
-    # 分隔符：qwen 要求 * 而非 x
+    # 分隔符：qwen 要求 * 而非 x；长边不超过 2048（超出按比例钳制）
     if spec.name == "qwen":
+        if max(w, h) > 2048:
+            if w >= h:
+                h = max(1, int(h * 2048 / w))
+                w = 2048
+            else:
+                w = max(1, int(w * 2048 / h))
+                h = 2048
         return f"{w}*{h}"
     return f"{w}x{h}"
 
@@ -182,7 +193,7 @@ def _build_payload(provider: str, prompt: str, refs: list[Image.Image] | None,
             "watermark": False,
         }
         if refs:
-            payload["image"] = [_pil_to_data_url(img) for img in refs[:14]]
+            payload["image"] = [_pil_to_data_url(img) for img in refs[:spec.max_refs]]
         return payload, headers, endpoint
 
     # —— qwen（百炼原生 multimodal 端点）——
@@ -193,7 +204,7 @@ def _build_payload(provider: str, prompt: str, refs: list[Image.Image] | None,
         )
         headers = {"Authorization": f"Bearer {api_key}"}
         content: list[dict[str, Any]] = [{"text": prompt}]
-        for img in refs[:10]:  # qwen 上限保守取 10
+        for img in refs[:spec.max_refs]:  # 上限由 spec 声明（qwen 3 张）
             content.append({"image": _pil_to_data_url(img)})
         payload = {
             "model": model,
