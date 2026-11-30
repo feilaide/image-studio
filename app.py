@@ -178,35 +178,71 @@ def _pil_to_data_url(img: Image.Image, fmt: str = "JPEG", quality: int = 90) -> 
     return f"data:{mime};base64,{b64}"
 
 
-def _design_ai_prompt(kind: str, refs, current_prompt: str, extra: str) -> str:
+_ROLE_SYSTEM = (
+    "你是游戏与短剧的角色定妆提示词专家，为 Seedream 4.0 编写中文画面提示词。"
+    "只输出一段连贯的提示词正文，不要解释、不要 Markdown、不要分点编号、不要 JSON，字数 180-280 字。"
+    "严格按以下层次逐项描写，缺项也要合理补全："
+    "1.面容：脸型、五官（眼睛形状与颜色、眉、鼻、唇）、肤色、妆容、表情神态；"
+    "2.发型与头饰：发色、发长、卷曲或编发、发饰、帽子、兽耳等种族特征；"
+    "3.身材与姿态：体型、站姿或动作、镜头景别与视角（全身定妆）；"
+    "4.服装：上装、下装或裙装、版型、层次、面料材质，明确主色与辅色；"
+    "5.配饰：首饰、徽章、腰带、挂件等，控制数量、有疏密节奏；"
+    "6.手持道具：武器或物品的造型与材质；"
+    "7.光线与背景：统一光源、简洁背景、整体画风。"
+    "若给了参考图，必须逐项对照参考图如实描写，参考图里没有的装饰、颜色、道具一律不得新增，保证身份与造型一致。"
+    "审美硬约束：统一色调，明确一个主色、一到两个辅色，高饱和色只做小面积点缀；"
+    "装饰做减法、不平均堆砌标志；光效克制，禁止满屏自发光、发光粒子与彩带堆砌；"
+    "禁止彩虹色、塑料感、网红脸、过度磨皮、角色融合、多余肢体、呆板立正、其他游戏画风、文字水印。"
+)
+
+_SCENE_SYSTEM = (
+    "你是游戏与短剧的场景背景提示词专家，为 Seedream 4.0 编写中文画面提示词。"
+    "只输出一段连贯的提示词正文，不要解释、不要 Markdown、不要分点编号、不要 JSON，字数 150-240 字。"
+    "严格按以下层次逐项描写："
+    "1.环境空间与整体布局；2.主体建筑或主要物件；3.材质纹理与质感；"
+    "4.色调：明确一个主色、一到两个辅色，高饱和色只做小面积点缀；"
+    "5.光线、时间与天气；6.氛围、景深与镜头视角；7.整体画风。"
+    "若给了参考图，必须对照参考图如实描写，参考图里没有的元素一律不得新增。"
+    "审美硬约束：统一色调、光效克制，禁止满屏自发光、发光粒子与彩带堆砌、彩虹色、"
+    "高饱和大色块平铺、脏乱背景、文字水印。"
+)
+
+_ELEM_SYSTEM = (
+    "你是游戏与短剧的梗元素提示词专家，为 Seedream 4.0 编写中文画面提示词。"
+    "只输出一段连贯的提示词正文，不要解释、不要 Markdown、不要分点编号、不要 JSON，字数 120-200 字。"
+    "严格按以下层次逐项描写："
+    "1.物件或形象的主体造型；2.材质质感；3.配色：一个主色、一到两个辅色，高饱和只做点缀；"
+    "4.若是拟人形象则描写五官与表情；5.细节装饰，控制数量、不堆砌；"
+    "6.背景保持纯白或极简洁；7.镜头景别与视角。"
+    "若给了参考图，必须对照参考图如实描写，参考图里没有的元素一律不得新增。"
+    "审美硬约束：统一色调、装饰做减法，禁止满屏自发光、发光粒子、彩虹色、塑料感、"
+    "角色融合、多余肢体、文字水印。"
+)
+
+_DESIGN_SYSTEMS = {"role": _ROLE_SYSTEM, "scene": _SCENE_SYSTEM, "elem": _ELEM_SYSTEM}
+
+_REVISE_SYSTEM = (
+    "你在修改一份已有的画面提示词。请根据用户的修改意见，在原提示词基础上做最小必要调整："
+    "只改动用户明确要求的部分，其余内容、描写顺序与整体风格保持不变，"
+    "不要新增用户没要求的元素。只输出修改后的完整提示词正文，不要解释、不要 Markdown。"
+)
+
+
+def _design_ai_prompt(kind: str, refs, idea: str, extra: str) -> str:
     """统一方舟 chat 写提示词。kind 取值：'role'/'scene'/'elem'。
 
-    带参考图时走多模态（extra_user_content 含 image_url）；
-    没参考图时纯文本。返回写好的 prompt（空字符串表示失败）。
+    idea 是用户的一句话想法（来自独立输入框），与终版提示词分离。
+    带参考图时走多模态（extra_user_content 含 image_url）；没参考图时纯文本。
     """
-    KIND_LABEL = {
-        "role": "角色定妆图",
-        "scene": "场景背景图",
-        "elem": "梗元素图",
-    }
-    kind_cn = KIND_LABEL.get(kind, kind)
-
-    system_prompt = (
-        f"你是一位专业的 Seedream 4.0 提示词写手。用户要生成【{kind_cn}】，"
-        "请用中文输出一段 80-150 字的详细画面描述，"
-        "包含：主体形象/环境、风格、关键细节、光线氛围、镜头视角。"
-        "只输出 prompt 正文，不要解释、不要 Markdown、不要 JSON。"
-    )
-
+    system_prompt = _DESIGN_SYSTEMS.get(kind, _ELEM_SYSTEM)
     user_prompt = ""
-    if current_prompt and current_prompt.strip():
-        user_prompt += f"用户原来的想法（可以修正、可以保留核心）：{current_prompt.strip()}\n"
+    if idea and idea.strip():
+        user_prompt += f"用户的想法：{idea.strip()}\n"
     if extra and extra.strip():
         user_prompt += f"补充描述：{extra.strip()}\n"
     if not user_prompt.strip():
-        user_prompt = "没给参考方向，直接根据参考图的风格写一段高质量 prompt。"
+        user_prompt = "没给文字方向，请根据参考图逐项写一段高质量提示词。"
 
-    # 多模态：参考图 → data URL
     pil_list = _gr_files_to_pil_list(refs)
     extra_content = None
     if pil_list:
@@ -220,30 +256,50 @@ def _design_ai_prompt(kind: str, refs, current_prompt: str, extra: str) -> str:
         extra_user_content=extra_content,
     )
     if not result:
-        # 失败兜底：把 current_prompt + extra 拼一起返回
-        return (current_prompt or "") + (f"｜{extra}" if extra else "")
+        # 失败兜底：保留用户想法与补充，不返回空
+        return (idea or "") + (f"｜{extra}" if extra else "")
     return result.strip()
 
 
-def _role_ai_prompt(refs, current_prompt: str, extra: str) -> str:
-    return _design_ai_prompt("role", refs, current_prompt, extra)
+def _design_revise(kind: str, current_prompt: str, suggestion: str) -> str:
+    """按用户自然语言建议，在终版提示词基础上修改；任何异常都回退原提示词。"""
+    if not current_prompt or not current_prompt.strip():
+        return current_prompt or ""
+    if not suggestion or not suggestion.strip():
+        return current_prompt
+    try:
+        result = ark_chat.call_ark_chat(
+            system_prompt=_REVISE_SYSTEM,
+            user_prompt=(
+                f"原提示词：{current_prompt.strip()}\n"
+                f"修改意见：{suggestion.strip()}"
+            ),
+        )
+    except Exception:
+        return current_prompt
+    if not result or not result.strip():
+        return current_prompt  # 安全回退，不丢原稿
+    return result.strip()
 
 
-def _scene_ai_prompt(refs, current_prompt: str, extra: str) -> str:
-    return _design_ai_prompt("scene", refs, current_prompt, extra)
+def _role_ai_prompt(refs, idea, extra):
+    return _design_ai_prompt("role", refs, idea, extra)
 
 
-def _elem_ai_prompt(refs, current_prompt: str, extra: str) -> str:
-    return _design_ai_prompt("elem", refs, current_prompt, extra)
+def _scene_ai_prompt(refs, idea, extra):
+    return _design_ai_prompt("scene", refs, idea, extra)
 
 
-def _design_gen(prompt: str, refs) -> Image.Image:
-    """Seedream 纯文/图生图，用于三个设计区。
+def _elem_ai_prompt(refs, idea, extra):
+    return _design_ai_prompt("elem", refs, idea, extra)
 
-    refs 是 gr.File 返回值（可为空），自动转 PIL.Image 列表。
-    """
+
+def _design_gen(prompt: str, refs, size: str = "2K") -> Image.Image:
+    """Seedream 纯文/图生图，用于三个设计区；按所选比例传 size。"""
     pil_refs = _gr_files_to_pil_list(refs)
-    return meme_single.generate_single(role_img=None, prompt=prompt, extra_refs=pil_refs[:14])
+    return meme_single.generate_single(
+        role_img=None, prompt=prompt, extra_refs=pil_refs[:14], size=size
+    )
 
 
 def _save_generated_as_character(preview_img: Image.Image, name: str):
@@ -933,32 +989,61 @@ with gr.Blocks(title="Image Studio") as app:
                         # —— ② 设计（角色 / 场景 / 梗元素，原样平移）——
                         with gr.Tab("② 设计", id="step_design"):
                             DESIGN_IMG_H = 400
+                            # 比例下拉：(显示名, 实际像素)；像素均在 Seedream 允许范围
+                            ROLE_RATIOS = [
+                                ("竖版 3:4（推荐）", "1536x2048"),
+                                ("竖版 2:3", "1440x2160"),
+                                ("方图 1:1", "2048x2048"),
+                            ]
+                            SCENE_RATIOS = [
+                                ("横版 16:9（推荐）", "2048x1152"),
+                                ("横版 3:2", "2048x1360"),
+                                ("方图 1:1", "2048x2048"),
+                            ]
+                            ELEM_RATIOS = [
+                                ("方图 1:1（推荐）", "2048x2048"),
+                                ("竖版 2:3", "1440x2160"),
+                            ]
                             with gr.Tabs() as design_tabs:
                                 # ===== 角色设计区 =====
                                 with gr.Tab("① 角色设计", id="role_design"):
                                     with gr.Row():
                                         with gr.Column(scale=2):
-                                            rd_prompt = gr.Textbox(
-                                                label="生成提示词",
-                                                placeholder="例：卡通化的 BLG 上单 Bin，蓝色应援队服，攥紧拳头不服输",
-                                                lines=5,
-                                            )
-                                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
                                             rd_refs = gr.File(
                                                 label="参考图（多图紧凑缩略，仅作输入素材）",
                                                 file_count="multiple", file_types=["image"],
-                                                visible=True,
+                                            )
+                                            rd_idea = gr.Textbox(
+                                                label="一句话想法（可选）",
+                                                placeholder="例：蓝粉渐变卷发的灵娃娃格温，温柔浅笑，冠军裙装",
+                                                lines=2,
                                             )
                                             rd_extra = gr.Textbox(
                                                 label="补充描述（可选）",
-                                                placeholder="例：表情凶狠，眼神锐利",
+                                                placeholder="例：表情更温柔，配色克制一些",
                                                 lines=2,
                                             )
-                                            rd_save_name = gr.Textbox(
-                                                label="保存为角色时填写名称",
-                                                placeholder="例：BLG 上单 Bin",
+                                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            rd_prompt = gr.Textbox(
+                                                label="终版提示词（可手动编辑）",
+                                                lines=8,
+                                                interactive=True,
+                                            )
+                                            with gr.Row():
+                                                rd_revise = gr.Textbox(
+                                                    label="修改提示词（填一句修改建议）",
+                                                    placeholder="例：裙子改成深蓝色，去掉多余挂件",
+                                                    lines=1, scale=3,
+                                                )
+                                                rd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
+                                            rd_ratio = gr.Dropdown(
+                                                choices=ROLE_RATIOS, value="1536x2048", label="画面比例"
                                             )
                                             rd_gen_btn = gr.Button("🖼️ 生成角色定妆图", variant="primary", size="lg")
+                                            rd_save_name = gr.Textbox(
+                                                label="保存为角色时填写名称",
+                                                placeholder="例：蓝粉格温",
+                                            )
                                         with gr.Column(scale=3):
                                             rd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
@@ -973,26 +1058,41 @@ with gr.Blocks(title="Image Studio") as app:
                                 with gr.Tab("② 场景设计", id="scene_design"):
                                     with gr.Row():
                                         with gr.Column(scale=2):
-                                            sd_prompt = gr.Textbox(
-                                                label="生成提示词",
-                                                placeholder="例：BLG 训练室，堆满外设和零食，墙上贴着战队海报，暖光",
-                                                lines=5,
-                                            )
-                                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
                                             sd_refs = gr.File(
                                                 label="参考图（多图紧凑缩略）",
                                                 file_count="multiple", file_types=["image"],
+                                            )
+                                            sd_idea = gr.Textbox(
+                                                label="一句话想法（可选）",
+                                                placeholder="例：BLG 训练室，堆满外设和零食，暖光",
+                                                lines=2,
                                             )
                                             sd_extra = gr.Textbox(
                                                 label="补充描述（可选）",
                                                 placeholder="例：高饱和，整体氛围搞笑",
                                                 lines=2,
                                             )
+                                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            sd_prompt = gr.Textbox(
+                                                label="终版提示词（可手动编辑）",
+                                                lines=8,
+                                                interactive=True,
+                                            )
+                                            with gr.Row():
+                                                sd_revise = gr.Textbox(
+                                                    label="修改提示词（填一句修改建议）",
+                                                    placeholder="例：把墙面换成深色，减少杂物",
+                                                    lines=1, scale=3,
+                                                )
+                                                sd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
+                                            sd_ratio = gr.Dropdown(
+                                                choices=SCENE_RATIOS, value="2048x1152", label="画面比例"
+                                            )
+                                            sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
                                             sd_save_name = gr.Textbox(
                                                 label="保存为背景素材时填写名称",
                                                 placeholder="例：BLG 训练室背景",
                                             )
-                                            sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
                                         with gr.Column(scale=3):
                                             sd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
@@ -1007,26 +1107,41 @@ with gr.Blocks(title="Image Studio") as app:
                                 with gr.Tab("③ 梗元素设计", id="elem_design"):
                                     with gr.Row():
                                         with gr.Column(scale=2):
-                                            ed_prompt = gr.Textbox(
-                                                label="生成提示词",
-                                                placeholder="例：大飞鼠玩偶，圆滚滚橘色，卡通风格",
-                                                lines=5,
-                                            )
-                                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
                                             ed_refs = gr.File(
                                                 label="参考图（多图紧凑缩略）",
                                                 file_count="multiple", file_types=["image"],
+                                            )
+                                            ed_idea = gr.Textbox(
+                                                label="一句话想法（可选）",
+                                                placeholder="例：大飞鼠玩偶，圆滚滚橘色，卡通风格",
+                                                lines=2,
                                             )
                                             ed_extra = gr.Textbox(
                                                 label="补充描述（可选）",
                                                 placeholder="例：放在右上角作为彩蛋",
                                                 lines=2,
                                             )
+                                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            ed_prompt = gr.Textbox(
+                                                label="终版提示词（可手动编辑）",
+                                                lines=8,
+                                                interactive=True,
+                                            )
+                                            with gr.Row():
+                                                ed_revise = gr.Textbox(
+                                                    label="修改提示词（填一句修改建议）",
+                                                    placeholder="例：换成奶白色，耳朵小一点",
+                                                    lines=1, scale=3,
+                                                )
+                                                ed_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
+                                            ed_ratio = gr.Dropdown(
+                                                choices=ELEM_RATIOS, value="2048x2048", label="画面比例"
+                                            )
+                                            ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
                                             ed_save_name = gr.Textbox(
                                                 label="保存进元素库时填写名称",
                                                 placeholder="例：大飞鼠玩偶",
                                             )
-                                            ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
                                         with gr.Column(scale=3):
                                             ed_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
@@ -1338,24 +1453,29 @@ with gr.Blocks(title="Image Studio") as app:
 
     # 1. 角色设计区
     rd_ai_prompt.click(
-        lambda refs, prompt, extra: (gr.Info("🤖 正在让方舟写角色提示词...") or _role_ai_prompt(refs, prompt, extra)),
-        inputs=[rd_refs, rd_prompt, rd_extra],
+        lambda refs, idea, extra: (gr.Info("🤖 正在写角色提示词...") or _role_ai_prompt(refs, idea, extra)),
+        inputs=[rd_refs, rd_idea, rd_extra],
+        outputs=rd_prompt,
+    )
+    rd_revise_btn.click(
+        lambda prompt, suggestion: _design_revise("role", prompt, suggestion),
+        inputs=[rd_prompt, rd_revise],
         outputs=rd_prompt,
     )
 
-    def _do_role_gen(prompt, refs):
-        if not prompt.strip():
-            return None, "⚠️ 请先填 prompt（或点「AI 写提示词」）"
+    def _do_role_gen(prompt, refs, ratio):
+        if not prompt or not prompt.strip():
+            return None, "⚠️ 请先填想法并点「AI 写提示词」"
         gr.Info("🖼️ Seedream 正在出角色定妆图，约 15-45 秒...")
         try:
-            img = _design_gen(prompt, refs)
+            img = _design_gen(prompt, refs, ratio)
             return img, "✅ 角色定妆图已生成"
         except MemeError as e:
             return None, f"❌ 生成失败：{e}"
 
     rd_gen_btn.click(
         _do_role_gen,
-        inputs=[rd_prompt, rd_refs],
+        inputs=[rd_prompt, rd_refs, rd_ratio],
         outputs=[rd_preview, rd_status],
         concurrency_limit=1,
     )
@@ -1376,24 +1496,29 @@ with gr.Blocks(title="Image Studio") as app:
 
     # 2. 场景设计区
     sd_ai_prompt.click(
-        lambda refs, prompt, extra: (gr.Info("🤖 正在让方舟写场景提示词...") or _scene_ai_prompt(refs, prompt, extra)),
-        inputs=[sd_refs, sd_prompt, sd_extra],
+        lambda refs, idea, extra: (gr.Info("🤖 正在写场景提示词...") or _scene_ai_prompt(refs, idea, extra)),
+        inputs=[sd_refs, sd_idea, sd_extra],
+        outputs=sd_prompt,
+    )
+    sd_revise_btn.click(
+        lambda prompt, suggestion: _design_revise("scene", prompt, suggestion),
+        inputs=[sd_prompt, sd_revise],
         outputs=sd_prompt,
     )
 
-    def _do_scene_gen(prompt, refs):
-        if not prompt.strip():
-            return None, "⚠️ 请先填 prompt（或点「AI 写提示词」）"
+    def _do_scene_gen(prompt, refs, ratio):
+        if not prompt or not prompt.strip():
+            return None, "⚠️ 请先填想法并点「AI 写提示词」"
         gr.Info("🖼️ Seedream 正在出场景背景图，约 15-45 秒...")
         try:
-            img = _design_gen(prompt, refs)
+            img = _design_gen(prompt, refs, ratio)
             return img, "✅ 场景背景图已生成"
         except MemeError as e:
             return None, f"❌ 生成失败：{e}"
 
     sd_gen_btn.click(
         _do_scene_gen,
-        inputs=[sd_prompt, sd_refs],
+        inputs=[sd_prompt, sd_refs, sd_ratio],
         outputs=[sd_preview, sd_status],
         concurrency_limit=1,
     )
@@ -1405,24 +1530,29 @@ with gr.Blocks(title="Image Studio") as app:
 
     # 3. 梗元素设计区
     ed_ai_prompt.click(
-        lambda refs, prompt, extra: (gr.Info("🤖 正在让方舟写梗元素提示词...") or _elem_ai_prompt(refs, prompt, extra)),
-        inputs=[ed_refs, ed_prompt, ed_extra],
+        lambda refs, idea, extra: (gr.Info("🤖 正在写梗元素提示词...") or _elem_ai_prompt(refs, idea, extra)),
+        inputs=[ed_refs, ed_idea, ed_extra],
+        outputs=ed_prompt,
+    )
+    ed_revise_btn.click(
+        lambda prompt, suggestion: _design_revise("elem", prompt, suggestion),
+        inputs=[ed_prompt, ed_revise],
         outputs=ed_prompt,
     )
 
-    def _do_elem_gen(prompt, refs):
-        if not prompt.strip():
-            return None, "⚠️ 请先填 prompt（或点「AI 写提示词」）"
+    def _do_elem_gen(prompt, refs, ratio):
+        if not prompt or not prompt.strip():
+            return None, "⚠️ 请先填想法并点「AI 写提示词」"
         gr.Info("🖼️ Seedream 正在出梗元素图，约 15-45 秒...")
         try:
-            img = _design_gen(prompt, refs)
+            img = _design_gen(prompt, refs, ratio)
             return img, "✅ 梗元素图已生成"
         except MemeError as e:
             return None, f"❌ 生成失败：{e}"
 
     ed_gen_btn.click(
         _do_elem_gen,
-        inputs=[ed_prompt, ed_refs],
+        inputs=[ed_prompt, ed_refs, ed_ratio],
         outputs=[ed_preview, ed_status],
         concurrency_limit=1,
     )
