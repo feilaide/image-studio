@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 深色电影感高保真</title>
+<style>
+  :root{
+    --bg:#0B0F26; --side:#080C1F;
+    --glass:rgba(255,255,255,.045); --glass-2:rgba(255,255,255,.07);
+    --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.16);
+    --ink:#E9EDFC; --ink2:#9AA5CC; --ink3:#68739E;
+    --blue:#5B7CF0; --purple:#7A63F0;
+    --grad:linear-gradient(135deg,#4A6FE8,#7A63F0);
+    --ok:#3DD9A0; --warn:#F0B450;
+    --r:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:Inter,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); display:flex; overflow:hidden; position:relative;
+  }
+  /* 背景光晕 + 网格 */
+  .blob{position:fixed;border-radius:50%;filter:blur(90px);pointer-events:none;z-index:0}
+  .blob.b1{width:480px;height:480px;background:rgba(74,111,232,.28);top:-160px;left:300px}
+  .blob.b2{width:420px;height:420px;background:rgba(122,99,240,.22);bottom:-150px;right:-100px}
+  .grid-bg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+    background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+    background-size:46px 46px;mask-image:radial-gradient(ellipse at 60% 40%,#000 30%,transparent 75%)}
+
+  /* 侧栏 */
+  .sidebar{width:240px;flex:none;background:var(--side);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;padding:20px 15px;position:relative;z-index:2}
+  .brand{display:flex;align-items:center;gap:11px;padding:2px 6px 18px;border-bottom:1px solid var(--line)}
+  .brand img{width:38px;height:38px;object-fit:contain}
+  .brand b{font-size:15px;display:block;letter-spacing:.3px}
+  .brand small{font-size:10.5px;color:var(--ink3)}
+  .nav-group{font-size:10.5px;letter-spacing:1.3px;color:var(--ink3);margin:18px 10px 7px}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;font-size:13.5px;
+    color:var(--ink2);cursor:pointer;transition:.15s;margin-bottom:2px}
+  .nav-item:hover{background:var(--glass-2);color:var(--ink)}
+  .nav-item.active{background:rgba(122,99,240,.2);color:#fff;font-weight:600;box-shadow:inset 0 0 0 1px rgba(122,99,240,.35)}
+  .nav-item .ic{width:16px;text-align:center}
+  .side-foot{margin-top:auto;font-size:11px;color:var(--ink3);line-height:1.7;border-top:1px solid var(--line);padding-top:13px}
+
+  /* 主区 */
+  .main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative;z-index:1}
+  .top-tabs{display:flex;gap:6px;padding:18px 30px 0}
+  .ttab{padding:10px 18px;font-size:13.5px;font-weight:600;color:var(--ink3);cursor:pointer;border-radius:10px 10px 0 0}
+  .ttab:hover{color:var(--ink2)}
+  .ttab.active{color:#fff;background:var(--glass);border:1px solid var(--line);border-bottom:1px solid transparent}
+  .scroll{padding:22px 30px 30px;overflow:auto;flex:1}
+  .scroll::-webkit-scrollbar{width:8px}.scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:8px}
+
+  .steps{display:flex;gap:8px;margin-bottom:20px}
+  .step{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink3);padding:7px 13px;border-radius:10px;
+    background:var(--glass);border:1px solid var(--line)}
+  .step .num{width:19px;height:19px;border-radius:50%;background:rgba(255,255,255,.1);color:var(--ink2);display:grid;place-items:center;font-size:11px;font-weight:700}
+  .step.active{color:#fff;border-color:transparent;background:rgba(122,99,240,.22)}
+  .step.active .num{background:var(--grad);color:#fff}
+
+  .sub-tabs{display:flex;gap:20px;margin-bottom:16px;font-size:13px;font-weight:600}
+  .sub-tabs .st{color:var(--ink3);cursor:pointer;padding-bottom:7px}
+  .sub-tabs .st.active{color:#fff;border-bottom:2px solid var(--purple)}
+
+  .layout{display:grid;grid-template-columns:1fr 1.25fr;gap:18px}
+  .card{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:17px;
+    backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  .field-label{font-size:12px;font-weight:600;color:var(--ink2);margin:13px 0 6px}
+  .field-label:first-child{margin-top:0}
+  .input,.ta{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;
+    color:var(--ink);background:rgba(255,255,255,.045);outline:none;font-family:inherit;resize:none}
+  .input::placeholder,.ta::placeholder{color:var(--ink3)}
+  .input:focus,.ta:focus{border-color:var(--purple);background:rgba(255,255,255,.07);box-shadow:0 0 0 3px rgba(122,99,240,.2)}
+  .ta{line-height:1.65}
+  .upload{border:1px dashed var(--line-2);border-radius:11px;background:rgba(255,255,255,.03);padding:22px;text-align:center;color:var(--ink3);font-size:12px}
+  .upload .up{font-size:22px;display:block;margin-bottom:6px;color:var(--blue)}
+
+  .btn{border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid transparent;padding:9px 16px;transition:.15s}
+  .btn-primary{background:var(--grad);color:#fff;width:100%;padding:12px;box-shadow:0 8px 22px rgba(91,108,240,.4)}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-secondary{background:var(--glass-2);border-color:var(--line-2);color:var(--ink)}
+  .btn-secondary:hover{background:rgba(255,255,255,.12)}
+  .revise-row{display:flex;gap:8px}
+  .revise-row .input{flex:1}
+  .revise-row .btn{white-space:nowrap}
+
+  .preview{border:1px solid var(--line);border-radius:11px;height:280px;background:rgba(255,255,255,.03);
+    display:grid;place-items:center;overflow:hidden}
+  .preview img{width:150px;height:150px;object-fit:contain;opacity:.9}
+  .preview-actions{display:flex;gap:10px;margin-top:13px}
+  .preview-actions .btn{flex:1}
+
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  .badge{font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px}
+  .b-info{background:rgba(91,124,240,.2);color:#9DB4FF}
+  .b-ok{background:rgba(61,217,160,.16);color:var(--ok)}
+  .b-warn{background:rgba(240,180,80,.16);color:var(--warn)}
+  .b-mut{background:var(--glass-2);color:var(--ink2)}
+
+  .slider-row{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink2);margin-top:14px}
+  .track{flex:1;height:5px;border-radius:5px;background:rgba(255,255,255,.1);position:relative}
+  .track i{position:absolute;left:0;top:0;height:100%;width:55%;border-radius:5px;background:var(--grad)}
+  .track b{position:absolute;left:55%;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:#fff;border:2px solid var(--purple)}
+</style>
+</head>
+<body>
+  <div class="blob b1"></div><div class="blob b2"></div><div class="grid-bg"></div>
+
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="../assets/logo_wing.png" alt="logo">
+      <div><b>Image Studio</b><small>本地图片工作台</small></div>
+    </div>
+    <div class="nav-group">灵感</div>
+    <div class="nav-item"><span class="ic">🔥</span>今日热点</div>
+    <div class="nav-item"><span class="ic">🔍</span>事件调研</div>
+    <div class="nav-group">资产</div>
+    <div class="nav-item"><span class="ic">🎨</span>我的风格库</div>
+    <div class="nav-item active"><span class="ic">🎭</span>元素 / 角色库</div>
+    <div class="side-foot">热点每日静默刷新<br>失败时显示离线缓存<br>本地运行 · 数据不外露</div>
+  </aside>
+
+  <div class="main">
+    <div class="top-tabs">
+      <div class="ttab">智能调色</div>
+      <div class="ttab">风格渲染</div>
+      <div class="ttab active">创作工坊</div>
+    </div>
+    <div class="scroll">
+      <div class="steps">
+        <div class="step"><span class="num">1</span>准备</div>
+        <div class="step active"><span class="num">2</span>设计</div>
+        <div class="step"><span class="num">3</span>合成</div>
+        <div class="step"><span class="num">4</span>成品</div>
+      </div>
+      <div class="sub-tabs">
+        <span class="st active">① 角色设计</span><span class="st">② 场景设计</span><span class="st">③ 梗元素设计</span>
+      </div>
+      <div class="layout">
+        <div class="card">
+          <div class="field-label">参考图</div>
+          <div class="upload"><span class="up">⬆</span>将文件拖到此处，或点击上传</div>
+          <div class="field-label">一句话想法（可选）</div>
+          <input class="input" value="蓝粉渐变卷发的灵娃娃格温，温柔浅笑，冠军裙装">
+          <div class="field-label">补充描述（可选）</div>
+          <input class="input" placeholder="例：表情更温柔，配色克制一些">
+          <div class="field-label">终版提示词（可手动编辑）</div>
+          <textarea class="ta" rows="5">柔和鹅蛋脸，宝蓝色圆杏眼，浅蓝细弯眉，粉唇轻弯出温柔浅笑；蓬松蓝粉渐变长卷发，头顶软乎乎猫耳；主色雾霭蓝、辅色柔粉鎏金，蓝底绣金冠军裙，裙边白色蕾丝，手持幻彩大剪刀；浅蓝纯色背景，柔光均匀，装饰克制。</textarea>
+          <div class="field-label">修改提示词</div>
+          <div class="revise-row">
+            <input class="input" placeholder="例：裙子改成深蓝色，去掉多余挂件">
+            <button class="btn btn-secondary">应用修改</button>
+          </div>
+          <div class="field-label">画面比例</div>
+          <input class="input" value="竖版 3:4（1536×2048）" readonly>
+          <div style="margin-top:15px"><button class="btn btn-primary">🖼️ 生成角色定妆图</button></div>
+        </div>
+        <div class="card">
+          <div class="preview"><img src="../assets/logo_frame.png" alt="空状态"></div>
+          <div class="preview-actions">
+            <button class="btn btn-primary">💾 保存为角色</button>
+            <button class="btn btn-secondary">✅ 采用为当前主角</button>
+          </div>
+          <div class="badges">
+            <span class="badge b-info">信息</span><span class="badge b-ok">已完成</span>
+            <span class="badge b-warn">待处理</span><span class="badge b-mut">默认</span>
+          </div>
+          <div class="slider-row"><span>预览缩放</span><span class="track"><i></i><b></b></span><span>55%</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>右栏工作区配色方案 · 3 选</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#F6F7F9;color:#222;padding:30px 26px 40px}
+  h1{font-size:19px;margin-bottom:4px}
+  .lead{font-size:13px;color:#666;margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .scheme{border-radius:14px;padding:16px;border:1px solid #E4E7EC}
+  .scheme h2{font-size:15px;margin-bottom:3px}
+  .scheme .desc{font-size:11.5px;line-height:1.6;margin-bottom:14px;min-height:38px}
+
+  /* 组件统一结构，靠各方案变量区分 */
+  .demo{border-radius:11px;padding:14px;border:1px solid var(--line);background:var(--card)}
+  .lab{font-size:11px;font-weight:600;color:var(--ink2);margin-bottom:5px}
+  .inp{border:1px solid var(--line);border-radius:8px;background:var(--inner);padding:8px 10px;font-size:12px;color:var(--ink);margin-bottom:10px}
+  .inner-block{border:1px solid var(--line);border-radius:8px;background:var(--inner);padding:10px;font-size:11.5px;color:var(--ink2);margin-bottom:12px;line-height:1.5}
+  .btn{border-radius:8px;font-size:12px;font-weight:600;text-align:center;padding:9px;cursor:pointer;margin-bottom:8px;color:#fff;background:var(--accent)}
+  .btn.grad{background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  .btn2{border-radius:8px;font-size:12px;font-weight:600;text-align:center;padding:8px;cursor:pointer;color:var(--accent);background:var(--accent-soft);border:1px solid var(--line)}
+  .badges{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+  .bd{font-size:10.5px;font-weight:600;padding:4px 9px;border-radius:20px}
+  .bd.a{background:var(--accent-soft);color:var(--accent)}
+  .bd.p{background:var(--pop-soft);color:var(--pop)}
+  .bd.m{background:var(--inner);color:var(--ink2);border:1px solid var(--line)}
+
+  .swatches{display:flex;gap:0;margin-top:14px;border-radius:8px;overflow:hidden;border:1px solid #E4E7EC}
+  .sw{flex:1;height:42px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;font-size:9px;font-weight:600;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+
+  /* 方案 G1：蓝色明度分层 */
+  .g1{--pbg:#EAF1FB;--card:#FCFDFF;--inner:#EDF3FC;--line:#D4E0F2;--ink:#16264C;--ink2:#5A6E96;
+      --accent:#3568E4;--accent2:#2853C4;--accent-soft:#E3ECFC;--pop:#3568E4;--pop-soft:#E3ECFC;background:var(--pbg)}
+  /* 方案 G2：蓝 + 暖杏点缀 */
+  .g2{--pbg:#EDF3FB;--card:#FBFCFF;--inner:#EFF5FD;--line:#D8E3F3;--ink:#1B2C52;--ink2:#5B6F97;
+      --accent:#3B6FE8;--accent2:#2C57CC;--accent-soft:#E4EEFD;--pop:#C9824A;--pop-soft:#F8EADB;background:var(--pbg)}
+  /* 方案 G3：蓝紫邻近渐变 */
+  .g3{--pbg:#EEF1FB;--card:#FCFCFE;--inner:#F1F0FC;--line:#DDDDF2;--ink:#222A4D;--ink2:#66709C;
+      --accent:#4A6FE8;--accent2:#6A5FE0;--accent-soft:#E8EAFB;--pop:#6A5FE0;--pop-soft:#ECE9FB;background:var(--pbg)}
+</style>
+</head>
+<body>
+  <h1>右栏工作区配色优化 · 3 套方案</h1>
+  <p class="lead">都在蓝调框架内，靠「明度层级 / 点缀色 / 邻近渐变」三种思路解决单色太平的问题。面板底色即页面底，卡片与内嵌块的差异就是层级。</p>
+
+  <div class="grid">
+    <!-- G1 -->
+    <div class="scheme g1">
+      <h2>G1 · 蓝色明度分层</h2>
+      <p class="desc">最稳妥。页面底、卡片、内嵌区用三种不同明度的蓝，层级清晰，单色也不单调。</p>
+      <div class="demo">
+        <div class="lab">终版提示词</div>
+        <div class="inp">柔和鹅蛋脸，宝蓝色圆杏眼……</div>
+        <div class="inner-block">内嵌区块：参考图 / 补充描述放在这一层，与卡片底拉开</div>
+        <div class="btn">生成角色定妆图</div>
+        <div class="btn2">应用修改</div>
+        <div class="badges"><span class="bd a">信息</span><span class="bd m">默认</span></div>
+      </div>
+      <div class="swatches">
+        <div class="sw" style="background:#EAF1FB;color:#5A6E96;text-shadow:none">#EAF1FB</div>
+        <div class="sw" style="background:#FCFDFF;color:#5A6E96;text-shadow:none">#FCFDFF</div>
+        <div class="sw" style="background:#EDF3FC;color:#5A6E96;text-shadow:none">#EDF3FC</div>
+        <div class="sw" style="background:#3568E4">#3568E4</div>
+      </div>
+    </div>
+
+    <!-- G2 -->
+    <div class="scheme g2">
+      <h2>G2 · 蓝 + 暖杏点缀</h2>
+      <p class="desc">主蓝之外加一个克制的暖杏色，只用在小徽章、提示、进度，面积约 5%，冷中带暖、提神不杂乱。</p>
+      <div class="demo">
+        <div class="lab">终版提示词</div>
+        <div class="inp">柔和鹅蛋脸，宝蓝色圆杏眼……</div>
+        <div class="inner-block">内嵌区块：参考图 / 补充描述放在这一层</div>
+        <div class="btn">生成角色定妆图</div>
+        <div class="btn2">应用修改</div>
+        <div class="badges"><span class="bd a">信息</span><span class="bd p">待处理</span><span class="bd m">默认</span></div>
+      </div>
+      <div class="swatches">
+        <div class="sw" style="background:#EDF3FB;color:#5B6F97;text-shadow:none">#EDF3FB</div>
+        <div class="sw" style="background:#FBFCFF;color:#5B6F97;text-shadow:none">#FBFCFF</div>
+        <div class="sw" style="background:#3B6FE8">#3B6FE8</div>
+        <div class="sw" style="background:#C9824A">#C9824A</div>
+      </div>
+    </div>
+
+    <!-- G3 -->
+    <div class="scheme g3">
+      <h2>G3 · 蓝紫邻近渐变</h2>
+      <p class="desc">用蓝到紫的邻近色过渡，主按钮和激活态带柔和渐变，精致有质感，整体仍安静不跳。</p>
+      <div class="demo">
+        <div class="lab">终版提示词</div>
+        <div class="inp">柔和鹅蛋脸，宝蓝色圆杏眼……</div>
+        <div class="inner-block">内嵌区块：参考图 / 补充描述放在这一层</div>
+        <div class="btn grad">生成角色定妆图</div>
+        <div class="btn2">应用修改</div>
+        <div class="badges"><span class="bd a">信息</span><span class="bd p">进行中</span><span class="bd m">默认</span></div>
+      </div>
+      <div class="swatches">
+        <div class="sw" style="background:#EEF1FB;color:#66709C;text-shadow:none">#EEF1FB</div>
+        <div class="sw" style="background:#F1F0FC;color:#66709C;text-shadow:none">#F1F0FC</div>
+        <div class="sw" style="background:#4A6FE8">#4A6FE8</div>
+        <div class="sw" style="background:#6A5FE0">#6A5FE0</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

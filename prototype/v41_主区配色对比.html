@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 主区配色对比</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:Inter,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;display:flex;overflow:hidden}
+
+  /* 三组主区配色 token，在 .main 上切换 class */
+  .theme-warm{
+    --p-bg:#F7F4EE; --p-card:#FFFFFF; --p-inner:#FCFAF5; --p-line:#E8E2D6;
+    --p-ink:#2E3A44; --p-ink2:#7A8794; --p-ink3:#A8A294;
+    --p-accent:#3E8CC9; --p-pop:#FFFFFF;
+  }
+  .theme-blue{
+    --p-bg:#EDF2F8; --p-card:#FFFFFF; --p-inner:#F4F7FB; --p-line:#DCE5EE;
+    --p-ink:#1E3A52; --p-ink2:#6B7E90; --p-ink3:#9AAABD;
+    --p-accent:#3E8CC9; --p-pop:#FFFFFF;
+  }
+  .theme-dark{
+    --p-bg:#16242F; --p-card:#1F3140; --p-inner:#182835; --p-line:#334757;
+    --p-ink:#E6EDF3; --p-ink2:#93A5B5; --p-ink3:#6C8093;
+    --p-accent:#5AA8E8; --p-pop:#1F3140;
+  }
+
+  /* ===== 淡蓝侧栏（固定，不随主题变） ===== */
+  .sidebar{width:248px;flex:none;background:#E1EEF9;border-right:1px solid #D2E1F0;
+    display:flex;flex-direction:column;padding:20px 16px}
+  .avatar{width:78px;height:78px;border-radius:50%;object-fit:cover;border:2.5px solid #fff;
+    box-shadow:0 5px 16px rgba(30,58,82,.2);margin:0 auto}
+  .avatar-name{text-align:center;font-size:14.5px;font-weight:700;color:#1E3A52;margin-top:9px}
+  .avatar-sub{text-align:center;font-size:10.5px;color:#8BA3B8;margin-top:2px}
+  .group-label{font-size:10.5px;letter-spacing:1.4px;color:#8BA3B8;margin:17px 8px 8px}
+  .main-nav{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:11px;
+    font-size:14px;font-weight:600;color:#58748E;cursor:pointer;margin-bottom:4px}
+  .main-nav svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round}
+  .main-nav.active{background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;
+    box-shadow:0 8px 18px rgba(62,140,201,.42)}
+  .sub-nav{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;
+    font-size:13px;color:#58748E;cursor:pointer;margin-bottom:3px}
+  .sub-nav svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round}
+
+  /* ===== 主区 ===== */
+  .main{flex:1;display:flex;flex-direction:column;background:var(--p-bg);transition:background .2s}
+  .switcher{display:flex;gap:8px;padding:16px 28px 0}
+  .switcher button{font-size:12.5px;font-weight:600;padding:7px 14px;border-radius:9px;cursor:pointer;
+    border:1px solid var(--p-line);background:var(--p-card);color:var(--p-ink2)}
+  .switcher button.on{background:var(--p-accent);color:#fff;border-color:var(--p-accent)}
+  .page-head{padding:16px 28px 4px}
+  .page-head h1{font-size:20px;color:var(--p-ink)}
+  .page-head p{font-size:12.5px;color:var(--p-ink2);margin-top:5px}
+  .scroll{padding:18px 28px 30px;overflow:auto;flex:1}
+  .layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{background:var(--p-card);border:1px solid var(--p-line);border-radius:14px;padding:17px}
+  .field-label{font-size:12px;font-weight:600;color:var(--p-ink2);margin-bottom:9px}
+  .upload{border:1px dashed var(--p-line);border-radius:11px;background:var(--p-inner);
+    padding:26px 18px;text-align:center;color:var(--p-ink3);font-size:12.5px;line-height:1.8}
+
+  /* 展开的下拉：用主题变量，文字始终清晰 */
+  .dd{position:relative}
+  .dd-trigger{border:1px solid var(--p-line);border-radius:10px;background:var(--p-inner);
+    padding:10px 12px;font-size:13px;color:var(--p-ink);display:flex;justify-content:space-between}
+  .options{margin-top:6px;border:1px solid var(--p-line);border-radius:11px;background:var(--p-pop);
+    overflow:hidden;box-shadow:0 10px 24px rgba(20,40,60,.14)}
+  .option{display:flex;align-items:center;gap:9px;padding:10px 13px;font-size:13px;
+    color:var(--p-ink);cursor:pointer}
+  .option:hover{background:var(--p-inner)}
+  .option.sel{color:var(--p-accent);font-weight:600}
+  .option .tick{width:14px;color:var(--p-accent)}
+
+  /* 滑块 */
+  .slider-block{margin-top:14px}
+  .slider-head{display:flex;justify-content:space-between;font-size:12.5px;color:var(--p-ink2);margin-bottom:9px}
+  .track{height:5px;border-radius:5px;background:var(--p-line);position:relative}
+  .track b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:16px;height:16px;
+    border-radius:50%;background:var(--p-accent);border:2px solid var(--p-card)}
+  .btn-primary{background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;border:none;
+    border-radius:11px;font-size:13.5px;font-weight:600;padding:11px 16px;width:100%;cursor:pointer;margin-top:16px}
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <img class="avatar" src="../assets/logo_danta_wing_art.png">
+    <div class="avatar-name">Image Studio</div>
+    <div class="avatar-sub">本地图片工作台</div>
+    <div class="group-label">功能</div>
+    <div class="main-nav active">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="11" cy="17" r="2.2"/></svg>
+      智能调色
+    </div>
+    <div class="main-nav">
+      <svg viewBox="0 0 24 24"><path d="M15.5 4.5 19.5 8.5 9 19 4 20 5 15Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>
+      风格渲染
+    </div>
+    <div class="main-nav">
+      <svg viewBox="0 0 24 24"><polygon points="12,3 20,7.5 12,12 4,7.5"/><polyline points="4,12 12,16.5 20,12"/><polyline points="4,16 12,20.5 20,16"/></svg>
+      创作工坊
+    </div>
+    <div class="group-label">资产</div>
+    <div class="sub-nav">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 21c0-3 2-4.5 4-5.5"/></svg>风格库
+    </div>
+    <div class="sub-nav">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-5 8-5s8 1.7 8 5"/></svg>元素角色库
+    </div>
+  </aside>
+
+  <div class="main theme-warm" id="main">
+    <div class="switcher">
+      <button class="on" data-theme="theme-warm">奶油暖白</button>
+      <button data-theme="theme-blue">雾蓝浅灰</button>
+      <button data-theme="theme-dark">雾蓝灰（深色改良）</button>
+    </div>
+    <div class="page-head">
+      <h1>智能调色</h1>
+      <p>三种主区配色可切换，下拉选项文字始终清晰</p>
+    </div>
+    <div class="scroll">
+      <div class="layout">
+        <div class="card">
+          <div class="field-label">选择风格（展开状态）</div>
+          <div class="dd">
+            <div class="dd-trigger"><span>日系动漫</span><span>▾</span></div>
+            <div class="options">
+              <div class="option"><span class="tick">✓</span>日系动漫</div>
+              <div class="option">古典油画</div>
+              <div class="option">手绘水彩</div>
+              <div class="option">电影感</div>
+              <div class="option">赛博朋克</div>
+            </div>
+          </div>
+          <div class="slider-block">
+            <div class="slider-head"><span>亮度</span><span>0</span></div>
+            <div class="track"><b></b></div>
+          </div>
+          <div class="slider-block">
+            <div class="slider-head"><span>对比度</span><span>0</span></div>
+            <div class="track"><b></b></div>
+          </div>
+          <button class="btn-primary">🤖 一键 AI 自动调色</button>
+        </div>
+        <div class="card">
+          <div class="field-label">处理结果</div>
+          <div class="upload">处理后的图片显示在这里</div>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+  document.querySelectorAll('.switcher button').forEach(function(b){
+    b.addEventListener('click',function(){
+      document.querySelectorAll('.switcher button').forEach(function(x){x.classList.remove('on')});
+      b.classList.add('on');
+      var m=document.getElementById('main');
+      m.className='main '+b.dataset.theme;
+    });
+  });
+</script>
+</body>
+</html>

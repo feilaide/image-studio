@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · Logo 提案（几何现代风）</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#F6F7FB;color:#1C2440;padding:34px 30px 44px}
+  h1{font-size:20px;margin-bottom:6px}
+  .lead{font-size:13px;color:#6B7596;margin-bottom:28px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .card{background:#fff;border:1px solid #E8EBF3;border-radius:16px;padding:24px 22px 20px;text-align:center}
+  .stage{height:120px;display:grid;place-items:center;margin-bottom:14px}
+  .stage svg{width:104px;height:104px}
+  .card h2{font-size:15px;margin-bottom:5px}
+  .card .desc{font-size:11.5px;color:#7A83A3;line-height:1.6;min-height:36px;margin-bottom:16px}
+  .mini-row{display:flex;align-items:center;justify-content:center;gap:14px;padding-top:16px;border-top:1px solid #EEF0F6}
+  .mini{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .mini .mcap{font-size:9.5px;color:#9AA2BD}
+  .mini .box{width:42px;height:42px;border-radius:11px;display:grid;place-items:center}
+  .mini .box.side{background:#ECE7DC;border-radius:10px}
+  .mini .box.dark{background:#222A4D;border-radius:11px}
+  .mini .box svg{width:26px;height:26px}
+</style>
+</head>
+<body>
+  <h1>Image Studio · Logo 提案</h1>
+  <p class="lead">几何现代标志，统一蓝紫渐变。每个都能无损缩放，可直接内嵌为 SVG，无需图片资源。</p>
+
+  <!-- 全局渐变定义（每个 svg 内各自引用一份，保证独立可用） -->
+  <div class="grid">
+
+    <!-- 方案 A：灵感画框 -->
+    <div class="card">
+      <div class="stage">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <defs><linearGradient id="gA" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4A6FE8"/><stop offset="1" stop-color="#6A5FE0"/>
+          </linearGradient></defs>
+          <rect x="17" y="17" width="66" height="66" rx="17" fill="url(#gA)"/>
+          <path d="M50 31 C52.5 43 57 47.5 69 50 C57 52.5 52.5 57 50 69 C47.5 57 43 52.5 31 50 C43 47.5 47.5 43 50 31 Z" fill="#fff"/>
+          <path d="M68 30 C69 34 71 36 75 37 C71 38 69 40 68 44 C67 40 65 38 61 37 C65 36 67 34 68 30 Z" fill="#fff" opacity=".85"/>
+        </svg>
+      </div>
+      <h2>A · 灵感画框</h2>
+      <p class="desc">圆角画框代表图片，中心闪光代表 AI 灵感，点一下就有好图。现代 AI 工具感。</p>
+      <div class="mini-row">
+        <div class="mini"><div class="box side">
+          <svg viewBox="0 0 100 100"><rect x="17" y="17" width="66" height="66" rx="17" fill="none" stroke="#4A4038" stroke-width="3.4"/>
+          <path d="M50 36 C52 44 56 48 64 50 C56 52 52 56 50 64 C48 56 44 52 36 50 C44 48 48 44 50 36 Z" fill="#4A4038"/></svg>
+        </div><span class="mcap">侧栏线条</span></div>
+        <div class="mini"><div class="box dark">
+          <svg viewBox="0 0 100 100"><rect x="17" y="17" width="66" height="66" rx="17" fill="none" stroke="#fff" stroke-width="3.4"/>
+          <path d="M50 36 C52 44 56 48 64 50 C56 52 52 56 50 64 C48 56 44 52 36 50 C44 48 48 44 50 36 Z" fill="#fff"/></svg>
+        </div><span class="mcap">深色反白</span></div>
+      </div>
+    </div>
+
+    <!-- 方案 B：光圈飞翼 -->
+    <div class="card">
+      <div class="stage">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <defs><linearGradient id="gB" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4A6FE8"/><stop offset="1" stop-color="#6A5FE0"/>
+          </linearGradient></defs>
+          <circle cx="50" cy="50" r="34" fill="url(#gB)"/>
+          <path d="M27 53 C35 45 42 43 50 47 C58 43 65 45 73 53 C65 50 59 52 50 56 C41 52 35 50 27 53 Z" fill="#fff"/>
+        </svg>
+      </div>
+      <h2>B · 光圈飞翼</h2>
+      <p class="desc">镜头圆代表影像，里面一只几何化的展翅，保留你喜欢的翅膀元素，但更克制现代。</p>
+      <div class="mini-row">
+        <div class="mini"><div class="box side">
+          <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="34" fill="none" stroke="#4A4038" stroke-width="3.4"/>
+          <path d="M31 53 C37 48 43 47 50 50 C57 47 63 48 69 53 C63 51 57 52 50 55 C43 52 37 51 31 53 Z" fill="#4A4038"/></svg>
+        </div><span class="mcap">侧栏线条</span></div>
+        <div class="mini"><div class="box dark">
+          <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="34" fill="none" stroke="#fff" stroke-width="3.4"/>
+          <path d="M31 53 C37 48 43 47 50 50 C57 47 63 48 69 53 C63 51 57 52 50 55 C43 52 37 51 31 53 Z" fill="#fff"/></svg>
+        </div><span class="mcap">深色反白</span></div>
+      </div>
+    </div>
+
+    <!-- 方案 C：风格魔法棒 -->
+    <div class="card">
+      <div class="stage">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <defs><linearGradient id="gC" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4A6FE8"/><stop offset="1" stop-color="#6A5FE0"/>
+          </linearGradient></defs>
+          <rect x="17" y="17" width="66" height="66" rx="17" fill="url(#gC)"/>
+          <line x1="30" y1="70" x2="47" y2="53" stroke="#fff" stroke-width="5.4" stroke-linecap="round"/>
+          <path d="M56 38 C57.5 45 61 48.5 68 50 C61 51.5 57.5 55 56 62 C54.5 55 51 51.5 44 50 C51 48.5 54.5 45 56 38 Z" fill="#fff"/>
+          <circle cx="34" cy="40" r="2.2" fill="#fff" opacity=".85"/>
+          <circle cx="66" cy="68" r="1.8" fill="#fff" opacity=".7"/>
+        </svg>
+      </div>
+      <h2>C · 风格魔法棒</h2>
+      <p class="desc">魔法棒轻轻一点、配上闪光，正好对应“风格化/点石成金”的核心能力，灵动有趣。</p>
+      <div class="mini-row">
+        <div class="mini"><div class="box side">
+          <svg viewBox="0 0 100 100"><line x1="30" y1="70" x2="45" y2="55" stroke="#4A4038" stroke-width="4.4" stroke-linecap="round"/>
+          <path d="M55 42 C56 47 59 50 64 51 C59 52 56 55 55 60 C54 55 51 52 46 51 C51 50 54 47 55 42 Z" fill="#4A4038"/></svg>
+        </div><span class="mcap">侧栏线条</span></div>
+        <div class="mini"><div class="box dark">
+          <svg viewBox="0 0 100 100"><line x1="30" y1="70" x2="45" y2="55" stroke="#fff" stroke-width="4.4" stroke-linecap="round"/>
+          <path d="M55 42 C56 47 59 50 64 51 C59 52 56 55 55 60 C54 55 51 52 46 51 C51 50 54 47 55 42 Z" fill="#fff"/></svg>
+        </div><span class="mcap">深色反白</span></div>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

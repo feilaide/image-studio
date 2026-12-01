@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 燕麦浅蓝视觉小样（线条蛋挞）</title>
+<style>
+  :root{
+    /* 左：浅燕麦 */
+    --side-bg:#ECE7DC; --side-line:#DAD1C0;
+    --side-ink:#4A4038; --side-mut:#9B8D79;
+    /* 右：G3 蓝紫渐变 */
+    --bg:#EEF1FB; --card:#FCFCFE; --bg-soft:#F1F0FC;
+    --blue-50:#E8EAFB; --line:#DDDDF2; --line-strong:#C9C9EC;
+    --ink:#222A4D; --ink-2:#66709C; --ink-3:#9AA3C8;
+    --blue:#4A6FE8; --blue-d:#3D5FD0; --purple:#6A5FE0;
+    --ok:#2F9E7E; --warn:#C98A2B;
+    --r:10px;
+    --shadow:0 1px 2px rgba(34,42,77,.05), 0 8px 22px rgba(74,111,232,.10);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); height:100vh; display:flex; overflow:hidden;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:50; opacity:.03;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ============ 浅燕麦侧边栏 ============ */
+  .sidebar{
+    width:236px; flex:none; background:var(--side-bg); color:var(--side-ink);
+    display:flex; flex-direction:column; padding:20px 14px;
+    border-right:1px solid var(--side-line);
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:2px 6px 18px; border-bottom:1px solid var(--side-line)}
+  .brand svg{width:40px; height:40px; flex:none; color:var(--side-ink)}
+  .brand b{font-size:15px; color:var(--side-ink); display:block; letter-spacing:.3px}
+  .brand small{font-size:10.5px; color:var(--side-mut)}
+  .nav-group{font-size:11px; letter-spacing:1.2px; color:var(--side-mut); margin:18px 10px 7px}
+  .nav-item{
+    display:flex; align-items:center; gap:9px; padding:9px 11px; border-radius:9px;
+    font-size:13.5px; color:var(--side-ink); cursor:pointer; transition:.15s; margin-bottom:2px;
+  }
+  .nav-item:hover{background:rgba(74,64,56,.07)}
+  .nav-item.active{background:var(--blue-50); color:var(--blue-d); font-weight:600}
+  .nav-item .ic{width:16px; text-align:center}
+  .side-foot{margin-top:auto; font-size:11px; color:var(--side-mut); line-height:1.7; border-top:1px solid var(--side-line); padding-top:13px}
+
+  /* ============ 主区域 ============ */
+  .main{flex:1; display:flex; flex-direction:column; overflow:hidden}
+  .top-tabs{display:flex; gap:4px; padding:16px 28px 0}
+  .ttab{padding:10px 18px; font-size:13.5px; font-weight:600; color:var(--ink-3); cursor:pointer; border-radius:9px 9px 0 0}
+  .ttab:hover{color:var(--ink-2)}
+  .ttab.active{color:var(--blue-d); background:var(--card); border:1px solid var(--line); border-bottom:1px solid var(--card)}
+  .scroll{padding:22px 28px 30px; overflow:auto; flex:1}
+
+  .steps{display:flex; gap:8px; margin-bottom:20px}
+  .step{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--ink-3); padding:7px 13px; border-radius:9px; background:var(--card); border:1px solid var(--line)}
+  .step .num{width:19px; height:19px; border-radius:50%; background:var(--blue-50); color:var(--ink-2); display:grid; place-items:center; font-size:11px; font-weight:700}
+  .step.active{color:var(--blue-d); border-color:var(--blue); font-weight:600}
+  .step.active .num{background:var(--blue); color:#fff}
+
+  .sub-tabs{display:flex; gap:18px; margin-bottom:16px; font-size:13px; font-weight:600}
+  .sub-tabs .st{color:var(--ink-3); cursor:pointer; padding-bottom:7px}
+  .sub-tabs .st.active{color:var(--blue-d); border-bottom:2px solid var(--blue)}
+
+  .layout{display:grid; grid-template-columns:1fr 1.25fr; gap:16px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:15px; box-shadow:var(--shadow)}
+  .field-label{font-size:12px; font-weight:600; color:var(--ink-2); margin:12px 0 6px}
+  .field-label:first-child{margin-top:0}
+  .input, .ta{
+    width:100%; border:1px solid var(--line); border-radius:8px; padding:9px 11px;
+    font-size:12.5px; color:var(--ink); background:#FCFDFE; outline:none; font-family:inherit; resize:none;
+  }
+  .input:focus,.ta:focus{border-color:var(--blue); background:#fff; box-shadow:0 0 0 3px var(--blue-50)}
+  .ta{line-height:1.6}
+  .upload{border:1px dashed var(--line-strong); border-radius:9px; background:var(--bg-soft); padding:22px; text-align:center; color:var(--ink-3); font-size:12px}
+  .upload .up{font-size:22px; display:block; margin-bottom:6px; color:var(--blue)}
+
+  .btn{border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; border:1px solid transparent; padding:9px 16px; transition:.15s}
+  .btn-primary{background:linear-gradient(135deg,var(--blue),var(--purple)); color:#fff; width:100%; padding:11px}
+  .btn-primary:hover{background:linear-gradient(135deg,var(--blue-d),#5A4FCF)}
+  .btn-secondary{background:var(--card); border-color:var(--line-strong); color:var(--blue-d)}
+  .btn-secondary:hover{border-color:var(--blue); background:var(--blue-50)}
+  .revise-row{display:flex; gap:8px}
+  .revise-row .input{flex:1}
+  .revise-row .btn{white-space:nowrap}
+
+  .preview{border:1px solid var(--line); border-radius:9px; height:280px; background:var(--bg-soft); display:grid; place-items:center; color:var(--ink-3); font-size:12.5px}
+  .preview-actions{display:flex; gap:10px; margin-top:12px}
+  .preview-actions .btn{flex:1}
+
+  .badges{display:flex; gap:8px; flex-wrap:wrap; margin-top:16px}
+  .badge{font-size:11px; font-weight:600; padding:4px 10px; border-radius:20px}
+  .b-info{background:var(--blue-50); color:var(--blue-d)}
+  .b-ok{background:rgba(47,158,126,.12); color:var(--ok)}
+  .b-warn{background:rgba(201,138,43,.13); color:var(--warn)}
+  .b-mut{background:var(--bg-soft); color:var(--ink-2); border:1px solid var(--line)}
+
+  .slider-row{display:flex; align-items:center; gap:10px; font-size:12px; color:var(--ink-2); margin-top:10px}
+  .track{flex:1; height:5px; border-radius:5px; background:var(--line); position:relative}
+  .track i{position:absolute; left:0; top:0; height:100%; width:55%; border-radius:5px; background:var(--blue)}
+  .track b{position:absolute; left:55%; top:50%; transform:translate(-50%,-50%); width:15px; height:15px; border-radius:50%; background:#fff; border:2px solid var(--blue)}
+</style>
+</head>
+<body>
+  <!-- 浅燕麦侧边栏 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <!-- 油条食品纸盒线条 logo（细线条，含圆润天使翅膀） -->
+      <svg viewBox="0 0 120 122" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M35 70 C33 56 28 45 21 40 C17 37 13 39 12 44 C18 46 23 52 25 58 C20 56 17 59 17 64 C23 65 28 68 31 72 C27 73 25 77 27 80 C32 79 35 76 35 72 Z"/>
+        <path d="M85 70 C87 56 92 45 99 40 C103 37 107 39 108 44 C102 46 97 52 95 58 C100 56 103 59 103 64 C97 65 92 68 89 72 C93 73 95 77 93 80 C88 79 85 76 85 72 Z"/>
+        <path d="M34 60 C37 76 41 92 44 106 L76 106 C79 92 83 76 86 60"/>
+        <path d="M44 106 L76 106"/>
+        <path d="M60 80 L60 103"/>
+        <ellipse cx="60" cy="60" rx="26" ry="8"/>
+        <path d="M36 58 C44 53 76 53 84 58"/>
+        <path d="M47 60 C43 46 43 31 47 24 C49 20 54 21 56 25 C58 27 60 27 62 24 C65 20 70 22 72 27 C75 36 74 50 72 60"/>
+        <path d="M60 29 C59 41 60 52 59 60"/>
+        <path d="M49 37 C52 36 54 37 55 39"/>
+        <path d="M50 49 C52 48 54 49 55 51"/>
+        <path d="M64 40 C67 39 69 40 69 42"/>
+        <path d="M63 52 C66 51 68 52 68 54"/>
+        <circle cx="51" cy="43" r="1.4" fill="currentColor" stroke="none"/>
+        <circle cx="66" cy="46" r="1.2" fill="currentColor" stroke="none"/>
+      </svg>
+      <div><b>Image Studio</b><small>本地图片工作台</small></div>
+    </div>
+    <div class="nav-group">灵感</div>
+    <div class="nav-item"><span class="ic">🔥</span>今日热点</div>
+    <div class="nav-item"><span class="ic">🔍</span>事件调研</div>
+    <div class="nav-group">资产</div>
+    <div class="nav-item"><span class="ic">🎨</span>我的风格库</div>
+    <div class="nav-item active"><span class="ic">🎭</span>元素 / 角色库</div>
+    <div class="side-foot">热点每日静默刷新<br>失败时显示离线缓存<br>本地运行 · 数据不外露</div>
+  </aside>
+
+  <!-- 主区域 -->
+  <div class="main">
+    <div class="top-tabs">
+      <div class="ttab">智能调色</div>
+      <div class="ttab">风格渲染</div>
+      <div class="ttab active">创作工坊</div>
+    </div>
+    <div class="scroll">
+      <div class="steps">
+        <div class="step"><span class="num">1</span>准备</div>
+        <div class="step active"><span class="num">2</span>设计</div>
+        <div class="step"><span class="num">3</span>合成</div>
+        <div class="step"><span class="num">4</span>成品</div>
+      </div>
+
+      <div class="sub-tabs">
+        <span class="st active">① 角色设计</span>
+        <span class="st">② 场景设计</span>
+        <span class="st">③ 梗元素设计</span>
+      </div>
+
+      <div class="layout">
+        <div class="card">
+          <div class="field-label">参考图</div>
+          <div class="upload"><span class="up">⬆</span>将文件拖到此处，或点击上传</div>
+          <div class="field-label">一句话想法（可选）</div>
+          <input class="input" value="蓝粉渐变卷发的灵娃娃格温，温柔浅笑，冠军裙装">
+          <div class="field-label">补充描述（可选）</div>
+          <input class="input" placeholder="例：表情更温柔，配色克制一些">
+          <div class="field-label">终版提示词（可手动编辑）</div>
+          <textarea class="ta" rows="5">柔和鹅蛋脸，宝蓝色圆杏眼，浅蓝细弯眉，粉唇轻弯出温柔浅笑；蓬松蓝粉渐变长卷发，头顶软乎乎猫耳；主色雾霭蓝、辅色柔粉鎏金，蓝底绣金冠军裙，裙边白色蕾丝，手持幻彩大剪刀；浅蓝纯色背景，柔光均匀，装饰克制。</textarea>
+          <div class="field-label">修改提示词</div>
+          <div class="revise-row">
+            <input class="input" placeholder="例：裙子改成深蓝色，去掉多余挂件">
+            <button class="btn btn-secondary">应用修改</button>
+          </div>
+          <div class="field-label">画面比例</div>
+          <input class="input" value="竖版 3:4（1536×2048）" readonly>
+          <div style="margin-top:14px"><button class="btn btn-primary">🖼️ 生成角色定妆图</button></div>
+        </div>
+
+        <div class="card">
+          <div class="preview">预览（生成后显示）</div>
+          <div class="preview-actions">
+            <button class="btn btn-primary">💾 保存为角色</button>
+            <button class="btn btn-secondary">✅ 采用为当前主角</button>
+          </div>
+          <div class="badges">
+            <span class="badge b-info">信息</span>
+            <span class="badge b-ok">已完成</span>
+            <span class="badge b-warn">待处理</span>
+            <span class="badge b-mut">默认</span>
+          </div>
+          <div class="slider-row">
+            <span>预览缩放</span>
+            <span class="track"><i></i><b></b></span>
+            <span>55%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

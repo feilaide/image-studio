@@ -439,6 +439,62 @@ def _elem_multiselect_gallery(names: list[str]) -> list[Image.Image]:
     return _collect_selected_elem_imgs(names)
 
 
+# 资产浏览：无参考图项统一使用的占位图
+PLACEHOLDER_ASSET = str(BASE_DIR / "assets" / "placeholder_asset.png")
+
+
+def _build_style_browser_items():
+    """风格库浏览：返回 (Gallery items, 风格名顺序列表)。
+
+    有参考图用第一张参考图，无参考图（多为内置风格）用统一占位图。
+    """
+    items = []
+    names = []
+    for brief in style_lab.list_styles():
+        name = brief["name"]
+        names.append(name)
+        media = PLACEHOLDER_ASSET
+        try:
+            prof = style_lab.get_style(name)
+            refs = prof.get("reference_filenames", []) or []
+            found = style_lab._find_style_dir(name)
+            if refs and found:
+                ref_path = found[1] / refs[0]
+                if ref_path.exists():
+                    media = str(ref_path)
+        except Exception:
+            pass
+        items.append((media, style_lab.indented_name(brief)))
+    return items, names
+
+
+def _build_elem_browser_items():
+    """元素角色库浏览：元素(elements) + 角色(characters)。
+
+    返回 (Gallery items, 元数据列表)，元数据每项 {"kind","name"}，caption 标注类型。
+    """
+    items = []
+    meta = []
+    # 元素
+    for e in elements.list_elements():
+        name = e["name"]
+        media = PLACEHOLDER_ASSET
+        ref = e.get("reference_filename", "")
+        if ref:
+            p = elements.ELEM_DIR / ref
+            if p.exists():
+                media = str(p)
+        items.append((media, f"[元素] {name}"))
+        meta.append({"kind": "element", "name": name})
+    # 角色
+    if meme.CHAR_DIR.exists():
+        for f in sorted(meme.CHAR_DIR.iterdir()):
+            if f.suffix.lower() in meme.SUPPORTED_EXT:
+                items.append((str(f), f"[角色] {f.stem}"))
+                meta.append({"kind": "character", "name": f.stem})
+    return items, meta
+
+
 def _build_multimodal_user_prompt(
     role_name: str, scene_text: str, elem_names: list[str],
     style: str, extra: str,
@@ -759,43 +815,473 @@ def _do_reopen(ws):
 # 后端 modules 零改动；控件 Python 变量名全部保留，事件绑定区不变
 # ============================================================
 
-# —— 视觉设计变量（改色只改变量值，不改结构）——
+# —— 视觉皮肤变量（蓝调黑主区 + 淡蓝侧栏，改色只改变量值，不改结构）——
 CUSTOM_CSS = """
 :root{
-  --is-primary:#5b8def;
-  --is-accent:#ff8fb3;
-  --is-ink:#1f2544;
-  --is-muted:#9aa0b5;
-  --is-bg:#f4f6fb;
-  --is-card:#ffffff;
-  --is-line:#eceef4;
-  --is-radius:14px;
-  --is-shadow:0 8px 24px rgba(31,37,68,.08);
+  /* ===== 奶油暖白主区 ===== */
+  --is-bg:#F7F4EE; --is-card:#FFFFFF; --is-inner:#FCFAF5; --is-input:#FCFAF5;
+  --is-line:#E8E2D6; --is-line2:#D9D1C2;
+  --is-ink:#2E3A44; --is-ink2:#7A8794; --is-ink3:#A8A294;
+  --is-accent:#3E8CC9; --is-accent-d:#3579B0; --is-teal:#43A8BE;
+  --is-grad:linear-gradient(135deg,#3E8CC9,#43A8BE);
+  --is-orange:#E8985A; --is-ok:#4FA87C; --is-radius:14px;
+  --is-shadow:0 1px 2px rgba(90,72,40,.06),0 12px 26px rgba(90,72,40,.08);
+  /* ===== 淡蓝侧栏（保持不变） ===== */
+  --is-side:#E1EEF9; --is-side-line:#D2E1F0;
+  --is-side-ink:#1E3A52; --is-side-ink2:#58748E; --is-side-ink3:#8BA3B8;
 }
-.gradio-container{background:var(--is-bg)!important;max-width:100%!important}
-/* Sidebar 深色渐变 */
-.sidebar{background:linear-gradient(180deg,#1f2544,#2d3561)!important;border-right:1px solid rgba(255,255,255,.06)!important}
-.sidebar .label-wrap,.sidebar label{color:#cfd4f0!important}
-.sidebar .gr-button{background:rgba(255,255,255,.06)!important;border-radius:8px!important;color:#e8ebff!important;border:1px solid rgba(255,255,255,.08)!important}
-.sidebar .gr-button:hover{background:rgba(255,255,255,.14)!important}
-/* 卡片化容器 */
-.gr-accordion,.gr-box{border-radius:var(--is-radius)!important;background:var(--is-card)!important;border:1px solid var(--is-line)!important;box-shadow:var(--is-shadow)!important}
-/* 按钮主色 */
-.gr-button-primary{background:var(--is-primary)!important;border-radius:var(--is-radius)!important;color:#fff!important;border:none!important}
-.gr-button-primary:hover{filter:brightness(1.08)!important}
-/* Tab 选中高亮 */
-.tabs-bar > .selected{color:var(--is-primary)!important;border-bottom:2px solid var(--is-primary)!important}
-/* 标题 */
+/* ===== 全局基色（奶油暖白） ===== */
+body,.gradio-container{background:var(--is-bg)!important;max-width:100%!important;color:var(--is-ink)!important}
+h1,h2,h3,h4,p,span,div,li{color:var(--is-ink)}
 h1,h2,h3,h4{color:var(--is-ink)!important}
-/* 输入框 */
-.gr-input,.gr-textbox textarea{border-radius:10px!important;border:1px solid var(--is-line)!important}
+/* ===== 卡片 / 容器 / 表单 ===== */
+.gr-accordion,.gr-box,.block,.form,.gr-form,.gr-group,.gr-panel{
+  background:var(--is-card)!important;border:1px solid var(--is-line)!important;
+  border-radius:var(--is-radius)!important;box-shadow:var(--is-shadow)!important;color:var(--is-ink)!important}
+label,.label-wrap,span.label,.gr-box > label{color:var(--is-ink2)!important}
+/* ===== 输入框 / 文本域 / 下拉 ===== */
+.gr-input,.gr-textbox textarea,input[type="text"],input[type="number"],textarea{
+  background:var(--is-input)!important;border:1px solid var(--is-line)!important;
+  border-radius:10px!important;color:var(--is-ink)!important}
+input::placeholder,textarea::placeholder{color:var(--is-ink3)!important}
+input:focus,textarea:focus{border-color:var(--is-accent)!important;box-shadow:0 0 0 3px rgba(62,140,201,.18)!important}
+.gr-dropdown,.gr-dropdown .wrap,.gr-dropdown .container,.gr-dropdown-inner,ul.options{
+  background:var(--is-input)!important;border-color:var(--is-line)!important;color:var(--is-ink)!important}
+/* ===== 上传 / 预览 / 图片内嵌区 ===== */
+.upload-container,.image-container,.image-frame,.gr-image{
+  background:var(--is-inner)!important;border-color:var(--is-line)!important;}
+/* ===== 按钮 ===== */
+.gr-button-primary,button.primary,.gr-button.lg.primary{
+  background:var(--is-grad)!important;color:#fff!important;border:none!important;
+  border-radius:var(--is-radius)!important}
+.gr-button-primary:hover{filter:brightness(1.08)!important}
+.gr-button-secondary,button.secondary{
+  background:var(--is-card)!important;border:1px solid var(--is-line2)!important;color:var(--is-accent)!important}
+.gr-button-secondary:hover{background:rgba(62,140,201,.16)!important}
+/* ===== Tab 选中 ===== */
+.tabs-bar > .selected,.tab-nav button.selected,
+button[role="tab"][aria-selected="true"],.tab-button[aria-selected="true"]{
+  color:var(--is-accent)!important;border-bottom:2px solid var(--is-accent)!important}
+button[role="tab"]{color:var(--is-ink2)!important}
+/* ===== 滚动条 ===== */
+*::-webkit-scrollbar{width:8px;height:8px}
+*::-webkit-scrollbar-thumb{background:var(--is-line2)!important;border-radius:8px}
+*::-webkit-scrollbar-track{background:var(--is-bg)!important}
+
+/* ===== 淡蓝侧栏（覆盖默认深色） ===== */
+.sidebar,.gradio-sidebar{
+  background:var(--is-side)!important;border-right:1px solid var(--is-side-line)!important}
+.sidebar label,.sidebar .label-wrap,.sidebar .sidebar-section-title{color:var(--is-side-ink2)!important}
+.sidebar .gr-button,.sidebar button{
+  background:#fff!important;border:1px solid var(--is-side-line)!important;
+  color:var(--is-side-ink)!important;border-radius:8px!important}
+.sidebar .gr-button:hover{background:#F2F8FE!important}
+.sidebar p,.sidebar li,.sidebar span,.sidebar div{color:var(--is-side-ink2)!important}
+.sidebar h1,.sidebar h2,.sidebar h3,.sidebar h4,.sidebar strong{color:var(--is-side-ink)!important}
+.sidebar hr{border-color:var(--is-side-line)!important}
+/* 侧栏内的图片/上传区不做深色内嵌 */
+.sidebar .image-container,.sidebar .upload-container{background:transparent!important}
+
+/* ===== 圆形头像 ===== */
+.avatar-box{max-width:96px!important;margin:0 auto!important}
+.avatar-box .image-container,.avatar-box img,.avatar-box [data-testid="image"]{
+  width:84px!important;height:84px!important;border-radius:50%!important;
+  object-fit:cover!important;border:2.5px solid #fff!important;
+  box-shadow:0 5px 16px rgba(30,58,82,.2)!important}
+.avatar-box .icon-button-wrapper,.avatar-box .button-row,
+.avatar-box [data-testid="download-button"],.avatar-box .clear-button{
+  display:none!important}
+.avatar-name{text-align:center;font-size:14.5px;font-weight:700;color:var(--is-side-ink)!important;margin-top:9px}
+.avatar-sub{text-align:center;font-size:10.5px;color:var(--is-side-ink3)!important;margin-top:2px}
+
+/* ===== 侧栏修复：容器透明，去掉深色卡片（写在原 .block 规则之后） ===== */
+.sidebar .block,
+.sidebar .wrap,
+.sidebar .prose,
+.sidebar .image-container,
+.sidebar .image-frame,
+.sidebar .gr-image,
+.sidebar .gr-box,
+.sidebar .form,
+.sidebar .gr-form,
+.sidebar .gr-group,
+.sidebar .gr-panel,
+.sidebar .gr-accordion{
+  background:transparent!important;
+  border:none!important;
+  box-shadow:none!important;
+  border-radius:0!important;
+}
+.sidebar-content,
+.sidebar .column{background:transparent!important}
+/* 头像：只让图片本身圆形 + 白边框，外层容器透明 */
+.avatar-box img{
+  width:84px!important;height:84px!important;object-fit:cover!important;
+  border-radius:50%!important;border:2.5px solid #fff!important;
+  box-shadow:0 5px 16px rgba(30,58,82,.2)!important;
+}
+/* 侧栏文字统一深色 */
+.sidebar .avatar-name,
+.sidebar strong{color:#1E3A52!important}
+.sidebar .avatar-sub{color:#8BA3B8!important}
+.sidebar .prose,
+.sidebar .prose p,
+.sidebar .prose div,
+.sidebar .prose span{color:#58748E!important}
+/* 导航按钮保持白色（再次确认，防止被全局规则带深） */
+.sidebar button.sidebar-nav{
+  background:#fff!important;border:1px solid #D2E1F0!important;
+  color:#1E3A52!important;
+}
+.sidebar button.sidebar-nav:hover{background:#F2F8FE!important}
+.sidebar hr{border-color:#D2E1F0!important}
+
+/* ===== 标签修复：去色块，文字用次强调色（跟随主题变量） ===== */
+[data-testid="block-info"],
+[data-testid="block-label"]{
+  background:transparent!important;
+  border:none!important;
+  box-shadow:none!important;
+  color:var(--is-ink2)!important;
+}
+[data-testid="block-label"] span,
+[data-testid="block-label"] svg{
+  background:transparent!important;
+  color:var(--is-ink2)!important;
+}
+/* 兜底：更高优先级，防止个别组件继承偏暗色 */
+.form [data-testid="block-label"],
+.block [data-testid="block-info"]{color:var(--is-ink2)!important}
+
+/* ===== v34：滑块轨道暖灰化 + 清除残留浅色边框 ===== */
+/* 滑块重置按钮：去掉浅色描边，保持透明 */
+.sidebar .reset-button,
+.reset-button{
+  border-color:transparent!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+/* 原生 range：清除默认外观，轨道用暖灰细线 */
+input[type="range"]{
+  -webkit-appearance:none!important;
+  appearance:none!important;
+  background:transparent!important;
+}
+input[type="range"]::-webkit-slider-runnable-track{
+  height:5px!important;
+  border-radius:5px!important;
+  background:var(--is-line)!important;
+  border:none!important;
+}
+/* 手柄：品牌蓝圆形 + 白色描边，在暖灰轨道上清晰 */
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none!important;
+  appearance:none!important;
+  width:16px!important;
+  height:16px!important;
+  border-radius:50%!important;
+  background:#3E8CC9!important;
+  border:2px solid #fff!important;
+  margin-top:-5.5px!important;
+  box-shadow:0 2px 6px rgba(90,72,40,.25)!important;
+}
+/* Firefox 内核兜底（系统默认浏览器一般为 Chromium，这里仅保险） */
+input[type="range"]::-moz-range-track{
+  height:5px;border-radius:5px;background:var(--is-line);border:none;
+}
+input[type="range"]::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;
+  background:#3E8CC9;border:2px solid #fff;
+}
+
+/* ===== v35：侧栏三大模块一级导航 ===== */
+/* 隐藏主区顶部 Tab 标签条（导航已移到侧栏） */
+#main_tabs > .tab-wrapper{display:none!important}
+
+/* 模块导航：透明底、深色字，横向「图标 + 名称」 */
+.sidebar button.module-nav{
+  display:flex!important;
+  align-items:center;
+  gap:11px;
+  justify-content:flex-start;
+  background:transparent!important;
+  border:none!important;
+  box-shadow:none!important;
+  color:#58748E!important;
+  font-weight:600;
+  font-size:14px;
+  padding:11px 13px!important;
+  border-radius:11px!important;
+  margin-bottom:4px;
+  cursor:pointer;
+}
+/* 图标占位：颜色随 currentColor，具体形状由各 nav-* 的 mask 指定 */
+.sidebar button.module-nav::before{
+  content:'';
+  width:21px;
+  height:21px;
+  background:currentColor;
+  flex:none;
+}
+.sidebar button.nav-color::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Cline%20x1='4'%20y1='7'%20x2='20'%20y2='7'/%3E%3Ccircle%20cx='9'%20cy='7'%20r='2.2'/%3E%3Cline%20x1='4'%20y1='12'%20x2='20'%20y2='12'/%3E%3Ccircle%20cx='15'%20cy='12'%20r='2.2'/%3E%3Cline%20x1='4'%20y1='17'%20x2='20'%20y2='17'/%3E%3Ccircle%20cx='11'%20cy='17'%20r='2.2'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Cline%20x1='4'%20y1='7'%20x2='20'%20y2='7'/%3E%3Ccircle%20cx='9'%20cy='7'%20r='2.2'/%3E%3Cline%20x1='4'%20y1='12'%20x2='20'%20y2='12'/%3E%3Ccircle%20cx='15'%20cy='12'%20r='2.2'/%3E%3Cline%20x1='4'%20y1='17'%20x2='20'%20y2='17'/%3E%3Ccircle%20cx='11'%20cy='17'%20r='2.2'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+}
+.sidebar button.nav-style::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M15.5%204.5%2019.5%208.5%209%2019%204%2020%205%2015Z'/%3E%3Cpath%20d='M13.5%206.5%2017.5%2010.5'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M15.5%204.5%2019.5%208.5%209%2019%204%2020%205%2015Z'/%3E%3Cpath%20d='M13.5%206.5%2017.5%2010.5'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+}
+.sidebar button.nav-studio::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolygon%20points='12,3%2020,7.5%2012,12%204,7.5'/%3E%3Cpolyline%20points='4,12%2012,16.5%2020,12'/%3E%3Cpolyline%20points='4,16%2012,20.5%2020,16'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20fill='none'%20stroke='%23000'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolygon%20points='12,3%2020,7.5%2012,12%204,7.5'/%3E%3Cpolyline%20points='4,12%2012,16.5%2020,12'/%3E%3Cpolyline%20points='4,16%2012,20.5%2020,16'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+}
+/* 未选中 hover：淡蓝侧栏上的轻微深色雾 */
+.sidebar button.module-nav:hover{
+  background:rgba(30,58,82,.07)!important;
+}
+/* 选中当前模块：蓝青渐变 + 白字白图标 + 蓝色光晕 */
+.sidebar button.module-nav.active{
+  background:linear-gradient(135deg,#3E8CC9,#43A8BE)!important;
+  color:#fff!important;
+  box-shadow:0 8px 18px rgba(62,140,201,.42)!important;
+}
+.sidebar button.module-nav.active::before{background:#fff}
+/* 分组小标题：功能 / 资产 */
+.sidebar .sidebar-section-title{
+  font-size:10.5px!important;
+  letter-spacing:1.4px;
+  color:#8BA3B8!important;
+  margin:14px 8px 8px!important;
+}
+
+/* ===== v36：下拉弹出层文字透明修复（深底浅字，跟随主题变量） ===== */
+/* 弹出层容器：用主题输入框底色替代默认纯白，边框/阴影跟随主题 */
+div.options{
+  background:var(--is-input)!important;
+  border:1px solid var(--is-line)!important;
+  border-radius:10px!important;
+  box-shadow:var(--is-shadow)!important;
+}
+/* 选项列表透明，露出弹出层底色 */
+ul.option-list{background:transparent!important;}
+/* 单个选项：覆盖 Tailwind 浅灰底，透明底 + 主题主文字色，保证清晰可读 */
+li.item{
+  background:transparent!important;
+  color:var(--is-ink)!important;
+}
+/* hover / 键盘高亮 / 当前选中：品牌蓝半透明底 + 主文字色 */
+li.item:hover,
+li.item.active,
+li.item.selected{
+  background:rgba(62,140,201,.20)!important;
+  color:var(--is-ink)!important;
+}
+/* 选中项的 ✓ 标记用品牌蓝，增强“已选中”辨识度 */
+li.item.selected span{color:var(--is-accent)!important;}
+/* 选项内文字容器与标记默认继承，防止被全局规则带成透明或错误颜色 */
+li.item span,
+li.item .inner-item{color:inherit!important;}
+
+/* ===== v37：奶油暖白收尾（下拉选择框兜底 + 空区留白 + 残留深色清除） ===== */
+/* 下拉选择框 .wrap 浅色兜底（限定 combobox，避免宽泛 .wrap 误伤其他组件） */
+.container > .wrap:has(input[role=combobox]){
+  background:var(--is-input)!important;
+  border:1px solid var(--is-line)!important;
+  border-radius:10px!important;
+  color:var(--is-ink)!important;
+}
+/* 空上传区：虚线暖边 + 暖白内底，把大块留白变成有边界的占位，不显空洞 */
+.upload-container{
+  background:var(--is-inner)!important;
+  border:1px dashed var(--is-line2)!important;
+  border-radius:11px!important;
+}
+/* 已装入图片的容器：暖白内底 + 实线细边 */
+.image-container,.image-frame,.gr-image{
+  background:var(--is-inner)!important;
+  border:1px solid var(--is-line)!important;
+}
+/* 占位提示文字：上传区用 ink2 保证可读，图片容器内无文字保持 ink3 */
+.image-container .upload-container *{color:var(--is-ink2)!important;}
+.image-container *{color:var(--is-ink3)!important;}
+
+/* ============================================================
+   v38 前端体验改造
+   ============================================================ */
+
+/* ===== #53 图片预览自适应：完整显示不裁剪、不变形 ===== */
+/* 图片框内图片 contain 等比缩放、完整呈现（Gradio 默认 scale-down 不放大，改 contain 填满更饱满） */
+.image-frame img{object-fit:contain!important;}
+/* 头像例外：保持 cover 填满圆形（特异性更高，覆盖上一条） */
+.avatar-box .image-frame img{object-fit:cover!important;}
+/* 画廊网格卡片：兜底 contain，防止任何 cover 裁切（组件参数也会显式设 object_fit=contain） */
+.thumbnail-lg > img{object-fit:contain!important;}
+/* 图片容器统一圆角，内容不溢出 */
+.image-container{overflow:hidden;border-radius:12px;}
+
+/* ===== #54 全局组件规范：统一高度 / 圆角 / 间距 / 按钮三态 ===== */
+/* 常规按钮（排除侧栏导航）：统一高度 40px、圆角 11px、过渡动画 */
+button.primary:not(.module-nav):not(.sidebar-nav),
+button.secondary:not(.module-nav):not(.sidebar-nav){
+  min-height:40px!important;border-radius:11px!important;font-weight:600!important;
+  padding:0 18px!important;
+  transition:transform .08s ease,box-shadow .15s ease,filter .15s ease,background .15s ease,border-color .15s ease!important;
+}
+/* 主按钮：渐变实底 + 柔和投影，hover 提亮、active 下沉、disabled 弱化 */
+button.primary:not(.module-nav):not(.sidebar-nav){
+  background:var(--is-grad)!important;color:#fff!important;border:none!important;
+  box-shadow:0 6px 16px rgba(62,140,201,.30)!important;
+}
+button.primary:not(.module-nav):not(.sidebar-nav):hover{filter:brightness(1.07);box-shadow:0 9px 20px rgba(62,140,201,.38)!important}
+button.primary:not(.module-nav):not(.sidebar-nav):active{transform:translateY(1px);filter:brightness(.97)}
+button.primary:not(.module-nav):not(.sidebar-nav):disabled{opacity:.55;box-shadow:none;cursor:not-allowed;filter:none}
+/* 次按钮：白底细边，hover 描边高亮、active 下沉、disabled 弱化 */
+button.secondary:not(.module-nav):not(.sidebar-nav){
+  background:var(--is-card)!important;border:1px solid var(--is-line2)!important;
+  color:var(--is-accent)!important;box-shadow:none!important;
+}
+button.secondary:not(.module-nav):not(.sidebar-nav):hover{background:rgba(62,140,201,.10)!important;border-color:var(--is-accent)!important}
+button.secondary:not(.module-nav):not(.sidebar-nav):active{transform:translateY(1px);background:rgba(62,140,201,.16)!important}
+button.secondary:not(.module-nav):not(.sidebar-nav):disabled{opacity:.5;cursor:not-allowed}
+
+/* 输入控件：下拉/单行输入统一最小高度 38px，圆角 10px */
+.container > .wrap:has(input[role=combobox]),
+input[type="text"],input[type="number"]{min-height:38px!important}
+.gr-input,.gr-textbox textarea{border-radius:10px!important}
+
+/* Radio 分段控件：容器暖灰内底 + 圆角包裹 */
+fieldset .wrap:has(> label){
+  background:var(--is-inner)!important;border:1px solid var(--is-line)!important;
+  border-radius:10px!important;padding:3px!important;gap:3px;
+}
+/* 选项：均分宽度、圆角、透明底、次文字色 */
+fieldset .wrap:has(> label) > label{
+  flex:1 1 0!important;min-height:32px!important;border-radius:7px!important;margin:0!important;
+  background:transparent!important;border:1px solid transparent!important;
+  color:var(--is-ink2)!important;font-weight:600!important;cursor:pointer;
+  display:flex!important;align-items:center;justify-content:center;
+  transition:background .12s ease,color .12s ease,box-shadow .12s ease;
+}
+/* 隐藏原生 radio 圆点（保留键盘/提交功能） */
+fieldset .wrap:has(> label) input{position:absolute!important;opacity:0!important;pointer-events:none!important}
+/* 选中项：渐变实底 + 白字 + 轻投影 */
+fieldset .wrap:has(> label) > label.selected{
+  background:var(--is-grad)!important;color:#fff!important;
+  box-shadow:0 3px 8px rgba(62,140,201,.32)!important;
+}
+
+/* ===== #51 设计区右列预览吸顶 ===== */
+/* 滚动左列参数时，右列预览保持在视口内，不随页面滚走 */
+.design-preview-col{
+  position:sticky!important;
+  top:12px;
+  align-self:flex-start!important;
+  height:fit-content!important;
+}
+/* 吸顶列内预览区保持足够高度，避免滚动时跳动 */
+.design-preview-col .image-container{min-height:400px;}
+/* 解除 Gradio 默认 .gradio-container 的 overflow:hidden，否则会截断 sticky 参考容器导致吸顶失效 */
+.gradio-container.gradio-container-6-32-0{overflow:visible!important;}
+
+/* ===== 资产浏览视图切换（组件始终挂载，仅靠容器 class 控制显隐，避免动态卸载崩溃）===== */
+/* 默认：两个浏览视图隐藏，主 Tabs 显示 */
+#view_switcher > #style_browser_view,
+#view_switcher > #elem_browser_view{display:none;}
+/* 风格浏览态：隐藏主 Tabs，风格视图按 flex 显示 */
+#view_switcher.show-style > #main_tabs{display:none;}
+#view_switcher.show-style > #style_browser_view{display:flex;}
+/* 元素角色浏览态 */
+#view_switcher.show-elem > #main_tabs{display:none;}
+#view_switcher.show-elem > #elem_browser_view{display:flex;}
+/* 浏览 Group 去掉 Soft 默认灰底，内部 .styler 统一为奶油卡片 */
+#style_browser_view,#elem_browser_view{background:transparent!important;border:none!important;box-shadow:none!important;}
+#style_browser_view .styler,#elem_browser_view .styler{background:var(--is-card)!important;border:1px solid var(--is-line)!important;border-radius:var(--is-radius)!important;}
 """
 
-THEME = gr.themes.Soft(primary_hue="slate", secondary_hue="indigo").set(
-    button_primary_background_fill="#4f46e5",
+THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
+    body_background_fill="#F7F4EE",
+    body_text_color="#2E3A44",
+    body_text_color_subdued="#7A8794",
+    block_background_fill="#FFFFFF",
+    block_border_color="#E8E2D6",
+    block_label_text_color="#7A8794",
+    block_title_text_color="#2E3A44",
+    block_shadow="0 12px 26px rgba(90,72,40,.08)",
+    input_background_fill="#FCFAF5",
+    input_border_color="#E8E2D6",
+    input_placeholder_color="#A8A294",
+    border_color_accent="#3E8CC9",
+    color_accent="#3E8CC9",
+    color_accent_soft="rgba(62,140,201,.14)",
+    button_primary_background_fill="#3E8CC9",
     button_primary_text_color="#ffffff",
+    button_secondary_background_fill="#FFFFFF",
+    button_secondary_text_color="#3E8CC9",
+    button_secondary_border_color="#D9D1C2",
     button_small_text_size="14px",
 )
+
+# v35：侧栏模块导航与主区 Tab 的高亮同步（MutationObserver 监听 aria-selected）
+# Gradio 6 不执行 gr.HTML 内联 <script>，改用 js_on_load 挂载本段代码
+NAV_SYNC_JS = """
+(function(){
+  function sync(){
+    // 按模块名精确匹配，避免命中创作工坊内部子步骤的 role=tab
+    var pairs=[['智能调色','nav-color'],['风格渲染','nav-style'],['创作工坊','nav-studio']];
+    var active=null;
+    document.querySelectorAll('#main_tabs [role=tab][aria-selected="true"]').forEach(function(t){
+      var txt=(t.textContent||'').trim();
+      pairs.forEach(function(p){ if(txt===p[0]) active=p[1]; });
+    });
+    document.querySelectorAll('.module-nav').forEach(function(n){
+      n.classList.toggle('active', active!==null && n.classList.contains(active));
+    });
+  }
+  function boot(){
+    var root=document.querySelector('#main_tabs');
+    if(root && !root.__navObserved){
+      root.__navObserved=true;
+      new MutationObserver(sync).observe(root,{
+        subtree:true, attributes:true, attributeFilter:['aria-selected']
+      });
+    }
+    sync();
+  }
+  boot();
+  setTimeout(boot,300);
+  setTimeout(boot,1000);
+  setTimeout(boot,2500);
+})();
+"""
+
+# 浏览视图通过外部 CSS 切换显隐时，Gallery 的 lazy img 不会自动触发加载，
+# 这里监听 view_switcher 的 class，一旦进入浏览态就强制把内部图片改为 eager 并重载。
+BROWSER_FIX_JS = """
+(function(){
+  function forceLoad(root){
+    root.querySelectorAll('img[loading="lazy"]').forEach(function(img){
+      img.loading = 'eager';
+      var s = img.src;
+      img.removeAttribute('src');
+      img.setAttribute('src', s);
+    });
+  }
+  function watch(){
+    var root = document.getElementById('view_switcher');
+    if(!root || root.__browserFixObserved) return;
+    root.__browserFixObserved = true;
+    new MutationObserver(function(){
+      var cls = root.className || '';
+      if(cls.indexOf('show-style') >= 0 || cls.indexOf('show-elem') >= 0){
+        setTimeout(function(){ forceLoad(root); }, 80);
+      }
+    }).observe(root, {attributes:true, attributeFilter:['class']});
+  }
+  watch();
+  setTimeout(watch, 300);
+  setTimeout(watch, 1000);
+})();
+"""
 
 with gr.Blocks(title="Image Studio") as app:
 
@@ -804,19 +1290,29 @@ with gr.Blocks(title="Image Studio") as app:
     # ============================================================
     with gr.Row():
         with gr.Sidebar(width=260, open=True, position="left"):
-            # 品牌占位（Logo 待设计，虚线框）
+            # 头像区：默认手绘带翅膀蛋挞，用户点击可上传替换（不参与任何业务回调）
+            avatar_img = gr.Image(
+                value="assets/logo_danta_wing_art.png",
+                type="filepath",
+                show_label=False,
+                elem_classes=["avatar-box"],
+                height=96,
+            )
             gr.Markdown(
-                """
-                <div style="
-                    padding:12px; text-align:center;
-                    border:1px dashed rgba(255,255,255,.25);
-                    border-radius:12px; margin-bottom:18px;
-                    color:#cfd4f0;
-                ">
-                <div style="font-size:22px; font-weight:700; letter-spacing:.5px;">📐 Image Studio</div>
-                <div style="font-size:12px; opacity:.6; margin-top:4px;">Logo 占位 · 待设计</div>
-                </div>
-                """.strip()
+                '<div class="avatar-name">Image Studio</div>'
+                '<div class="avatar-sub">本地图片工作台</div>'
+            )
+
+            # 功能分组：三大模块一级导航（默认进入智能调色，故首个带 active）
+            gr.Markdown("**功能**", elem_classes=["sidebar-section-title"])
+            nav_color_btn = gr.Button(
+                "智能调色", elem_classes=["module-nav", "nav-color", "active"]
+            )
+            nav_render_btn = gr.Button(
+                "风格渲染", elem_classes=["module-nav", "nav-style"]
+            )
+            nav_studio_btn = gr.Button(
+                "创作工坊", elem_classes=["module-nav", "nav-studio"]
             )
 
             # 资产分组
@@ -828,7 +1324,7 @@ with gr.Blocks(title="Image Studio") as app:
             gr.Markdown("---")
             gr.Markdown(
                 """
-                <div style="font-size:12px; color:#9aa0b5; line-height:1.7;">
+                <div style="font-size:12px; color:#58748E; line-height:1.7;">
                 当前模型：Seedream 4.0<br/>
                 风格数：<span id="nav-style-count">-</span><br/>
                 元素数：<span id="nav-elem-count">-</span>
@@ -836,8 +1332,12 @@ with gr.Blocks(title="Image Studio") as app:
                 """.strip()
             )
 
+            # 高亮同步脚本（js_on_load 在组件渲染时执行；Gradio 6 不执行内联 script）
+            gr.HTML('<div style="display:none"></div>', js_on_load=NAV_SYNC_JS)
+            gr.HTML('<div style="display:none"></div>', js_on_load=BROWSER_FIX_JS)
+
         # —— 主区域：三主导航 Tab ——
-        with gr.Column(scale=8):
+        with gr.Column(scale=8, elem_id="view_switcher") as view_switcher:
             with gr.Tabs(elem_id="main_tabs") as main_tabs:
 
                 # ============================================================
@@ -857,10 +1357,11 @@ with gr.Blocks(title="Image Studio") as app:
                                 gr.Slider(0, 100, 0, label="暗角"),
                             ]
                             run_btn = gr.Button("开始处理", variant="primary")
-                            ai_btn = gr.Button("🤖 一键 AI 自动调色", variant="secondary")
-                            save_btn = gr.Button("保存到 outputs 文件夹")
+                            with gr.Row():
+                                ai_btn = gr.Button("🤖 一键 AI 自动调色", variant="secondary")
+                                save_btn = gr.Button("保存到 outputs", variant="secondary")
                         with gr.Column():
-                            out_img = gr.Image(type="pil", label="处理结果")
+                            out_img = gr.Image(type="pil", label="处理结果（只读）", interactive=False, height=420)
                             ai_diagnosis = gr.Textbox(label="🩺 AI 诊断", lines=3, interactive=False,
                                                      placeholder="点击「一键 AI 自动调色」后显示分析结果")
                             save_info = gr.Textbox(label="保存状态")
@@ -889,10 +1390,11 @@ with gr.Blocks(title="Image Studio") as app:
                             style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
                             style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
                         with gr.Column():
-                            style_out_img = gr.Image(type="pil", label="风格化结果")
+                            style_out_img = gr.Image(type="pil", label="风格化结果（只读）", interactive=False, height=420)
                             style_status = gr.Textbox(label="状态信息", interactive=False)
-                            style_send_btn = gr.Button("↩️ 送回调色（载入智能调色标签页）")
-                            style_save_btn = gr.Button("💾 保存到 outputs")
+                            with gr.Row():
+                                style_send_btn = gr.Button("↩️ 送回调色", variant="secondary")
+                                style_save_btn = gr.Button("💾 保存到 outputs", variant="secondary")
                             style_save_info = gr.Textbox(label="保存状态", interactive=False)
 
                     # —— 我的风格创作 ——
@@ -965,6 +1467,7 @@ with gr.Blocks(title="Image Studio") as app:
                                 "选一个已有主角，或上传一张主角图保存为新角色，然后进入设计。"
                             )
                             with gr.Row():
+                                # 左列：集中所有操作（选择已有 / 上传 / 命名 / 保存）
                                 with gr.Column(scale=1):
                                     meme_role = gr.Dropdown(
                                         choices=meme.list_characters(),
@@ -972,18 +1475,20 @@ with gr.Blocks(title="Image Studio") as app:
                                         label="选择已有主角",
                                         interactive=True,
                                     )
-                                    char_preview = gr.Image(
-                                        type="pil", label="定妆预览",
-                                        height=200, interactive=False,
-                                    )
-                                with gr.Column(scale=1):
-                                    gr.Markdown("**没有合适的主角？上传一张定妆图，保存为新角色**")
-                                    prepare_role_img = gr.Image(type="pil", label="上传主角图")
+                                    gr.Markdown("**没有合适的主角？上传定妆图，保存为新角色**")
+                                    prepare_role_img = gr.Image(type="pil", label="上传主角图", height=240)
                                     prepare_role_name = gr.Textbox(
                                         label="角色名称", placeholder="例：BLG 上单 Bin",
                                     )
                                     prepare_role_save_btn = gr.Button("💾 保存为主角", variant="secondary")
                                     prepare_status = gr.Textbox(label="状态", interactive=False)
+                                # 右列：大定妆预览，作为视觉焦点
+                                with gr.Column(scale=1):
+                                    char_preview = gr.Image(
+                                        type="pil", label="定妆预览",
+                                        height=480, interactive=False,
+                                    )
+                            # 底部：进入设计（主操作，整行）
                             prepare_indie_btn = gr.Button("▶️ 进入设计 →", variant="primary", size="lg")
 
                         # —— ② 设计（角色 / 场景 / 梗元素，原样平移）——
@@ -1023,28 +1528,29 @@ with gr.Blocks(title="Image Studio") as app:
                                                 placeholder="例：表情更温柔，配色克制一些",
                                                 lines=2,
                                             )
-                                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                            rd_prompt = gr.Textbox(
-                                                label="终版提示词（可手动编辑）",
-                                                lines=8,
-                                                interactive=True,
-                                            )
-                                            with gr.Row():
-                                                rd_revise = gr.Textbox(
-                                                    label="修改提示词（填一句修改建议）",
-                                                    placeholder="例：裙子改成深蓝色，去掉多余挂件",
-                                                    lines=1, scale=3,
-                                                )
-                                                rd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             rd_ratio = gr.Dropdown(
                                                 choices=ROLE_RATIOS, value="1536x2048", label="画面比例"
                                             )
+                                            rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            # 低频项：终版提示词与修改建议收进默认折叠区
+                                            with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
+                                                rd_prompt = gr.Textbox(
+                                                    label="终版提示词（可手动编辑）",
+                                                    lines=8, interactive=True,
+                                                )
+                                                with gr.Row():
+                                                    rd_revise = gr.Textbox(
+                                                        label="修改提示词（填一句修改建议）",
+                                                        placeholder="例：裙子改成深蓝色，去掉多余挂件",
+                                                        lines=1, scale=3,
+                                                    )
+                                                    rd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             rd_gen_btn = gr.Button("🖼️ 生成角色定妆图", variant="primary", size="lg")
                                             rd_save_name = gr.Textbox(
                                                 label="保存为角色时填写名称",
                                                 placeholder="例：蓝粉格温",
                                             )
-                                        with gr.Column(scale=3):
+                                        with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             rd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
@@ -1072,28 +1578,29 @@ with gr.Blocks(title="Image Studio") as app:
                                                 placeholder="例：高饱和，整体氛围搞笑",
                                                 lines=2,
                                             )
-                                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                            sd_prompt = gr.Textbox(
-                                                label="终版提示词（可手动编辑）",
-                                                lines=8,
-                                                interactive=True,
-                                            )
-                                            with gr.Row():
-                                                sd_revise = gr.Textbox(
-                                                    label="修改提示词（填一句修改建议）",
-                                                    placeholder="例：把墙面换成深色，减少杂物",
-                                                    lines=1, scale=3,
-                                                )
-                                                sd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             sd_ratio = gr.Dropdown(
                                                 choices=SCENE_RATIOS, value="2048x1152", label="画面比例"
                                             )
+                                            sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            # 低频项：终版提示词与修改建议收进默认折叠区
+                                            with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
+                                                sd_prompt = gr.Textbox(
+                                                    label="终版提示词（可手动编辑）",
+                                                    lines=8, interactive=True,
+                                                )
+                                                with gr.Row():
+                                                    sd_revise = gr.Textbox(
+                                                        label="修改提示词（填一句修改建议）",
+                                                        placeholder="例：把墙面换成深色，减少杂物",
+                                                        lines=1, scale=3,
+                                                    )
+                                                    sd_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
                                             sd_save_name = gr.Textbox(
                                                 label="保存为背景素材时填写名称",
                                                 placeholder="例：BLG 训练室背景",
                                             )
-                                        with gr.Column(scale=3):
+                                        with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             sd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
@@ -1121,28 +1628,29 @@ with gr.Blocks(title="Image Studio") as app:
                                                 placeholder="例：放在右上角作为彩蛋",
                                                 lines=2,
                                             )
-                                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                            ed_prompt = gr.Textbox(
-                                                label="终版提示词（可手动编辑）",
-                                                lines=8,
-                                                interactive=True,
-                                            )
-                                            with gr.Row():
-                                                ed_revise = gr.Textbox(
-                                                    label="修改提示词（填一句修改建议）",
-                                                    placeholder="例：换成奶白色，耳朵小一点",
-                                                    lines=1, scale=3,
-                                                )
-                                                ed_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             ed_ratio = gr.Dropdown(
                                                 choices=ELEM_RATIOS, value="2048x2048", label="画面比例"
                                             )
+                                            ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
+                                            # 低频项：终版提示词与修改建议收进默认折叠区
+                                            with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
+                                                ed_prompt = gr.Textbox(
+                                                    label="终版提示词（可手动编辑）",
+                                                    lines=8, interactive=True,
+                                                )
+                                                with gr.Row():
+                                                    ed_revise = gr.Textbox(
+                                                        label="修改提示词（填一句修改建议）",
+                                                        placeholder="例：换成奶白色，耳朵小一点",
+                                                        lines=1, scale=3,
+                                                    )
+                                                    ed_revise_btn = gr.Button("应用修改", variant="secondary", scale=1)
                                             ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
                                             ed_save_name = gr.Textbox(
                                                 label="保存进元素库时填写名称",
                                                 placeholder="例：大飞鼠玩偶",
                                             )
-                                        with gr.Column(scale=3):
+                                        with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             ed_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
@@ -1181,7 +1689,7 @@ with gr.Blocks(title="Image Studio") as app:
                                         gr.Markdown("**🏞️ 场景（从设计区「采用」后显示）**")
                                         scene_preview = gr.Image(
                                             type="pil", label="场景预览",
-                                            height=180, interactive=False,
+                                            height=240, interactive=False,
                                         )
                                         scene_prompt_display = gr.Textbox(
                                             label="场景提示词", lines=2, interactive=False,
@@ -1196,8 +1704,8 @@ with gr.Blocks(title="Image Studio") as app:
                                         )
                                         elem_gallery = gr.Gallery(
                                             label="元素缩略图",
-                                            columns=4, height=150, interactive=False,
-                                            object_fit="contain",
+                                            columns=4, height=220, interactive=False,
+                                            object_fit="contain", allow_preview=True,
                                         )
                                 meme_extra = gr.Textbox(
                                     label="补充设定（可选，整行）",
@@ -1271,6 +1779,33 @@ with gr.Blocks(title="Image Studio") as app:
                                     meme_save_btn = gr.Button("💾 保存到 outputs")
                                     meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
                                 meme_save_info = gr.Textbox(label="保存状态", interactive=False)
+
+            # ============================================================
+            # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
+            # ============================================================
+            with gr.Group(visible=True, elem_id="style_browser_view") as style_browser_view:
+                with gr.Row():
+                    style_browser_back = gr.Button("← 返回", variant="secondary", scale=0)
+                    gr.Markdown("### 🎨 风格库", scale=1)
+                    style_browser_apply = gr.Button("✅ 采用此风格", variant="primary", scale=0)
+                style_browser_gallery = gr.Gallery(
+                    label="风格卡片（无参考图的内置风格显示占位）",
+                    columns=4, height=560, object_fit="contain",
+                    allow_preview=True, show_label=False,
+                )
+                style_browser_status = gr.Textbox(show_label=False, interactive=False)
+
+            with gr.Group(visible=True, elem_id="elem_browser_view") as elem_browser_view:
+                with gr.Row():
+                    elem_browser_back = gr.Button("← 返回", variant="secondary", scale=0)
+                    gr.Markdown("### 🎭 元素角色库", scale=1)
+                    elem_browser_apply = gr.Button("✅ 采用所选", variant="primary", scale=0)
+                elem_browser_gallery = gr.Gallery(
+                    label="元素 / 角色卡片",
+                    columns=4, height=560, object_fit="contain",
+                    allow_preview=True, show_label=False,
+                )
+                elem_browser_status = gr.Textbox(show_label=False, interactive=False)
 
     # ============================================================
     # 事件绑定
@@ -1701,9 +2236,117 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[prepare_status, meme_role],
     )
 
-    # —— Sidebar 快捷导航 ——
-    nav_style_btn.click(lambda: gr.update(selected="style"), outputs=[main_tabs])
-    nav_elem_btn.click(lambda: gr.update(selected="step_design"), outputs=[studio_steps])
+    # —— 资产库专属浏览视图（组件始终挂载，仅切换 view_switcher 的 class 控制显隐）——
+    style_browser_index = gr.State(value=None)
+    elem_browser_index = gr.State(value=None)
+
+    # ===== 风格库浏览：打开 / 返回 / 选中 / 采用 =====
+    def _open_style_browser():
+        items, _ = _build_style_browser_items()
+        return (gr.update(elem_classes=["show-style"]),
+                gr.update(value=items), gr.update(value=None), "")
+
+    nav_style_btn.click(
+        _open_style_browser,
+        outputs=[view_switcher, style_browser_gallery,
+                 style_browser_index, style_browser_status],
+    )
+
+    style_browser_back.click(
+        lambda: gr.update(elem_classes=[]), outputs=[view_switcher],
+    )
+
+    def _on_style_select(evt: gr.SelectData):
+        _, names = _build_style_browser_items()
+        return evt.index, f"已选中风格：{names[evt.index]}"
+
+    style_browser_gallery.select(
+        _on_style_select,
+        outputs=[style_browser_index, style_browser_status],
+    )
+
+    def _apply_style_browser(idx):
+        if idx is None:
+            return gr.update(), gr.update(), gr.update(), "⚠️ 请先点击一张风格卡片"
+        _, names = _build_style_browser_items()
+        name = names[idx]
+        return (gr.update(elem_classes=[]),
+                gr.update(selected="style"),
+                gr.update(value=name),
+                f"✅ 已采用风格「{name}」，可直接开始生成")
+
+    style_browser_apply.click(
+        _apply_style_browser,
+        inputs=[style_browser_index],
+        outputs=[view_switcher, main_tabs, style_dropdown, style_browser_status],
+    )
+
+    # ===== 元素角色库浏览：打开 / 返回 / 选中 / 采用 =====
+    def _open_elem_browser():
+        items, _ = _build_elem_browser_items()
+        return (gr.update(elem_classes=["show-elem"]),
+                gr.update(value=items), gr.update(value=None), "")
+
+    nav_elem_btn.click(
+        _open_elem_browser,
+        outputs=[view_switcher, elem_browser_gallery,
+                 elem_browser_index, elem_browser_status],
+    )
+
+    elem_browser_back.click(
+        lambda: gr.update(elem_classes=[]), outputs=[view_switcher],
+    )
+
+    def _on_elem_select(evt: gr.SelectData):
+        _, meta = _build_elem_browser_items()
+        m = meta[evt.index]
+        kind_text = "元素" if m["kind"] == "element" else "角色"
+        return evt.index, f"已选中{kind_text}：{m['name']}"
+
+    elem_browser_gallery.select(
+        _on_elem_select,
+        outputs=[elem_browser_index, elem_browser_status],
+    )
+
+    def _apply_elem_browser(idx, current_elem_names):
+        if idx is None:
+            return gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), "⚠️ 请先点击一张卡片"
+        _, meta = _build_elem_browser_items()
+        m = meta[idx]
+        if m["kind"] == "element":
+            chosen = list(current_elem_names or [])
+            if m["name"] not in chosen:
+                chosen.append(m["name"])
+            return (gr.update(elem_classes=[]),
+                    gr.update(selected="studio"),
+                    gr.update(selected="step_compose"),
+                    gr.update(value=chosen),
+                    gr.update(),
+                    f"✅ 已把元素「{m['name']}」加入合成清单")
+        return (gr.update(elem_classes=[]),
+                gr.update(selected="studio"),
+                gr.update(selected="step_prepare"),
+                gr.update(),
+                gr.update(value=m["name"]),
+                f"✅ 已采用角色「{m['name']}」为当前主角")
+
+    elem_browser_apply.click(
+        _apply_elem_browser,
+        inputs=[elem_browser_index, elem_multiselect],
+        outputs=[view_switcher, main_tabs, studio_steps, elem_multiselect,
+                 meme_role, elem_browser_status],
+    )
+
+    # 侧栏三大模块一级导航：切换主区 main_tabs
+    nav_color_btn.click(
+        lambda: gr.update(selected="color"), outputs=[main_tabs]
+    )
+    nav_render_btn.click(
+        lambda: gr.update(selected="style"), outputs=[main_tabs]
+    )
+    nav_studio_btn.click(
+        lambda: gr.update(selected="studio"), outputs=[main_tabs]
+    )
 
     # —— ✏️ 自定义风格（收进风格下拉，轻量小框）——
     meme_style.change(_do_custom_style_visible, meme_style, [custom_box, expanded_style_state])

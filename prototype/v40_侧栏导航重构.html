@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 侧栏导航重构高保真</title>
+<style>
+  :root{
+    --bg:#0B1218; --card:#152028; --inner:#10181E; --input:#131C22;
+    --line:#29343D; --line2:#384651;
+    --ink:#E8EEF4; --ink2:#919FAC; --ink3:#60778A;
+    --accent:#4D9DE0; --accent-d:#3E8CC9; --teal:#43A8BE;
+    --grad:linear-gradient(135deg,#3E8CC9,#43A8BE);
+    --label:#C7D2E2; --r:14px;
+    --shadow:0 1px 2px rgba(3,8,12,.5),0 14px 30px rgba(3,8,12,.45);
+    --side:#E1EEF9; --side-line:#D2E1F0;
+    --side-ink:#1E3A52; --side-ink2:#58748E; --side-ink3:#8BA3B8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:Inter,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--ink);display:flex;overflow:hidden}
+
+  /* ===== 淡蓝侧栏 ===== */
+  .sidebar{width:248px;flex:none;background:var(--side);border-right:1px solid var(--side-line);
+    display:flex;flex-direction:column;padding:20px 16px}
+  /* 头像区 */
+  .avatar-wrap{display:flex;flex-direction:column;align-items:center;gap:9px;padding-bottom:18px;border-bottom:1px solid var(--side-line)}
+  .avatar{width:78px;height:78px;border-radius:50%;object-fit:cover;border:2.5px solid #fff;box-shadow:0 5px 16px rgba(30,58,82,.2)}
+  .avatar-name{font-size:14.5px;font-weight:700;color:var(--side-ink)}
+  .avatar-sub{font-size:10.5px;color:var(--side-ink3)}
+
+  .group-label{font-size:10.5px;letter-spacing:1.4px;color:var(--side-ink3);margin:17px 8px 8px}
+
+  /* 一级主导航：三大模块 */
+  .main-nav{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:11px;
+    font-size:14px;font-weight:600;color:var(--side-ink2);cursor:pointer;transition:.15s;margin-bottom:4px}
+  .main-nav svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .main-nav:hover{background:rgba(30,58,82,.07)}
+  .main-nav.active{background:var(--grad);color:#fff;box-shadow:0 8px 18px rgba(62,140,201,.42)}
+  .main-nav.active svg{color:#fff}
+
+  /* 次级资产导航 */
+  .sub-nav{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;
+    font-size:13px;color:var(--side-ink2);cursor:pointer;transition:.15s;margin-bottom:3px}
+  .sub-nav svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round}
+  .sub-nav:hover{background:rgba(30,58,82,.06)}
+
+  .side-foot{margin-top:auto;font-size:11px;color:var(--side-ink3);line-height:1.7;
+    border-top:1px solid var(--side-line);padding-top:13px}
+
+  /* ===== 主区 ===== */
+  .main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .page-head{padding:22px 30px 4px}
+  .page-head h1{font-size:20px;font-weight:700;color:var(--ink);letter-spacing:.3px}
+  .page-head p{font-size:12.5px;color:var(--ink2);margin-top:5px}
+  .scroll{padding:20px 30px 30px;overflow:auto;flex:1}
+  .scroll::-webkit-scrollbar{width:8px}.scroll::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}
+
+  .layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:17px;box-shadow:var(--shadow)}
+  .field-label{font-size:12px;font-weight:600;color:var(--label);margin-bottom:9px}
+  .upload{border:1px dashed var(--line2);border-radius:11px;background:var(--inner);padding:30px 18px;
+    text-align:center;color:var(--ink3);font-size:12.5px;line-height:1.8}
+  .upload svg{width:26px;height:26px;stroke:var(--accent);fill:none;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round;margin-bottom:8px}
+
+  .slider-block{margin-top:15px}
+  .slider-head{display:flex;justify-content:space-between;font-size:12.5px;color:var(--label);margin-bottom:9px}
+  .track{height:5px;border-radius:5px;background:var(--line2);position:relative}
+  .track i{position:absolute;left:0;top:0;height:100%;width:50%;border-radius:5px;background:var(--grad)}
+  .track b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:16px;height:16px;
+    border-radius:50%;background:var(--accent);border:2px solid #fff}
+
+  .btn{border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;border:1px solid transparent;
+    padding:11px 16px;transition:.15s}
+  .btn-primary{background:var(--grad);color:#fff;width:100%}
+  .btn-primary:hover{filter:brightness(1.08)}
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="avatar-wrap">
+      <img class="avatar" src="../assets/logo_danta_wing_art.png" alt="头像">
+      <div class="avatar-name">Image Studio</div>
+      <div class="avatar-sub">本地图片工作台</div>
+    </div>
+
+    <div class="group-label">功能</div>
+    <div class="main-nav active">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="11" cy="17" r="2.2"/></svg>
+      <span>智能调色</span>
+    </div>
+    <div class="main-nav">
+      <svg viewBox="0 0 24 24"><path d="M15.5 4.5 19.5 8.5 9 19 4 20 5 15Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>
+      <span>风格渲染</span>
+    </div>
+    <div class="main-nav">
+      <svg viewBox="0 0 24 24"><polygon points="12,3 20,7.5 12,12 4,7.5"/><polyline points="4,12 12,16.5 20,12"/><polyline points="4,16 12,20.5 20,16"/></svg>
+      <span>创作工坊</span>
+    </div>
+
+    <div class="group-label">资产</div>
+    <div class="sub-nav">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/><path d="M12 21c0-3 2-4.5 4-5.5"/></svg>
+      <span>风格库</span>
+    </div>
+    <div class="sub-nav">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-5 8-5s8 1.7 8 5"/></svg>
+      <span>元素角色库</span>
+    </div>
+
+    <div class="side-foot">本地运行 · 数据不外露<br>当前模型：Seedream 4.0</div>
+  </aside>
+
+  <div class="main">
+    <div class="page-head">
+      <h1>智能调色</h1>
+      <p>上传图片，手动调节参数或一键 AI 自动调色</p>
+    </div>
+    <div class="scroll">
+      <div class="layout">
+        <div class="card">
+          <div class="field-label">上传图片</div>
+          <div class="upload">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4"/><polyline points="7,9 12,4 17,9"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+            <div>将文件拖到此处，或点击上传</div>
+          </div>
+          <div class="slider-block">
+            <div class="slider-head"><span>亮度</span><span>0</span></div>
+            <div class="track"><i style="width:50%"></i><b style="left:50%"></b></div>
+          </div>
+          <div class="slider-block">
+            <div class="slider-head"><span>对比度</span><span>0</span></div>
+            <div class="track"><i style="width:50%"></i><b style="left:50%"></b></div>
+          </div>
+          <div style="margin-top:18px"><button class="btn btn-primary">🤖 一键 AI 自动调色</button></div>
+        </div>
+        <div class="card">
+          <div class="field-label">处理结果</div>
+          <div class="upload" style="padding:48px 18px">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>
+            <div>处理后的图片显示在这里</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+  document.querySelectorAll('.main-nav').forEach(function(n){
+    n.addEventListener('click',function(){
+      document.querySelectorAll('.main-nav').forEach(function(x){x.classList.remove('active')});
+      n.classList.add('active');
+      var name=n.querySelector('span').textContent;
+      document.querySelector('.page-head h1').textContent=name;
+    });
+  });
+</script>
+</body>
+</html>
