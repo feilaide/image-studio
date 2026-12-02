@@ -36,9 +36,11 @@ class TestLargeButtonShrink(unittest.TestCase):
 class TestComposeLayout(unittest.TestCase):
     def test_layout_source(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
-        # provider_dd 与提示文字同处一个 Row，用 Column 1:2 分配宽度
-        self.assertIn("with gr.Column(scale=1, min_width=180):", src)
-        self.assertIn("with gr.Column(scale=2):", src)
+        # v48：画面风格 / 出图模型 / 提示文字收进同一行；场景与梗元素各成一张卡
+        self.assertIn('with gr.Row(elem_classes=["compose_top"]):', src)
+        self.assertIn('with gr.Row(elem_classes=["compose_mid"]):', src)
+        self.assertIn("compose_style_col", src)
+        self.assertIn("compose_panel", src)
         # 变量名保持不变，事件绑定仍可引用
         for name in ("meme_style", "provider_dd", "total_prompt_gen_btn"):
             self.assertIn(name, src)

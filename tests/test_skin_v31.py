@@ -150,7 +150,9 @@ class TestNavV35(unittest.TestCase):
         for name in ("nav_color_btn", "nav_render_btn", "nav_studio_btn"):
             self.assertIn(name, src)
         for target in ("color", "style", "studio"):
-            self.assertIn(f'gr.update(selected="{target}"), outputs=[main_tabs]', src)
+            # v49：跳转时同时清掉 view_switcher 上的 show-style/show-elem
+            self.assertIn(f'gr.update(selected="{target}"), gr.update(elem_classes=[])', src)
+            self.assertIn("outputs=[main_tabs, view_switcher]", src)
 
     def test_nav_sync_js_mounted(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
