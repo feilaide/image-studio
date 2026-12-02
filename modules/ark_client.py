@@ -18,6 +18,8 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from modules.retry import RetryExhausted, post_with_retry
+
 # 优先从项目根目录的 .env 加载，其次从默认位置
 load_dotenv(Path(__file__).parent.parent / ".env")
 
@@ -141,15 +143,13 @@ def analyze_image(img) -> dict:
     }
     url = f"{ARK_BASE_URL}/chat/completions"
 
-    # —— 发送请求 ——
+    # —— 发送请求（瞬时故障自动重试）——
     try:
-        resp = requests.post(url, json=payload, headers=headers, timeout=TIMEOUT)
-    except requests.Timeout:
-        raise ArkVisionError(f"请求超时（>{TIMEOUT}s）：视觉模型响应太慢，请稍后重试。")
-    except requests.ConnectionError:
-        raise ArkVisionError("网络连接失败：无法访问火山方舟 API，请检查网络或 ARK_BASE_URL。")
-    except requests.RequestException as e:
-        raise ArkVisionError(f"网络请求异常：{e}")
+        resp = post_with_retry(url, json=payload, headers=headers, timeout=TIMEOUT, attempts=3)
+    except RetryExhausted as e:
+        raise ArkVisionError(
+            f"视觉模型请求连续失败（已尝试 {e.attempts} 次）：{e.last_error}。请检查网络后重试。"
+        ) from e
 
     # —— HTTP 状态码处理 ——
     if resp.status_code != 200:

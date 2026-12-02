@@ -19,6 +19,7 @@ import requests
 from PIL import Image
 
 from modules.meme import _b64_to_image, _pil_to_data_url
+from modules.retry import RetryExhausted, post_with_retry
 
 
 # ----------------------------------------------------------
@@ -296,13 +297,20 @@ def generate_image(
     payload, headers, endpoint = _build_payload(provider, prompt, refs, size, negative, spec)
 
     try:
-        resp = requests.post(endpoint, json=payload, headers=headers, timeout=120)
-    except requests.Timeout:
-        raise ImageProviderError(f"生图请求超时（120s），provider={provider}")
-    except requests.ConnectionError:
-        raise ImageProviderError(f"无法连接到 provider={provider} 的服务端")
-    except Exception as e:
-        raise ImageProviderError(f"生图请求异常：{e}")
+        resp = post_with_retry(
+            endpoint, json=payload, headers=headers, timeout=120, attempts=3,
+            retry_on_timeout=False,  # 生图按张计费，超时无法确认是否已出图
+        )
+    except RetryExhausted as e:
+        if isinstance(e.last_error, requests.Timeout):
+            raise ImageProviderError(
+                f"生图请求超时（120s）：服务端可能已生成，请先到控制台确认额度，"
+                f"不要立即重复提交。provider={provider}"
+            ) from e
+        raise ImageProviderError(
+            f"生图请求连续失败（已尝试 {e.attempts} 次）：{e.last_error}。"
+            f"provider={provider}，请检查网络后重试。"
+        ) from e
 
     if resp.status_code != 200:
         try:

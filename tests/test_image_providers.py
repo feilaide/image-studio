@@ -311,11 +311,15 @@ class TestErrorCodes(unittest.TestCase):
         from modules.image_providers import generate_image, ImageProviderError
         env = {"ARK_API_KEY": "k", "ARK_BASE_URL": "http://fake", "ARK_EP_SEEDREAM": "ep"}
         with mock.patch.dict("os.environ", env):
-            with mock.patch("modules.image_providers.requests.post") as m_post:
+            with mock.patch("modules.image_providers.requests.post") as m_post, \
+                 mock.patch("time.sleep"):
                 m_post.side_effect = __import__("requests").Timeout()
                 with self.assertRaises(ImageProviderError) as ctx:
                     generate_image("seedream", "p")
+        # v40b：生图超时不重试（可能已出图），只发 1 次
         self.assertIn("超时", str(ctx.exception))
+        self.assertIn("可能已生成", str(ctx.exception))
+        self.assertEqual(m_post.call_count, 1)
 
 
 # ============================================================
