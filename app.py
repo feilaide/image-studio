@@ -1191,6 +1191,41 @@ fieldset .wrap:has(> label) > label.selected{
 /* 解除 Gradio 默认 .gradio-container 的 overflow:hidden，否则会截断 sticky 参考容器导致吸顶失效 */
 .gradio-container.gradio-container-6-32-0{overflow:visible!important;}
 
+/* ===== v42：④成品左栏去灰底 + 吸顶 ===== */
+/* 灰底实测来自 Group 内层 .styler（Gradio 默认 #E5E7EB），只在④成品卡片内覆盖为页面米白 */
+.final_card .styler{background:var(--is-bg)!important;}
+/* 卡片自带的 overflow:hidden 会阻断 sticky，仅在④成品卡片内放开 */
+.final_card,
+.final_card .gr-group,
+.final_card .styler{overflow:visible!important;}
+/* 左栏：透明底 + 内容吸顶，避免拉成等高后 sticky 失效 */
+.final_ctrl{
+  background:transparent!important;
+  border:none!important;
+  box-shadow:none!important;
+  position:sticky!important;
+  top:12px!important;
+  align-self:flex-start!important;
+}
+
+/* ===== v44：④成品区内小标题去卡片化 + 标题行动作居右 ===== */
+.sec_title{
+  background:transparent!important;
+  border:none!important;
+  box-shadow:none!important;
+  padding:0!important;
+  min-height:0!important;
+}
+.sec_title h4{
+  margin:0 0 8px 0!important;
+  font-size:15px!important;
+  font-weight:700!important;
+  color:var(--is-ink)!important;
+  line-height:1.3!important;
+}
+/* 标题行：标题在左、动作按钮在右，垂直居中 */
+.sec_head{align-items:center!important;}
+
 /* ===== 资产浏览视图切换（组件始终挂载，仅靠容器 class 控制显隐，避免动态卸载崩溃）===== */
 /* 默认：两个浏览视图隐藏，主 Tabs 显示 */
 #view_switcher > #style_browser_view,
@@ -1755,40 +1790,53 @@ with gr.Blocks(title="Image Studio") as app:
 
                         # —— ④ 成品（预览 → 对话迭代 → 定稿）——
                         with gr.Tab("④ 成品", id="step_final"):
-                            with gr.Group():
-                                gr.Markdown(
-                                    "### 🖼️ 预览与迭代\n"
-                                    "先生成预览，再用一句话提修改意见；满意后点「定稿为成品」再保存。"
-                                )
+                            with gr.Group(elem_classes=["final_card"]):
                                 preview_state = gr.State({
                                     "prompt": "", "round": 0, "finalized": False, "has_preview": False,
                                 })
-                                preview_btn = gr.Button("🖼️ 生成预览", variant="primary", size="lg")
-                                preview_image = gr.Image(
-                                    type="pil", label="定稿前预览（可反复修改）",
-                                    height=450, interactive=False,
-                                )
-                                revise_type = gr.Radio(
-                                    ["改画面", "改字幕"], value="改画面", label="修改方式",
-                                )
-                                revise_text = gr.Textbox(
-                                    label="用一句话描述要改什么", lines=2,
-                                    placeholder="改画面：把小橘猫移到左下角｜改字幕：底部加一行「BLG 加油」",
-                                )
                                 with gr.Row():
-                                    revise_btn = gr.Button("提交修改", variant="primary")
-                                    finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary")
-                                reopen_btn = gr.Button("↩️ 退回继续修改", visible=False)
-                                round_text = gr.Textbox(label="状态", interactive=False)
+                                    # 左：描述修改（占 3 份）
+                                    with gr.Column(scale=3, min_width=340, elem_classes=["final_ctrl"]):
+                                        gr.Markdown(
+                                            "#### ✏️ 描述修改",
+                                            elem_classes=["sec_title"],
+                                        )
+                                        revise_type = gr.Radio(
+                                            ["改画面", "改字幕"], value="改画面",
+                                            label="修改方式",
+                                        )
+                                        revise_text = gr.Textbox(
+                                            label="用一句话描述要改什么", lines=3,
+                                            placeholder="改画面：把小橘猫移到左下角｜改字幕：底部加一行「BLG 加油」",
+                                        )
+                                        with gr.Row():
+                                            revise_btn = gr.Button("提交修改", variant="primary")
+                                            finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary")
+                                        reopen_btn = gr.Button("↩️ 退回继续修改", visible=False)
+                                        round_text = gr.Textbox(label="状态", interactive=False)
 
-                                final_image = gr.Image(
-                                    type="pil", label="成品（定稿后可保存）",
-                                    height=450, interactive=False, visible=False,
-                                )
-                                with gr.Row():
-                                    meme_save_btn = gr.Button("💾 保存到 outputs")
-                                    meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
-                                meme_save_info = gr.Textbox(label="保存状态", interactive=False)
+                                    # 右：预览（占 7 份）
+                                    with gr.Column(scale=7, min_width=420):
+                                        with gr.Row(elem_classes=["sec_head"]):
+                                            gr.Markdown(
+                                                "#### 🖼️ 预览",
+                                                elem_classes=["sec_title"], scale=1,
+                                            )
+                                            preview_btn = gr.Button(
+                                                "🎬 生成预览", variant="primary", scale=0,
+                                            )
+                                        preview_image = gr.Image(
+                                            type="pil", label="定稿前预览（可反复修改）",
+                                            height=560, interactive=False,
+                                        )
+                                        final_image = gr.Image(
+                                            type="pil", label="成品（定稿后可保存）",
+                                            height=560, interactive=False, visible=False,
+                                        )
+                                        with gr.Row():
+                                            meme_save_btn = gr.Button("💾 保存到 outputs")
+                                            meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）")
+                                        meme_save_info = gr.Textbox(label="保存状态", interactive=False)
 
             # ============================================================
             # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
