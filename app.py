@@ -1144,19 +1144,27 @@ button.secondary:not(.module-nav):not(.sidebar-nav):hover{background:rgba(62,140
 button.secondary:not(.module-nav):not(.sidebar-nav):active{transform:translateY(1px);background:rgba(62,140,201,.16)!important}
 button.secondary:not(.module-nav):not(.sidebar-nav):disabled{opacity:.5;cursor:not-allowed}
 
+/* 主操作大按钮：宽度贴合内容、给合理最小宽度，避免几个字占满整行 */
+button.lg:not(.module-nav):not(.sidebar-nav){
+  width:fit-content!important;
+  min-width:200px!important;
+}
+
 /* 输入控件：下拉/单行输入统一最小高度 38px，圆角 10px */
 .container > .wrap:has(input[role=combobox]),
 input[type="text"],input[type="number"]{min-height:38px!important}
 .gr-input,.gr-textbox textarea{border-radius:10px!important}
 
-/* Radio 分段控件：容器暖灰内底 + 圆角包裹 */
+/* Radio 分段控件：紧凑胶囊，宽度贴合内容、不再撑满整行 */
 fieldset .wrap:has(> label){
   background:var(--is-inner)!important;border:1px solid var(--is-line)!important;
   border-radius:10px!important;padding:3px!important;gap:3px;
+  width:fit-content!important;
 }
-/* 选项：均分宽度、圆角、透明底、次文字色 */
+/* 选项：宽度由文字决定（不伸缩）+ 左右留白，紧凑不松散 */
 fieldset .wrap:has(> label) > label{
-  flex:1 1 0!important;min-height:32px!important;border-radius:7px!important;margin:0!important;
+  flex:0 0 auto!important;min-height:32px!important;padding:0 18px!important;
+  border-radius:7px!important;margin:0!important;
   background:transparent!important;border:1px solid transparent!important;
   color:var(--is-ink2)!important;font-weight:600!important;cursor:pointer;
   display:flex!important;align-items:center;justify-content:center;
@@ -1669,13 +1677,12 @@ with gr.Blocks(title="Image Studio") as app:
 
                             with gr.Group():
                                 gr.Markdown("### 🎨 合成区（从各设计区「采用」后整体生成总提示词）")
-                                with gr.Row():
-                                    meme_style = gr.Dropdown(
-                                        choices=trending.get_available_styles() + [CUSTOM_STYLE_OPTION],
-                                        value=trending.DEFAULT_STYLE,
-                                        label="画面风格（选「✏️ 自定义风格…」可现写现用）",
-                                        interactive=True, scale=2,
-                                    )
+                                meme_style = gr.Dropdown(
+                                    choices=trending.get_available_styles() + [CUSTOM_STYLE_OPTION],
+                                    value=trending.DEFAULT_STYLE,
+                                    label="画面风格（选「✏️ 自定义风格…」可现写现用）",
+                                    interactive=True,
+                                )
                                 with gr.Group(visible=False) as custom_box:
                                     custom_brief = gr.Textbox(
                                         label="一句话描述你的画风", lines=2,
@@ -1712,16 +1719,19 @@ with gr.Blocks(title="Image Studio") as app:
                                     placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
                                     lines=2,
                                 )
-                                provider_dd = gr.Dropdown(
-                                    choices=["qwen", "seedream"],
-                                    value="qwen",
-                                    label="出图模型（与上方「画面风格」是两回事）",
-                                    interactive=True,
-                                )
-                                gr.Markdown(
-                                    "💡 qwen 最多带 3 张参考图；需要更多参考可切 seedream（最多 14 张）。",
-                                    elem_classes=["hint"],
-                                )
+                                with gr.Row():
+                                    with gr.Column(scale=1, min_width=180):
+                                        provider_dd = gr.Dropdown(
+                                            choices=["qwen", "seedream"],
+                                            value="qwen",
+                                            label="出图模型（与上方「画面风格」是两回事）",
+                                            interactive=True,
+                                        )
+                                    with gr.Column(scale=2):
+                                        gr.Markdown(
+                                            "💡 qwen 最多带 3 张参考图；需要更多参考可切 seedream（最多 14 张）。",
+                                            elem_classes=["hint"],
+                                        )
 
                                 with gr.Row():
                                     total_prompt_gen_btn = gr.Button(
