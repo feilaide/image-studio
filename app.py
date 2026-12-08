@@ -49,7 +49,7 @@ def save_image(img):
     OUTPUTS_DIR.mkdir(exist_ok=True)
     path = OUTPUTS_DIR / f"adjust_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存：{path}"
+    return f"已保存到本地：{path.name}"
 
 
 def ai_auto_tune(img):
@@ -109,7 +109,7 @@ def save_stylize(img, style_name):
     safe_style = style_name.replace("/", "_").replace("\\", "_") or "风格"
     path = OUTPUTS_DIR / f"stylize_{safe_style}_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存：{path}"
+    return f"已保存到本地：{path.name}"
 
 
 # ============================================================
@@ -264,8 +264,10 @@ def _design_ai_prompt(kind: str, refs, idea: str, extra: str) -> str:
 def _design_revise(kind: str, current_prompt: str, suggestion: str) -> str:
     """按用户自然语言建议，在终版提示词基础上修改；任何异常都回退原提示词。"""
     if not current_prompt or not current_prompt.strip():
+        gr.Warning("✏️ 还没有提示词：先点「✨ AI 写提示词」或展开「📝 查看 / 编辑提示词」手动填写")
         return current_prompt or ""
     if not suggestion or not suggestion.strip():
+        gr.Warning("✏️ 请先在「修改提示词」里写一句修改建议")
         return current_prompt
     try:
         result = ark_chat.call_ark_chat(
@@ -645,13 +647,13 @@ def _assemble_full_prompt(role_name, scene, elements_text, style, title, extra) 
 
 
 def save_meme(img):
-    """保存梗图成品到 outputs。"""
+    """保存梗图成品到本地。"""
     if img is None:
         return "请先生成梗图再保存"
     OUTPUTS_DIR.mkdir(exist_ok=True)
     path = OUTPUTS_DIR / f"meme_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存：{path}"
+    return f"已保存到本地：{path.name}"
 
 
 
@@ -1144,7 +1146,7 @@ button.secondary:not(.module-nav):not(.sidebar-nav):hover{background:rgba(62,140
 button.secondary:not(.module-nav):not(.sidebar-nav):active{transform:translateY(1px);background:rgba(62,140,201,.16)!important}
 button.secondary:not(.module-nav):not(.sidebar-nav):disabled{opacity:.5;cursor:not-allowed}
 
-/* 主操作大按钮：宽度贴合内容、给合理最小宽度，避免几个字占满整行 */
+/* 主操作大按钮：宽度贴合内容、给合理最小宽度，避免几个字占满一行 */
 button.lg:not(.module-nav):not(.sidebar-nav){
   width:fit-content!important;
   min-width:200px!important;
@@ -1155,7 +1157,7 @@ button.lg:not(.module-nav):not(.sidebar-nav){
 input[type="text"],input[type="number"]{min-height:38px!important}
 .gr-input,.gr-textbox textarea{border-radius:10px!important}
 
-/* Radio 分段控件：紧凑胶囊，宽度贴合内容、不再撑满整行 */
+/* Radio 分段控件：紧凑胶囊，宽度贴合内容、不再撑满一行 */
 fieldset .wrap:has(> label){
   background:var(--is-inner)!important;border:1px solid var(--is-line)!important;
   border-radius:10px!important;padding:3px!important;gap:3px;
@@ -1227,7 +1229,7 @@ fieldset .wrap:has(> label) > label.selected{
 .sec_head{align-items:center!important;}
 
 /* ===== v45：合成区紧凑化 ===== */
-/* 画面风格下拉限宽，不再撑满整行 */
+/* 画面风格下拉限宽，不再撑满一行 */
 .compose_style{max-width:440px!important;margin-left:0!important;margin-right:auto!important;}
 /* 合成区两栏底边对齐，避免右侧空一截 */
 .compose_col{align-self:stretch!important;}
@@ -1314,6 +1316,84 @@ fieldset .wrap:has(> label) > label.selected{
 /* 浏览 Group 去掉 Soft 默认灰底，内部 .styler 统一为奶油卡片 */
 #style_browser_view,#elem_browser_view{background:transparent!important;border:none!important;box-shadow:none!important;}
 #style_browser_view .styler,#elem_browser_view .styler{background:var(--is-card)!important;border:1px solid var(--is-line)!important;border-radius:var(--is-radius)!important;}
+
+/* ===== v54 D2：下拉弹层统一（圆角 / 阴影 / 行高 / hover / 选中 / 滚动 / 省略）===== */
+div.options, ul.options{
+  border:1px solid var(--is-line2)!important;
+  border-radius:var(--is-radius)!important;
+  box-shadow:var(--is-shadow)!important;
+  max-height:320px!important;
+  overflow-y:auto!important;
+  padding:4px!important;
+}
+ul.options li, li.item{
+  min-height:34px!important;
+  line-height:22px!important;
+  padding:6px 10px!important;
+  border-radius:7px!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  color:var(--is-ink)!important;
+}
+ul.options li:hover, li.item:hover{background:var(--is-inner)!important;}
+ul.options li.selected, ul.options li[aria-selected="true"], li.item.selected{
+  background:rgba(62,140,201,.12)!important;
+  color:var(--is-accent)!important;
+  font-weight:600!important;
+}
+ul.option-list{max-height:320px!important;overflow-y:auto!important;}
+
+/* ===== v54 D3：折叠面板统一（标题行 / 间距 / 内层透明）===== */
+.gr-accordion .label-wrap,
+.accordion .label-wrap{
+  min-height:44px!important;
+  display:flex!important;
+  align-items:center!important;
+  color:var(--is-ink)!important;
+}
+.gr-accordion .label-wrap span,
+.accordion .label-wrap span,
+.accordion .label-wrap .label-text{font-weight:600!important;color:var(--is-ink)!important;}
+.gr-accordion .content,
+.accordion .content{padding-top:10px!important;}
+.gr-accordion > .label-wrap + div{padding-top:10px!important;}
+.gr-accordion .styler,
+.accordion .styler,
+.accordion .gr-group{background:transparent!important;border:none!important;box-shadow:none!important;}
+
+/* ===== v54 D5：只读图空态（虚线边框 + 淡色占位图标）===== */
+div.empty.large{
+  border:1px dashed var(--is-line2)!important;
+  border-radius:var(--is-radius)!important;
+}
+div.empty.large svg{color:var(--is-ink3)!important;}
+
+/* ===== v55 E1：资产库详情大图限高、居中、不裁切 ===== */
+.lib_detail_img{max-height:min(58vh,620px)!important;}
+.lib_detail_img .image-container,.lib_detail_img [data-testid="image"]{
+  max-height:min(58vh,620px)!important;background:var(--is-inner)!important;}
+.lib_detail_img img{max-height:min(58vh,620px)!important;width:auto!important;
+  max-width:100%!important;object-fit:contain!important;margin:0 auto!important;display:block!important;}
+
+/* ===== v55 E3：上传区限高，避免占半屏 ===== */
+.file_compact .file-preview,.file_compact .wrap,.file_compact .upload-container{
+  min-height:110px!important;max-height:170px!important;overflow:auto!important;}
+.file_compact .file-preview img{max-height:120px!important;width:auto!important;}
+
+/* ===== v56 F1：总览网格按可用宽度自动列数，单张卡片不再被放大 ===== */
+#style_browser_view .grid-container,#elem_browser_view .grid-container{
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr))!important;
+  grid-template-rows:none!important;
+  grid-auto-rows:auto!important;
+  align-content:start!important;
+}
+#style_browser_view .thumbnail-lg,#elem_browser_view .thumbnail-lg{
+  aspect-ratio:1/1!important;height:auto!important;min-height:0!important;
+}
+#style_browser_view .thumbnail-lg img,#elem_browser_view .thumbnail-lg img{
+  width:100%!important;height:100%!important;object-fit:contain!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -1459,7 +1539,7 @@ with gr.Blocks(title="Image Studio") as app:
             with gr.Tabs(elem_id="main_tabs") as main_tabs:
 
                 # ============================================================
-                # Tab 1：智能调色（原样平移）
+                # Tab 1：智能调色（沿用原有实现）
                 # ============================================================
                 with gr.Tab("智能调色", id="color"):
                     with gr.Row():
@@ -1477,15 +1557,16 @@ with gr.Blocks(title="Image Studio") as app:
                             run_btn = gr.Button("开始处理", variant="primary")
                             with gr.Row():
                                 ai_btn = gr.Button("🤖 一键 AI 自动调色", variant="secondary", scale=0)
-                                save_btn = gr.Button("保存到 outputs", variant="secondary", scale=0)
+                                save_btn = gr.Button("💾 保存图片", variant="secondary", scale=0)
                         with gr.Column():
                             out_img = gr.Image(type="pil", label="处理结果（只读）", interactive=False, height=420)
                             ai_diagnosis = gr.Textbox(label="🩺 AI 诊断", lines=3, interactive=False,
                                                      placeholder="点击「一键 AI 自动调色」后显示分析结果")
-                            save_info = gr.Textbox(label="保存状态")
+                            save_info = gr.Textbox(label="保存结果", placeholder="保存后显示",
+                                                   interactive=False)
 
                 # ============================================================
-                # Tab 2：风格渲染（原样平移）
+                # Tab 2：风格渲染（沿用原有实现）
                 # ============================================================
                 with gr.Tab("风格渲染", id="style"):
                     style_lab.ensure_lab()
@@ -1501,7 +1582,8 @@ with gr.Blocks(title="Image Studio") as app:
                             style_dropdown = gr.Dropdown(
                                 choices=style_choices_init,
                                 value=style_default_init,
-                                label="选择风格（内置 + 专属风格，缩进表示子风格）",
+                                label="选择风格",
+                                info="内置与专属风格，缩进为子风格",
                             )
                             style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
                                                   info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
@@ -1509,53 +1591,67 @@ with gr.Blocks(title="Image Studio") as app:
                             style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
                         with gr.Column():
                             style_out_img = gr.Image(type="pil", label="风格化结果（只读）", interactive=False, height=420)
-                            style_status = gr.Textbox(label="状态信息", interactive=False)
+                            style_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                      interactive=False)
                             with gr.Row():
                                 style_send_btn = gr.Button("↩️ 送回调色", variant="secondary", scale=0)
-                                style_save_btn = gr.Button("💾 保存到 outputs", variant="secondary", scale=0)
-                            style_save_info = gr.Textbox(label="保存状态", interactive=False)
+                                style_save_btn = gr.Button("💾 保存图片", variant="secondary", scale=0)
+                            style_save_info = gr.Textbox(label="保存结果", placeholder="保存后显示",
+                                                         interactive=False)
 
                     # —— 我的风格创作 ——
-                    with gr.Accordion("🎨 我的风格创作（上传参考图，AI 提炼成专属风格档案）", open=False):
-                        with gr.Row():
+                    with gr.Accordion("🎨 我的风格创作", open=False):
+                        # 第一行：创建新风格（左输入+操作 / 右素材与 Prompt）
+                        with gr.Row(elem_classes=["style_create_row"]):
                             with gr.Column(scale=2):
                                 new_style_name = gr.Textbox(label="风格名称", placeholder="例：我的赛博霓虹风")
                                 new_style_desc = gr.Textbox(label="风格定位 / 想法", lines=2,
                                                             placeholder="一句话：想做什么风格？")
-                                new_style_refs = gr.File(
-                                    label="参考图（1~N 张，多图紧凑缩略）",
-                                    file_count="multiple", file_types=["image"],
-                                )
                                 new_style_hint = gr.Textbox(label="补充说明（可选）", lines=2,
                                                              placeholder="例：希望偏冷色调、线条明显、未来感")
+                                with gr.Row():
+                                    new_style_ai_btn = gr.Button("✨ AI 提炼并保存风格",
+                                                                 variant="primary", scale=1)
+                                    new_style_manual_btn = gr.Button("📝 仅用文字创建风格",
+                                                                     variant="secondary", scale=1)
                             with gr.Column(scale=1):
-                                new_style_ai_btn = gr.Button("✨ AI 提炼并保存风格", variant="primary")
-                                new_style_manual_btn = gr.Button("📝 仅用文字创建风格", variant="secondary")
-                                new_style_manual_prompt = gr.Textbox(label="风格 prompt（80~150 字）",
-                                                                      lines=4, placeholder="例：...风格，...色调，...光影...")
-                                new_style_status = gr.Textbox(label="状态", interactive=False)
+                                new_style_refs = gr.File(
+                                    label="参考图",
+                                    file_count="multiple", file_types=["image"],
+                                    elem_classes=["file_compact"],
+                                )
+                                gr.Markdown("可多选，1~N 张参考图", elem_classes=["sec_note"])
+                                new_style_manual_prompt = gr.Textbox(label="风格 Prompt",
+                                                                      lines=3,
+                                                                      placeholder="80~150 字，描述画风特征")
+                        new_style_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                      interactive=False)
 
-                        # 子风格延展
-                        with gr.Row():
+                        # 第二行：子风格延展（左输入 / 右素材与操作）
+                        with gr.Row(elem_classes=["style_child_row"]):
                             with gr.Column(scale=2):
                                 child_parent_dropdown = gr.Dropdown(
                                     choices=[s["name"] for s in style_list_init],
                                     value=style_default_init,
-                                    label="父风格（从全部风格选，含内置与自定义）",
+                                    label="父风格",
                                 )
                                 child_name = gr.Textbox(label="子风格名称", placeholder="例：日系动漫·赛博霓虹")
                                 child_variation = gr.Textbox(
-                                    label="差异化描述（必填：与父风格的不同）",
+                                    label="差异化描述",
                                     lines=3,
-                                    placeholder="例：霓虹紫红主色 + 金属机械材质 + 未来都市背景",
-                                )
-                                child_refs = gr.File(
-                                    label="参考图（可选，1~N 张）",
-                                    file_count="multiple", file_types=["image"],
+                                    placeholder="必填：说明与父风格的不同",
                                 )
                                 child_hint = gr.Textbox(label="补充说明（可选）", lines=2)
+                            with gr.Column(scale=1):
+                                child_refs = gr.File(
+                                    label="参考图",
+                                    file_count="multiple", file_types=["image"],
+                                    elem_classes=["file_compact"],
+                                )
+                                gr.Markdown("可多选，1~N 张参考图", elem_classes=["sec_note"])
                                 child_gen_btn = gr.Button("🎨✨ 生成子风格（系列）", variant="primary")
-                                child_status = gr.Textbox(label="状态", interactive=False)
+                                child_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                          interactive=False)
 
                     # —— 结果反哺与养成 ——
                     with gr.Accordion("🔁 结果反哺 & 风格养成", open=False):
@@ -1564,13 +1660,15 @@ with gr.Blocks(title="Image Studio") as app:
                                 fb_target_dropdown = gr.Dropdown(
                                     choices=[s["name"] for s in style_list_init],
                                     value=style_default_init,
-                                    label="目标风格（把当前结果反哺给它）",
+                                    label="目标风格",
+                                    info="把当前结果反哺给这个风格",
                                 )
                             with gr.Column():
                                 fb_feedback_btn = gr.Button("📥 把当前结果加入参考图", variant="secondary")
                                 fb_refine_btn = gr.Button("🪄 基于参考图重新提炼风格档案", variant="secondary")
                             with gr.Column():
-                                fb_status = gr.Textbox(label="反哺状态", interactive=False)
+                                fb_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                       interactive=False)
 
                 # ============================================================
                 # Tab 3：创作工坊（原「梗图工坊」重构为四步骤）
@@ -1602,18 +1700,21 @@ with gr.Blocks(title="Image Studio") as app:
                                         prepare_role_name = gr.Textbox(
                                             label="角色名称", placeholder="例：BLG 上单 Bin",
                                         )
-                                        prepare_role_save_btn = gr.Button("💾 保存为主角", variant="secondary")
-                                        prepare_status = gr.Textbox(label="状态", interactive=False)
+                                        # v53：保存为主角与状态已移到右栏预览下方
+                                        # v53：状态框已移到右栏
                                 # 右列：大定妆预览，作为视觉焦点
                                 with gr.Column(scale=1):
                                     char_preview = gr.Image(
-                                        type="pil", label="定妆预览",
+                                        type="pil", label="定妆预览（生成后显示）",
                                         height=480, interactive=False,
                                     )
-                            # 底部：进入设计（主操作，整行）
+                                    prepare_role_save_btn = gr.Button("💾 保存为主角", variant="secondary")
+                                    prepare_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                                interactive=False)
+                            # 底部：进入设计（主操作，占满一行）
                             prepare_indie_btn = gr.Button("▶️ 进入设计 →", variant="primary", size="lg")
 
-                        # —— ② 设计（角色 / 场景 / 梗元素，原样平移）——
+                        # —— ② 设计（角色 / 场景 / 梗元素，沿用原有实现）——
                         with gr.Tab("② 设计", id="step_design"):
                             DESIGN_IMG_H = 400
                             # 比例下拉：(显示名, 实际像素)；像素均在 Seedream 允许范围
@@ -1638,8 +1739,9 @@ with gr.Blocks(title="Image Studio") as app:
                                         with gr.Column(scale=2):
                                             with gr.Group(elem_classes=["panel_card"]):
                                                 rd_refs = gr.File(
-                                                    label="参考图（多图紧凑缩略，仅作输入素材）",
+                                                    label="参考图",
                                                     file_count="multiple", file_types=["image"],
+                                                    elem_classes=["file_compact"],
                                                 )
                                                 rd_idea = gr.Textbox(
                                                     label="一句话想法（可选）",
@@ -1655,7 +1757,7 @@ with gr.Blocks(title="Image Studio") as app:
                                                     choices=ROLE_RATIOS, value="1536x2048", label="画面比例"
                                                 )
                                                 rd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                                # 低频项：终版提示词与修改建议收进默认折叠区
+                                                # 低频项：终版提示词与修改建议收进默认折叠面板
                                                 with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
                                                     rd_prompt = gr.Textbox(
                                                         label="终版提示词（可手动编辑）",
@@ -1663,25 +1765,26 @@ with gr.Blocks(title="Image Studio") as app:
                                                     )
                                                     with gr.Row():
                                                         rd_revise = gr.Textbox(
-                                                            label="修改提示词（填一句修改建议）",
+                                                            label="修改提示词",
                                                             placeholder="例：裙子改成深蓝色，去掉多余挂件",
                                                             lines=1, scale=3,
                                                         )
                                                         rd_revise_btn = gr.Button("应用修改", variant="secondary", scale=0)
                                                 rd_gen_btn = gr.Button("🖼️ 生成角色定妆图", variant="primary", size="lg")
-                                                rd_save_name = gr.Textbox(
-                                                    label="保存为角色时填写名称",
-                                                    placeholder="例：蓝粉格温",
-                                                )
                                         with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             rd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
                                             )
+                                            rd_save_name = gr.Textbox(
+                                                label="保存名称",
+                                                placeholder="例：蓝粉格温",
+                                            )
                                             with gr.Row():
                                                 rd_save_btn = gr.Button("💾 保存为角色", variant="primary", scale=0)
                                                 rd_apply_btn = gr.Button("✅ 采用为当前主角", variant="secondary", scale=0)
-                                            rd_status = gr.Textbox(label="状态", interactive=False)
+                                            rd_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                                   interactive=False)
 
                                 # ===== 场景设计区 =====
                                 with gr.Tab("② 场景设计", id="scene_design"):
@@ -1689,8 +1792,9 @@ with gr.Blocks(title="Image Studio") as app:
                                         with gr.Column(scale=2):
                                             with gr.Group(elem_classes=["panel_card"]):
                                                 sd_refs = gr.File(
-                                                    label="参考图（多图紧凑缩略）",
+                                                    label="参考图",
                                                     file_count="multiple", file_types=["image"],
+                                                    elem_classes=["file_compact"],
                                                 )
                                                 sd_idea = gr.Textbox(
                                                     label="一句话想法（可选）",
@@ -1706,7 +1810,7 @@ with gr.Blocks(title="Image Studio") as app:
                                                     choices=SCENE_RATIOS, value="2048x1152", label="画面比例"
                                                 )
                                                 sd_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                                # 低频项：终版提示词与修改建议收进默认折叠区
+                                                # 低频项：终版提示词与修改建议收进默认折叠面板
                                                 with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
                                                     sd_prompt = gr.Textbox(
                                                         label="终版提示词（可手动编辑）",
@@ -1714,25 +1818,26 @@ with gr.Blocks(title="Image Studio") as app:
                                                     )
                                                     with gr.Row():
                                                         sd_revise = gr.Textbox(
-                                                            label="修改提示词（填一句修改建议）",
+                                                            label="修改提示词",
                                                             placeholder="例：把墙面换成深色，减少杂物",
                                                             lines=1, scale=3,
                                                         )
                                                         sd_revise_btn = gr.Button("应用修改", variant="secondary", scale=0)
                                                 sd_gen_btn = gr.Button("🖼️ 生成背景场景图", variant="primary", size="lg")
-                                                sd_save_name = gr.Textbox(
-                                                    label="保存为背景素材时填写名称",
-                                                    placeholder="例：BLG 训练室背景",
-                                                )
                                         with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             sd_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
                                             )
+                                            sd_save_name = gr.Textbox(
+                                                label="保存名称",
+                                                placeholder="例：BLG 训练室背景",
+                                            )
                                             with gr.Row():
                                                 sd_save_btn = gr.Button("💾 保存进元素库", variant="primary", scale=0)
                                                 sd_apply_btn = gr.Button("✅ 采用为当前场景", variant="secondary", scale=0)
-                                            sd_status = gr.Textbox(label="状态", interactive=False)
+                                            sd_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                                   interactive=False)
 
                                 # ===== 梗元素设计区 =====
                                 with gr.Tab("③ 梗元素设计", id="elem_design"):
@@ -1740,8 +1845,9 @@ with gr.Blocks(title="Image Studio") as app:
                                         with gr.Column(scale=2):
                                             with gr.Group(elem_classes=["panel_card"]):
                                                 ed_refs = gr.File(
-                                                    label="参考图（多图紧凑缩略）",
+                                                    label="参考图",
                                                     file_count="multiple", file_types=["image"],
+                                                    elem_classes=["file_compact"],
                                                 )
                                                 ed_idea = gr.Textbox(
                                                     label="一句话想法（可选）",
@@ -1757,7 +1863,7 @@ with gr.Blocks(title="Image Studio") as app:
                                                     choices=ELEM_RATIOS, value="2048x2048", label="画面比例"
                                                 )
                                                 ed_ai_prompt = gr.Button("✨ AI 写提示词（参考图可选）", variant="secondary")
-                                                # 低频项：终版提示词与修改建议收进默认折叠区
+                                                # 低频项：终版提示词与修改建议收进默认折叠面板
                                                 with gr.Accordion("📝 查看 / 编辑提示词（高级）", open=False):
                                                     ed_prompt = gr.Textbox(
                                                         label="终版提示词（可手动编辑）",
@@ -1765,27 +1871,28 @@ with gr.Blocks(title="Image Studio") as app:
                                                     )
                                                     with gr.Row():
                                                         ed_revise = gr.Textbox(
-                                                            label="修改提示词（填一句修改建议）",
+                                                            label="修改提示词",
                                                             placeholder="例：换成奶白色，耳朵小一点",
                                                             lines=1, scale=3,
                                                         )
                                                         ed_revise_btn = gr.Button("应用修改", variant="secondary", scale=0)
                                                 ed_gen_btn = gr.Button("🖼️ 生成梗元素图", variant="primary", size="lg")
-                                                ed_save_name = gr.Textbox(
-                                                    label="保存进元素库时填写名称",
-                                                    placeholder="例：大飞鼠玩偶",
-                                                )
                                         with gr.Column(scale=3, elem_classes=["design-preview-col"]):
                                             ed_preview = gr.Image(
                                                 type="pil", label="预览（生成后显示）",
                                                 height=DESIGN_IMG_H, interactive=False,
                                             )
+                                            ed_save_name = gr.Textbox(
+                                                label="保存名称",
+                                                placeholder="例：大飞鼠玩偶",
+                                            )
                                             with gr.Row():
                                                 ed_save_btn = gr.Button("💾 保存进元素库", variant="primary", scale=0)
-                                                ed_apply_btn = gr.Button("✅ 加入当前梗元素清单", variant="secondary", scale=0)
-                                            ed_status = gr.Textbox(label="状态", interactive=False)
+                                                ed_apply_btn = gr.Button("✅ 采用此梗元素", variant="secondary", scale=0)
+                                            ed_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                                   interactive=False)
 
-                        # —— ③ 合成（原样平移 + 蓝图 Accordion）——
+                        # —— ③ 合成（沿用原有实现 + 蓝图 Accordion）——
                         with gr.Tab("③ 合成", id="step_compose"):
                             scene_state = gr.State(value={
                                 "img": None,
@@ -1821,12 +1928,13 @@ with gr.Blocks(title="Image Studio") as app:
                                     )
                                     with gr.Row():
                                         custom_apply_btn = gr.Button("✨ 生成并采用", variant="secondary", scale=0)
-                                        custom_status = gr.Textbox(label="状态", interactive=False, scale=3)
+                                        custom_status = gr.Textbox(label="状态", placeholder="待操作",
+                                                                   interactive=False, scale=3)
                                 with gr.Row(elem_classes=["compose_mid"]):
                                     with gr.Group(elem_classes=["compose_panel"]):
                                         gr.Markdown("#### 🏞️ 场景", elem_classes=["sec_title"])
                                         scene_preview = gr.Image(
-                                            type="pil", label="场景预览",
+                                            type="pil", label="场景预览（生成后显示）",
                                             height=200, interactive=False,
                                         )
                                         scene_prompt_display = gr.Textbox(
@@ -1845,6 +1953,8 @@ with gr.Blocks(title="Image Studio") as app:
                                             columns=4, height=200, interactive=False,
                                             object_fit="contain", allow_preview=False,
                                         )
+                                        gr.Markdown("还没有内容，生成或选择后这里会显示",
+                                                    elem_classes=["sec_note"])
                                 meme_extra = gr.Textbox(
                                     label="补充设定（可选）",
                                     placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
@@ -1865,7 +1975,8 @@ with gr.Blocks(title="Image Studio") as app:
                                 # 总提示词默认隐藏，需要时在高级区展开查看/微调
                                 with gr.Accordion("高级·查看/编辑提示词", open=False):
                                     meme_prompt_full = gr.Textbox(
-                                        label="总提示词（AI 生成后可微调，最终以此为准）",
+                                        label="总提示词",
+                                        info="可手动微调，以此为准",
                                         lines=5,
                                     )
 
@@ -1896,7 +2007,8 @@ with gr.Blocks(title="Image Studio") as app:
                                             revise_btn = gr.Button("提交修改", variant="primary", scale=0)
                                             finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary", scale=0)
                                         reopen_btn = gr.Button("↩️ 退回继续修改", visible=False)
-                                        round_text = gr.Textbox(label="状态", interactive=False)
+                                        round_text = gr.Textbox(label="状态", placeholder="待操作",
+                                                                interactive=False)
 
                                     # 右：预览（占 7 份）
                                     with gr.Column(scale=7, min_width=420):
@@ -1917,9 +2029,10 @@ with gr.Blocks(title="Image Studio") as app:
                                             height=560, interactive=False, visible=False,
                                         )
                                         with gr.Row():
-                                            meme_save_btn = gr.Button("💾 保存到 outputs", scale=0)
+                                            meme_save_btn = gr.Button("💾 保存图片", scale=0)
                                             meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）", scale=0)
-                                        meme_save_info = gr.Textbox(label="保存状态", interactive=False)
+                                        meme_save_info = gr.Textbox(label="保存结果", placeholder="保存后显示",
+                                                                    interactive=False)
 
             # ============================================================
             # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
@@ -1931,7 +2044,7 @@ with gr.Blocks(title="Image Studio") as app:
                     style_browser_apply = gr.Button("✅ 采用此风格", variant="primary", scale=0)
                 with gr.Group(visible=True) as style_grid_wrap:
                     style_browser_gallery = gr.Gallery(
-                        label="风格卡片（无参考图的内置风格显示占位）",
+                        label="风格卡片",
                         columns=4, height=560, object_fit="contain",
                         allow_preview=False, show_label=False,
                     )
@@ -1943,8 +2056,10 @@ with gr.Blocks(title="Image Studio") as app:
                         )
                     style_detail_image = gr.Image(
                         type="filepath", height=520, interactive=False, show_label=False,
+                        elem_classes=["lib_detail_img"],
                     )
-                style_browser_status = gr.Textbox(show_label=False, interactive=False)
+                style_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
+                                                  interactive=False)
 
             with gr.Group(visible=True, elem_id="elem_browser_view") as elem_browser_view:
                 with gr.Row(elem_classes=["lib_head"]):
@@ -1965,8 +2080,10 @@ with gr.Blocks(title="Image Studio") as app:
                         )
                     elem_detail_image = gr.Image(
                         type="filepath", height=520, interactive=False, show_label=False,
+                        elem_classes=["lib_detail_img"],
                     )
-                elem_browser_status = gr.Textbox(show_label=False, interactive=False)
+                elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
+                                                 interactive=False)
 
     # ============================================================
     # 事件绑定
@@ -1974,7 +2091,13 @@ with gr.Blocks(title="Image Studio") as app:
 
     # —— 智能调色 ——
     inputs = [in_img] + sliders
-    run_btn.click(process_image, inputs, out_img)
+    def _run_or_warn(img, *vals):
+        if img is None:
+            gr.Warning("🖼️ 请先上传图片再开始处理")
+            return gr.update()
+        return process_image(img, *vals)
+
+    run_btn.click(_run_or_warn, inputs, out_img)
     in_img.change(process_image, inputs, out_img)
     for s in sliders:
         s.change(process_image, inputs, out_img)

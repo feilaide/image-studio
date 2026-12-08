@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · v51–v54 完善报告</title>
+<style>
+:root{
+  --bg:#F7F4EE;--card:#FFFFFF;--inner:#FCFAF5;--line:#E8E2D6;--line2:#D8D0BE;
+  --ink:#2E3A44;--ink2:#7A8794;--ink3:#A8A294;
+  --accent:#3E8CC9;--accent2:#43A8BE;--grad:linear-gradient(135deg,#3E8CC9,#43A8BE);
+  --radius:14px;--shadow:0 6px 20px rgba(46,58,68,.07);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  line-height:1.65;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+
+/* ===== 顶部导航 ===== */
+header{
+  position:sticky;top:0;z-index:50;
+  background:rgba(247,244,238,.92);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:58px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}
+.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--grad)}
+nav{display:flex;gap:18px}
+nav a{font-size:13px;color:var(--ink2);text-decoration:none;transition:color .15s}
+nav a:hover{color:var(--accent)}
+
+/* ===== Hero ===== */
+.hero{padding:56px 0 34px}
+.hero .eyebrow{font-size:12px;letter-spacing:2.5px;color:var(--ink3);text-transform:uppercase;margin-bottom:14px}
+.hero h1{font-size:38px;line-height:1.3;letter-spacing:-.5px;font-weight:800}
+.hero h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{margin-top:14px;color:var(--ink2);font-size:14.5px;max-width:640px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:30px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
+.stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.5px}
+.stat span{display:block;font-size:12px;color:var(--ink2);margin-top:3px}
+
+/* ===== 阶段 ===== */
+.stage{margin:54px 0}
+.stage-head{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+.stage-no{
+  font-size:13px;font-weight:700;color:#fff;background:var(--grad);
+  padding:3px 10px;border-radius:20px;letter-spacing:1px;
+}
+.stage-head h2{font-size:23px;font-weight:750;letter-spacing:-.3px}
+.stage-sub{color:var(--ink2);font-size:14px;margin-bottom:20px}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:16px}
+.card h3{font-size:14px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h3::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--grad)}
+
+/* 改前改后 */
+.pair{display:grid;grid-template-columns:1fr 26px 1fr;gap:8px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.pair:last-child{border-bottom:none}
+.pair .old{color:var(--ink2);text-decoration:line-through;text-decoration-color:rgba(122,135,148,.45)}
+.pair .new{color:var(--ink);font-weight:500}
+.pair .arrow{text-align:center;color:var(--accent);font-weight:700}
+
+ul.plain{list-style:none}
+ul.plain li{position:relative;padding-left:18px;font-size:13.5px;margin:7px 0;color:var(--ink)}
+ul.plain li::before{content:"";position:absolute;left:2px;top:9px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
+.num{background:var(--inner);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.num b{display:block;font-size:20px;font-weight:800;color:var(--accent)}
+.num span{font-size:12px;color:var(--ink2)}
+
+figure{margin-top:14px}
+figure img{width:100%;border:1px solid var(--line);border-radius:12px;display:block;background:var(--inner)}
+figcaption{font-size:12.5px;color:var(--ink2);margin-top:8px;padding-left:2px}
+
+/* 表格 */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;color:var(--ink3);letter-spacing:1px;font-weight:600;text-transform:uppercase}
+td b{font-weight:600}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:20px;background:rgba(62,140,201,.12);color:var(--accent);font-weight:600;white-space:nowrap}
+.tag.gray{background:#EFEAE0;color:var(--ink2)}
+
+/* 结论条 */
+.verdict{display:flex;gap:14px;align-items:flex-start;background:linear-gradient(135deg,rgba(62,140,201,.08),rgba(67,168,190,.08));border:1px solid rgba(62,140,201,.22);border-radius:var(--radius);padding:18px 20px;margin:26px 0}
+.verdict .icon{flex:0 0 30px;height:30px;border-radius:50%;background:var(--grad);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+.verdict b{display:block;font-size:14.5px;margin-bottom:4px}
+.verdict p{font-size:13px;color:var(--ink2)}
+
+/* 遗留 */
+.issue{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+.issue:last-child{border-bottom:none}
+.issue .n{color:var(--ink3);font-weight:700;font-size:12px;padding-top:1px}
+.issue b{font-weight:600}
+.issue span{color:var(--ink2);font-size:12.5px;display:block;margin-top:2px}
+
+footer{margin:60px 0 40px;text-align:center;font-size:12px;color:var(--ink3)}
+
+@media (max-width:860px){
+  .hero h1{font-size:28px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .nums{grid-template-columns:1fr 1fr}
+  nav{display:none}
+  .pair{grid-template-columns:1fr;gap:3px}
+  .pair .arrow{text-align:left}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="brand"><span class="dot"></span> Image Studio</div>
+    <nav>
+      <a href="#stageA">标签与空态</a>
+      <a href="#stageB">保存流程</a>
+      <a href="#stageC">静默失败</a>
+      <a href="#stageD">微观一致性</a>
+      <a href="#issues">遗留</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- ===== Hero ===== -->
+  <section class="hero">
+    <div class="eyebrow">Design System Pass · v51 – v54</div>
+    <h1>四个阶段，把界面上的<br><em>毛边全部磨平</em></h1>
+    <p>从 v44–v50 的结构性重排之后，这一轮不再动布局，专治文字层、反馈层与控件层的细节：标签不再折行、空框都有话说、点了按钮一定有回应、弹窗和折叠面板终于长成了同一个体系。</p>
+    <div class="stats">
+      <div class="stat"><b>4</b><span>完成阶段</span></div>
+      <div class="stat"><b>107</b><span>同类问题扫描条目</span></div>
+      <div class="stat"><b>291</b><span>测试用例 · 290 通过</span></div>
+      <div class="stat"><b>0</b><span>新增已知缺陷</span></div>
+    </div>
+  </section>
+
+  <!-- ===== 阶段 A ===== -->
+  <section class="stage" id="stageA">
+    <div class="stage-head"><span class="stage-no">A</span><h2>标签与空状态规范化</h2></div>
+    <div class="stage-sub">对应 v51。只改文字层，不动任何布局结构。</div>
+
+    <div class="card">
+      <h3>标签瘦身：说明从标题里搬走</h3>
+      <div class="pair"><span class="old">选择风格（内置 + 专属风格，缩进表示子风格）</span><span class="arrow">→</span><span class="new">选择风格 <span class="tag gray">说明进 info</span></span></div>
+      <div class="pair"><span class="old">参考图（多图紧凑缩略，仅作输入素材）</span><span class="arrow">→</span><span class="new">参考图</span></div>
+      <div class="pair"><span class="old">总提示词（AI 生成后可微调，最终以此为准）</span><span class="arrow">→</span><span class="new">总提示词</span></div>
+      <div class="pair"><span class="old">保存为角色时填写名称</span><span class="arrow">→</span><span class="new">保存名称</span></div>
+      <div class="pair"><span class="old">修改提示词（填一句修改建议）× 3 处</span><span class="arrow">→</span><span class="new">修改提示词 <span class="tag gray">建议进 placeholder</span></span></div>
+    </div>
+
+    <div class="card">
+      <h3>术语清零与空态补齐</h3>
+      <ul class="plain">
+        <li>8 个实现术语全部从界面消失：紧凑缩略、仅作输入素材、两回事、整行、原样平移、折叠区、不再重复、独立卡</li>
+        <li>17 处只读区域在空值时有了提示：状态框「待操作」、保存结果「保存后显示」、元素画廊「还没有内容，生成或选择后这里会显示」</li>
+        <li>三种保存框统一叫「保存名称」，三种结果框统一叫「保存结果」</li>
+      </ul>
+      <div class="nums">
+        <div class="num"><b>14</b><span>处长标签改写</span></div>
+        <div class="num"><b>8</b><span>个术语清零</span></div>
+        <div class="num"><b>17</b><span>处空态提示</span></div>
+      </div>
+    </div>
+
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/PYDxbF2VeodJpHxQdVAcqb01nYf" alt="标签、空态与下拉弹层实测">
+      <figcaption>智能调色实测：下拉展开后选项 34px 行高、选中项带 ✓ 与浅蓝底；空图区虚线边框；右上角提示「请先上传图片再开始处理」。</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===== 阶段 B ===== -->
+  <section class="stage" id="stageB">
+    <div class="stage-head"><span class="stage-no">B</span><h2>保存流程归位</h2></div>
+    <div class="stage-sub">对应 v52。让"看到结果 → 填名字 → 保存"在同一个视区完成。</div>
+
+    <div class="card">
+      <h3>保存名称从"另一列最底下"搬到"保存按钮上方"</h3>
+      <ul class="plain">
+        <li><b>改前</b>：名称输入框藏在左栏生成按钮之后，用户在右栏看中图、点保存，才发现名字在另一列底部</li>
+        <li><b>改后</b>：右栏顺序固定为「预览 → 保存名称 → 保存/采用按钮 → 状态」，三个设计 Tab（角色 / 场景 / 梗元素）一致</li>
+        <li>左栏从此只放"生成前的输入"，最后的控件永远是生成按钮</li>
+      </ul>
+      <div class="nums">
+        <div class="num"><b>3</b><span>处名称框归位</span></div>
+        <div class="num"><b>0</b><span>处 outputs 字样</span></div>
+        <div class="num"><b>283</b><span>用例 282 通过</span></div>
+      </div>
+    </div>
+
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/EDgdbEStlocwjkxhB8kcax4ZnHf" alt="设计区右栏保存名称与折叠面板">
+      <figcaption>②设计 · 角色设计：右栏从上到下是「预览 → 保存名称 → 保存为角色 / 采用为当前主角 → 状态」；左栏折叠面板展开后层级清楚。</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===== 阶段 C ===== -->
+  <section class="stage" id="stageC">
+    <div class="stage-head"><span class="stage-no">C</span><h2>静默失败清零</h2></div>
+    <div class="stage-sub">对应 v53。点了按钮没反应，是最伤信任的体验。</div>
+
+    <div class="card">
+      <h3>把"点了没反应"的地方找出来</h3>
+      <ul class="plain">
+        <li>②设计的「应用修改」原本在两种情况下静默返回原稿：没写修改建议、还没有提示词。现在各给一条明确提示</li>
+        <li>①准备的「保存为主角」与状态框移到右栏定妆预览下方，与设计区口径一致</li>
+        <li>全站 47 个点击绑定逐条检查：46 个有可见反馈，唯一缺口是智能调色的「开始处理」，已列入下一阶段补上</li>
+      </ul>
+      <div class="nums">
+        <div class="num"><b>47</b><span>个点击绑定审计</span></div>
+        <div class="num"><b>2</b><span>条新增校验提示</span></div>
+        <div class="num"><b>286</b><span>用例 285 通过</span></div>
+      </div>
+    </div>
+
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MOFubvIdooIoBpxH2PbcvcTRnFc" alt="应用修改的校验提示">
+      <figcaption>没有提示词直接点「应用修改」，现在会明确告诉用户先做什么，而不是默默什么都不发生。</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===== 阶段 D ===== -->
+  <section class="stage" id="stageD">
+    <div class="stage-head"><span class="stage-no">D</span><h2>交互控件微观一致性</h2></div>
+    <div class="stage-sub">对应 v54。收口那些"每天都在用、但一直没统一"的控件。</div>
+
+    <div class="card">
+      <h3>四类控件的统一标准</h3>
+      <table>
+        <thead><tr><th>控件</th><th>统一前</th><th>统一后</th></tr></thead>
+        <tbody>
+          <tr><td><b>下拉弹层</b></td><td>只改了背景色，行高不定、无选中态</td><td>行高 34px、选中浅蓝底 + ✓、超长省略号、最高 320px 内部滚动</td></tr>
+          <tr><td><b>折叠面板</b></td><td>标题行 20px、内容紧贴边框</td><td>标题 44px、内容留 10px、内层不再套第二张卡</td></tr>
+          <tr><td><b>侧栏高亮</b></td><td>已有渐变样式，不确定是否跟手</td><td>实测切换后 active 渐变白字、其余灰蓝，无需改代码</td></tr>
+          <tr><td><b>空态预览</b></td><td>灰底空框，没有"缺内容"的感觉</td><td>6 处只读预览统一虚线边框 + 淡色占位图标</td></tr>
+        </tbody>
+      </table>
+      <div class="nums">
+        <div class="num"><b>18</b><span>处控件扫描</span></div>
+        <div class="num"><b>6</b><span>处空态统一</span></div>
+        <div class="num"><b>291</b><span>用例 290 通过</span></div>
+      </div>
+    </div>
+
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/QCoyba29XoOsHnx99jJc4RB6nBe" alt="④成品窄屏布局">
+      <figcaption>④成品在 1200 窄屏：左栏不再折行，右栏「定稿前预览 → 保存图片 → 送回调色 → 保存结果」层次清楚，空态预览为虚线框。</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===== 验收 ===== -->
+  <div class="verdict">
+    <div class="icon">✓</div>
+    <div>
+      <b>四阶段全部验收通过，且没有出现回退</b>
+      <p>标签单行、术语清零、空态覆盖、反馈全覆盖、卡片数量与配色均与改前一致；唯一测试 error 是既有的 test_style_lab_mock（缺 pytest），按约定不修。</p>
+    </div>
+  </div>
+
+  <!-- ===== 遗留 ===== -->
+  <section class="stage" id="issues">
+    <div class="stage-head"><h2 style="font-size:19px">残留项与取舍说明</h2></div>
+
+    <div class="issue"><span class="n">01</span><div><b>④成品「定稿为成品」保留在左栏</b><span>它与「提交修改」构成同一组修改闭环，v44 已验收；挪到右栏会把"描述修改"和"结束流程"拆散。这是决策，不是缺陷。</span></div></div>
+    <div class="issue"><span class="n">02</span><div><b>Toast 仍是 Gradio 原生样式</b><span>本阶段明确不做 Toast 位置与外观改造，右上角弹出、带橙色边，与奶油主题略有差异。</span></div></div>
+    <div class="issue"><span class="n">03</span><div><b>深色模式未做</b><span>当前只有奶油暖白一套配色，属于产品方向问题，需要单独评估。</span></div></div>
+    <div class="issue"><span class="n">04</span><div><b>④成品左栏仍是 sticky 控制列</b><span>没有并入 panel 范式，因为 sticky 定位与"外层包卡"冲突，属独立议题。</span></div></div>
+  </section>
+
+  <footer>Image Studio · v51–v54 完善报告 · 2026-12-07</footer>
+</div>
+
+</body>
+</html>

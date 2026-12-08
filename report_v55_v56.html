@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · v55–v56 修复报告</title>
+<style>
+:root{
+  --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6; --line2:#D9D1C2;
+  --ink:#2E3A44; --ink2:#7A8794; --ink3:#A8A294;
+  --accent:#3E8CC9; --grad:linear-gradient(135deg,#3E8CC9,#43A8BE);
+  --ok:#3F9D6B; --warn:#C9832F;
+}
+*{box-sizing:border-box;}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  line-height:1.7; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1160px; margin:0 auto; padding:56px 28px 80px;}
+.eyebrow{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; letter-spacing:.08em;
+  color:var(--accent); background:rgba(62,140,201,.10); border:1px solid rgba(62,140,201,.18);
+  padding:5px 12px; border-radius:999px; font-weight:600;}
+h1{font-size:34px; line-height:1.35; margin:18px 0 10px; letter-spacing:-.01em;}
+.sub{color:var(--ink2); font-size:15px; margin:0 0 34px;}
+.strip{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:40px;}
+.metric{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px;
+  box-shadow:0 12px 26px rgba(90,72,40,.05);}
+.metric .k{font-size:12.5px; color:var(--ink3); letter-spacing:.04em;}
+.metric .v{font-size:24px; font-weight:700; margin-top:6px; letter-spacing:-.01em;}
+.metric .v em{font-style:normal; color:var(--ink3); font-weight:500; font-size:15px;}
+.metric .d{font-size:12.5px; color:var(--ok); margin-top:2px;}
+section{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:30px 32px;
+  margin-bottom:24px; box-shadow:0 14px 30px rgba(90,72,40,.05);}
+.sec-head{display:flex; align-items:baseline; gap:12px; margin-bottom:6px;}
+.sec-no{font-size:12.5px; font-weight:700; color:#fff; background:var(--grad);
+  padding:2px 9px; border-radius:7px; letter-spacing:.04em;}
+h2{font-size:21px; margin:0; letter-spacing:-.01em;}
+.lead{color:var(--ink2); font-size:14.5px; margin:8px 0 22px;}
+.figs{display:grid; grid-template-columns:1fr 1fr; gap:18px; margin:18px 0 8px;}
+figure{margin:0; background:var(--inner); border:1px solid var(--line); border-radius:14px; overflow:hidden;}
+figure img{display:block; width:100%; height:auto;}
+figcaption{padding:9px 14px; font-size:12.5px; color:var(--ink2); border-top:1px solid var(--line);
+  display:flex; justify-content:space-between; gap:10px;}
+.tag{font-weight:700; font-size:11.5px; padding:1px 7px; border-radius:6px; letter-spacing:.04em;}
+.tag.before{color:#A4462F; background:rgba(196,86,60,.10);}
+.tag.after{color:var(--ok); background:rgba(63,157,107,.12);}
+table{width:100%; border-collapse:collapse; margin:18px 0 6px; font-size:14px;}
+th,td{text-align:left; padding:10px 12px; border-bottom:1px solid var(--line);}
+th{font-size:12.5px; color:var(--ink3); font-weight:600; letter-spacing:.03em; background:var(--inner);}
+td b{font-weight:700;}
+td .up{color:var(--ok); font-weight:700;}
+td .flat{color:var(--ink2);}
+ul.clean{margin:10px 0 0; padding-left:18px; color:var(--ink2); font-size:14.5px;}
+ul.clean li{margin:6px 0;}
+ul.clean li b{color:var(--ink);}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.8px;
+  background:rgba(46,58,68,.06); padding:1.5px 6px; border-radius:6px; color:#35505f;}
+.chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px;}
+.chip{font-size:12.5px; color:var(--ink2); background:var(--inner); border:1px solid var(--line);
+  padding:4px 11px; border-radius:999px;}
+.note{background:var(--inner); border:1px dashed var(--line2); border-radius:12px; padding:14px 18px;
+  font-size:13.8px; color:var(--ink2); margin-top:18px;}
+.note b{color:var(--ink);}
+.foot{color:var(--ink3); font-size:12.5px; text-align:center; margin-top:34px;}
+@media (max-width:900px){
+  .strip{grid-template-columns:repeat(2,1fr);}
+  .figs{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <span class="eyebrow">v55 → v56 · 2026.12.08</span>
+  <h1>资产库与风格创作 · 本阶段修复报告</h1>
+  <p class="sub">3 项改动 · 3 档视口实测 · 299 条回归 · 独立复验（非 Trae 自测）</p>
+
+  <div class="strip">
+    <div class="metric"><div class="k"><span>元素库单张卡</span></div><div class="v">1202 <em>→</em> 234<span style="font-size:14px">px</span></div><div class="d"><span>不再铺满整屏</span></div></div>
+    <div class="metric"><div class="k"><span>参考图上传区</span></div><div class="v">244 <em>→</em> 123<span style="font-size:14px">px</span></div><div class="d"><span>全站 5 处统一</span></div></div>
+    <div class="metric"><div class="k"><span>创作区首行高差</span></div><div class="v">232 <em>→</em> 54<span style="font-size:14px">px</span></div><div class="d"><span>左列不再留白</span></div></div>
+    <div class="metric"><div class="k"><span>我的风格创作整段</span></div><div class="v">1669 <em>→</em> 1055<span style="font-size:14px">px</span></div><div class="d"><span>−37%</span></div></div>
+  </div>
+
+  <!-- ===== 01 ===== -->
+  <section>
+    <div class="sec-head"><span class="sec-no">01</span><h2>元素库「一点进去图就铺满整屏」</h2></div>
+    <p class="lead">不是详情页，是<b>总览页</b>：Gradio 把 Gallery 的列数算成 <code>min(4, 卡片数)</code>，库里只有 1 张卡时列数退化成 1，行高又等于容器宽度 1202px，缩略图被放大成 1202×1202 后裁掉底部。卡片越多越正常，越少越塌。</p>
+
+    <div class="figs">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MiSib6IdronaowxtPpvcsCopnhD" alt="改前：单张卡铺满整屏">
+        <figcaption><span class="tag before">改前</span><span>grid-template-columns: 1202px · 缩略图 1202×1202</span></figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/AeYlbEbm1o9MhAxGq1yc86L9nne" alt="改后：单张卡保持正方形">
+        <figcaption><span class="tag after">改后</span><span>234×234 正方形卡片，左上排布</span></figcaption>
+      </figure>
+    </div>
+
+    <table>
+      <thead><tr><th>视口</th><th>改前 单卡</th><th>改后 单卡</th><th>改后 9 张</th></tr></thead>
+      <tbody>
+        <tr><td>1564 × 811</td><td>1202 × 1202（裁切）</td><td><b>234 × 234</b></td><td><span class="flat">5 列 × 2 行 · 476</span></td></tr>
+        <tr><td>1200 × 900</td><td>764 × 764（裁切）</td><td><b>249 × 249</b></td><td><span class="flat">3 列 × 3 行 · 容器内滚动</span></td></tr>
+        <tr><td>2348 × 1196</td><td>1786 × 1786（裁切）</td><td><b>216 × 216</b></td><td><span class="flat">8 列 × 2 行 · 441</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="chips">
+      <span class="chip">grid-template-columns: repeat(auto-fill, minmax(200px,1fr))</span>
+      <span class="chip">grid-auto-rows: auto + aspect-ratio: 1/1</span>
+      <span class="chip">align-content: start</span>
+      <span class="chip">object-fit: contain</span>
+    </div>
+
+    <div class="figs" style="grid-template-columns:1fr;">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/CaMpb50tJoKJ0bxFvzwcbYBhnbh" alt="风格库 9 张卡片">
+        <figcaption><span class="tag after">改后</span><span>风格库 9 张：5 列正方形卡片，不裁切、无横向溢出</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===== 02 ===== -->
+  <section>
+    <div class="sec-head"><span class="sec-no">02</span><h2>我的风格创作：两行两列，配平</h2></div>
+    <p class="lead">两个参考图上传区原来各 350px 高，第二行只有一个列独占整行、右侧全空。现在每行都是「左输入 / 右素材与操作」，按钮并排下移，状态改为整行状态条。</p>
+
+    <div class="figs">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Dq0dbKrDfoj2mbx3GAucoRQVngg" alt="改前：左列下方大片空白">
+        <figcaption><span class="tag before">改前</span><span>首行 333 / 565，左列底部 232px 空白</span></figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/EjThbV5UWoDA4extcTMcnPorn9c" alt="改后：两行两列配平">
+        <figcaption><span class="tag after">改后</span><span>首行 389 / 335，高差 54px</span></figcaption>
+      </figure>
+    </div>
+
+    <table>
+      <thead><tr><th>项</th><th>v55</th><th>v56</th></tr></thead>
+      <tbody>
+        <tr><td>参考图上传区</td><td>244px 高</td><td><b>123px</b></td></tr>
+        <tr><td>首行 左列 / 右列</td><td>333 / 565（差 232）</td><td><b>389 / 335（差 54）</b></td></tr>
+        <tr><td>第二行 左列 / 右列</td><td>450 / 353</td><td><span class="flat">450 / 353（未动）</span></td></tr>
+        <tr><td>整段 Accordion 高度</td><td>1669 → 1115</td><td><b>1055</b></td></tr>
+        <tr><td>状态栏</td><td>挤在右列</td><td><b>整行 1202 宽</b></td></tr>
+      </tbody>
+    </table>
+
+    <ul class="clean">
+      <li><b>按钮并排下移</b>：AI 提炼 / 仅用文字 并排放在左列底部，左列由 333 增至 389。</li>
+      <li><b>Prompt 4 → 3 行</b>：右列 565 降到 335，输入 280 字仍自动增高、不裁切。</li>
+      <li><b>状态整行</b>：从右列移出，成为两列之下的表单状态条。</li>
+      <li><b>第二行</b>：右侧放参考图 / 生成按钮 / 状态，不再是空白。</li>
+    </ul>
+  </section>
+
+  <!-- ===== 03 ===== -->
+  <section>
+    <div class="sec-head"><span class="sec-no">03</span><h2>顺带修好与回归复核</h2></div>
+    <p class="lead">同类问题一并处理，旧能力逐项回归，均在本地实例实测。</p>
+    <ul class="clean">
+      <li><b>②设计三个子页</b>：角色 / 场景 / 梗元素 参考图上传区均为 123px（原 244px）。</li>
+      <li><b>详情态</b>：点开卡片，图 310×464（1564）/ 343×514（1200），<code>contain</code> 居中不裁切；「← 返回总览」40px 可见可点；「✅ 采用所选」可用。</li>
+      <li><b>两库一致</b>：风格库与元素库共用同一组选择器，三档数值逐项相同。</li>
+      <li><b>无横向溢出</b>：三档视口 <code>scrollWidth == clientWidth</code>，卡片不顶出边界。</li>
+      <li><b>切换卡片</b>：返回总览后点另一张，详情图随之刷新，不是缓存旧图。</li>
+    </ul>
+
+    <div class="figs" style="grid-template-columns:1fr;">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/UC5Jb2yojo0d1txVuFNcblyhn0c" alt="详情态回归">
+        <figcaption><span class="tag after">回归</span><span>详情态：图居中、返回总览与采用所选都在</span></figcaption>
+      </figure>
+    </div>
+
+    <table>
+      <thead><tr><th>回归项</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>用例总数</td><td><b>299</b>（295 基线 + 4 条 v56 新增）</td></tr>
+        <tr><td>通过 / 失败</td><td><b>298 通过</b> · 1 已知 error（<code>test_style_lab_mock</code>，环境缺 pytest，不修）</td></tr>
+        <tr><td>编译 / 导入</td><td><span class="flat">py_compile 通过 · import app 正常</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="note">
+      <b>仍在的已知项（非本阶段目标）：</b>第二行右列底部约 97px 空白；元素库只有 1 张卡时网格区仍保留 560px 固定高度（组件高度，不是塌陷）；Toast 仍为 Gradio 原生样式。
+    </div>
+  </section>
+
+  <p class="foot">改动位置：app.py L1384–L1396（网格 CSS）、L1602–L1628（创作区重排）；新增 tests/test_layout_v56.py</p>
+</div>
+</body>
+</html>
