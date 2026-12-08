@@ -55,8 +55,8 @@ def save_image(img):
 def ai_auto_tune(img):
     """一键 AI 自动调色。失败时保留滑块和结果图，只更新诊断框。"""
     if img is None:
-        gr.Warning("请先上传图片")
-        raise gr.Error("请先上传图片再执行 AI 自动调色")
+        gr.Warning("🖼️ 请先上传图片再开始处理")
+        return [gr.update() for _ in range(6)] + [gr.update(), "⚠️ 请先上传图片"]
     try:
         params = ark_client.analyze_image(img)
     except ArkVisionError as e:
@@ -82,8 +82,8 @@ def reset_on_clear(img):
 
 def stylize_image(img, style_name, mode, extra):
     if img is None:
-        gr.Warning("请先上传图片")
-        raise gr.Error("请先上传图片再执行风格渲染")
+        gr.Warning("🖼️ 请先上传图片再开始生成")
+        return gr.update(), "⚠️ 请先上传图片"
     try:
         style_prompt = style_lab.get_style_prompt(style_name)
     except style_lab.StyleLabError as e:
@@ -375,9 +375,11 @@ def generate_meme(
     import io
 
     if not role_name or not role_name.strip():
-        raise gr.Error("请先选择主角角色")
+        gr.Warning("🎭 请先选择主角角色")
+        return None, "⚠️ 请先选择主角角色"
     if not meme.load_character_file_exists(role_name):
-        raise gr.Error(f"角色「{role_name}」未注册：请先上传定妆图")
+        gr.Warning(f"🎭 角色「{role_name}」未注册：请先上传定妆图")
+        return None, f"⚠️ 角色「{role_name}」未注册：请先上传定妆图"
 
     role_img = meme.load_character(role_name)
 
@@ -1394,6 +1396,41 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #style_browser_view .thumbnail-lg img,#elem_browser_view .thumbnail-lg img{
   width:100%!important;height:100%!important;object-fit:contain!important;
 }
+
+/* ===== v57 F1：资产库高度随卡片数量自适应，最多 560 ===== */
+.lib_gallery{height:auto!important;max-height:560px!important;}
+.lib_gallery .grid-wrap{height:auto!important;max-height:560px!important;overflow:auto!important;}
+.lib_gallery .gallery-container{height:auto!important;}
+/* Gradio 会把 class 挂到外层容器，若外层仍固定 560，用 :has 兜底 */
+#style_browser_view .block:has(.grid-wrap),#elem_browser_view .block:has(.grid-wrap){height:auto!important;}
+#style_browser_view .styler:has(.grid-wrap),#elem_browser_view .styler:has(.grid-wrap){height:auto!important;}
+#style_browser_view .gr-group:has(.grid-wrap),#elem_browser_view .gr-group:has(.grid-wrap){height:auto!important;}
+
+/* ===== v57 F2：资产库空态 ===== */
+.lib_empty{background:var(--is-inner)!important;border:1px dashed var(--is-line2)!important;
+  border-radius:14px!important;padding:48px 24px!important;text-align:center!important;color:var(--is-ink2)!important;}
+.lib_empty h3{font-size:16px!important;color:var(--is-ink)!important;margin:0 0 8px!important;font-weight:600!important;}
+.lib_empty p{margin:0!important;font-size:13.5px!important;}
+
+/* ===== v57 F4：Toast 暖色化 ===== */
+.toast-body{
+  background:var(--is-card)!important;
+  border:1px solid var(--is-line)!important;
+  border-left:4px solid var(--is-accent)!important;
+  border-radius:14px!important;
+  box-shadow:0 16px 34px rgba(90,72,40,.16)!important;
+  padding:14px 16px!important;
+}
+.toast-body.warning{border-left-color:#C9832F!important;}
+.toast-body.error{border-left-color:#C0563C!important;}
+.toast-body.info{border-left-color:var(--is-accent)!important;}
+/* 隐藏英文标题，保留图标与正文 */
+.toast-title-row{display:none!important;}
+.toast-close{margin-left:auto!important;color:var(--is-ink3)!important;}
+.toast-text,.toast-detail,.toast-message{color:var(--is-ink)!important;font-size:13.5px!important;line-height:1.6!important;}
+.toast-icon.warning{color:#C9832F!important;}
+.toast-icon.error{color:#C0563C!important;}
+.toast-icon.info{color:var(--is-accent)!important;}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2047,6 +2084,11 @@ with gr.Blocks(title="Image Studio") as app:
                         label="风格卡片",
                         columns=4, height=560, object_fit="contain",
                         allow_preview=False, show_label=False,
+                        elem_classes=["lib_gallery"],
+                    )
+                    style_grid_empty = gr.Markdown(
+                        "### 🗂 还没有风格素材\n\n在「风格渲染」里生成并保存风格，卡片会出现在这里。",
+                        elem_classes=["lib_empty"], visible=False,
                     )
                 with gr.Group(visible=False) as style_detail_wrap:
                     with gr.Row(elem_classes=["lib_head"]):
@@ -2071,6 +2113,11 @@ with gr.Blocks(title="Image Studio") as app:
                         label="元素 / 角色卡片",
                         columns=4, height=560, object_fit="contain",
                         allow_preview=False, show_label=False,
+                        elem_classes=["lib_gallery"],
+                    )
+                    elem_grid_empty = gr.Markdown(
+                        "### 🎭 还没有元素 / 角色\n\n在「创作工坊 · ②设计」生成定妆图后点「保存到元素库」，卡片会出现在这里。",
+                        elem_classes=["lib_empty"], visible=False,
                     )
                 with gr.Group(visible=False) as elem_detail_wrap:
                     with gr.Row(elem_classes=["lib_head"]):
@@ -2527,15 +2574,18 @@ with gr.Blocks(title="Image Studio") as app:
     # ===== 风格库浏览：打开 / 返回 / 选中 / 采用 =====
     def _open_style_browser():
         items, _ = _build_style_browser_items()
+        has = bool(items)
         return (gr.update(elem_classes=["show-style"]),
-                gr.update(value=items), gr.update(value=None), "",
-                gr.update(visible=True), gr.update(visible=False))
+                gr.update(value=items, visible=has), gr.update(value=None),
+                "" if has else "还没有素材：先去风格渲染生成并保存一张",
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has))
 
     nav_style_btn.click(
         _open_style_browser,
         outputs=[view_switcher, style_browser_gallery,
                  style_browser_index, style_browser_status,
-                 style_grid_wrap, style_detail_wrap],
+                 style_grid_wrap, style_detail_wrap, style_grid_empty],
     )
 
     style_browser_back.click(
@@ -2580,15 +2630,18 @@ with gr.Blocks(title="Image Studio") as app:
     # ===== 元素角色库浏览：打开 / 返回 / 选中 / 采用 =====
     def _open_elem_browser():
         items, _ = _build_elem_browser_items()
+        has = bool(items)
         return (gr.update(elem_classes=["show-elem"]),
-                gr.update(value=items), gr.update(value=None), "",
-                gr.update(visible=True), gr.update(visible=False))
+                gr.update(value=items, visible=has), gr.update(value=None),
+                "" if has else "还没有素材：先去 ②设计 生成并保存一张",
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has))
 
     nav_elem_btn.click(
         _open_elem_browser,
         outputs=[view_switcher, elem_browser_gallery,
                  elem_browser_index, elem_browser_status,
-                 elem_grid_wrap, elem_detail_wrap],
+                 elem_grid_wrap, elem_detail_wrap, elem_grid_empty],
     )
 
     elem_browser_back.click(

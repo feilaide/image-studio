@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v57 · 资产库自适应与提示统一</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6; --line2:#D9D1C2;
+    --ink:#2E3A44; --ink2:#7A8794; --ink3:#A8A294; --accent:#3E8CC9; --accent2:#43A8BE;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-weight:400;line-height:1.7;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 80px}
+  header{padding-bottom:28px;border-bottom:1px solid var(--line2);margin-bottom:40px}
+  .eyebrow{font-size:13px;letter-spacing:.18em;color:var(--ink3);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC",Georgia,serif;font-size:40px;line-height:1.25;margin:0 0 16px;font-weight:700}
+  .sub{color:var(--ink2);font-size:15px;max-width:760px}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:13px;color:var(--ink2)}
+  .chip b{color:var(--ink);font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:30px 30px 26px;margin-bottom:26px;box-shadow:0 12px 26px rgba(90,72,40,.06)}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .num{font-family:"Noto Serif SC",serif;font-size:13px;color:var(--accent);letter-spacing:.12em}
+  h2{font-family:"Noto Serif SC",serif;font-size:23px;margin:0;font-weight:600}
+  .lead{color:var(--ink2);font-size:14.5px;margin:8px 0 20px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  figure{margin:0;background:var(--inner);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:10px 14px;font-size:13px;color:var(--ink2);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink);font-weight:600}
+  .tag{display:inline-block;font-size:11.5px;letter-spacing:.06em;padding:2px 8px;border-radius:999px;margin-right:8px}
+  .tag.before{background:#F3EDE2;color:#8A7346}
+  .tag.after{background:#E8F2FA;color:#2C6E9E}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 4px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--ink2);font-weight:500;font-size:13px;letter-spacing:.02em}
+  td b{font-weight:600}
+  .ok{color:#2F7D5C;font-weight:600}
+  .warn{color:#B07A2E;font-weight:600}
+  .note{background:var(--inner);border:1px dashed var(--line2);border-radius:12px;
+    padding:14px 16px;font-size:13.5px;color:var(--ink2);margin-top:16px}
+  ul{margin:8px 0 0;padding-left:20px;color:var(--ink2);font-size:14.5px}
+  li{margin:6px 0}
+  li b{color:var(--ink);font-weight:600}
+  .stack figure{margin-bottom:16px}
+  footer{color:var(--ink3);font-size:13px;text-align:center;margin-top:36px}
+  @media (max-width:820px){.pair{grid-template-columns:1fr}h1{font-size:30px}.wrap{padding:36px 18px 60px}section{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Image Studio · 阶段 F</div>
+    <h1>资产库不再撑白板，报错不再红脸</h1>
+    <p class="sub">v57 处理四件事：元素库/风格库高度随卡片数量自适应；资产库空态；空输入提示从「双 toast + 红色错误」收敛为一条暖色提醒；Toast 换成米白卡片 + 暖色左边线。</p>
+    <div class="meta">
+      <span class="chip">测试 <b>304 用例 / 303 通过</b></span>
+      <span class="chip">唯一 error：<b>test_style_lab_mock</b>（缺 pytest，历史遗留）</span>
+      <span class="chip">实测视口 <b>1564 / 1200 / 2348</b></span>
+      <span class="chip">验收日期 <b>2026-12-08</b></span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head"><span class="num">F1</span><h2>资产库高度自适应</h2></div>
+    <p class="lead">Gradio 的 Gallery 用内联列数排版：只有 1 张卡时，列宽等于整块容器宽，卡片被拉成 1202px 见方，多余部分裁掉，整页留下 560px 的大白板。改为高度 auto + 上限 560，卡片按 200px 最小宽自动填充。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/VyX1bU8S3o9mJTxe5tjcsHTIn4f" alt="改前：单卡被拉满">
+        <figcaption><span class="tag before">改前</span><b>单卡 1202×1202</b>，容器固定 560，卡片下半截被裁</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/DGZ6bexC7okhzMx4GX8cqMcXnbe" alt="改后：单卡 234 见方">
+        <figcaption><span class="tag after">改后</span><b>单卡 234×234</b>，容器收到 250，状态栏上移 308px</figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>视口</th><th>卡片尺寸</th><th>网格容器</th><th>资产库组高度</th><th>状态栏 y</th></tr>
+      <tr><td>1564 × 811</td><td><b>234 × 234</b></td><td>250</td><td>366</td><td>329（原 637）</td></tr>
+      <tr><td>1200 × 900</td><td><b>249 × 249</b></td><td>265</td><td>381</td><td>344</td></tr>
+      <tr><td>2348 × 1196</td><td><b>216 × 216</b></td><td>232</td><td>348</td><td>311</td></tr>
+    </table>
+    <p class="lead" style="margin-top:18px">连续打开 / 返回三次，三档视口下容器高度、状态栏坐标完全一致，没有二次塌陷。风格库 9 张卡在 1564 宽下排 5 列，总高 492，仍在上限内。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/EqnTbPdGzoZavpxryHDc4yyYn2g" alt="风格库 9 张卡">
+      <figcaption><span class="tag after">改后</span>风格库 9 张：5 列 × 2 行，高度 <b>492</b>（≤560，不出现滚动条）</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">F2</span><h2>资产库空态</h2></div>
+    <p class="lead">素材为空时不再是一片空白 + 一条暗淡的状态字，而是给一张虚线卡片说清「为什么空、去哪儿补」。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/X9qMbTzAToRT50xaGnNczueRnlh" alt="元素库空态">
+      <figcaption><span class="tag after">实测</span>卡片高度 <b>247</b>，标题「还没有元素 / 角色」+ 指引，状态栏同步为「还没有素材：先去 ②设计 生成并保存一张」</figcaption>
+    </figure>
+    <div class="note">验证方式：临时把 <code>elements/.db.json</code> 置空 → 打开库 → 截图与测量 → 立即还原。还原后文件 342 字节、「大飞鼠」记录与图片均完好，库内卡片正常回显。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">F3</span><h2>空输入提示统一</h2></div>
+    <p class="lead">此前一次点击会同时弹两条 toast，状态框还会挂一个红色的「错误」徽标 —— 三个地方说同一句「请先上传图片」。现在只留一条暖色提醒，状态框给一行黄色警示文案，不再触发红色错误态。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/E8g1bWEIso9UGPxELNdcnwH1n2f" alt="改前双 toast">
+        <figcaption><span class="tag before">改前</span>两条 toast 叠加，状态框红底「错误」</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/TL8jbsBbeokgE4x9bmwcMI7mnFg" alt="改后单条暖色 toast">
+        <figcaption><span class="tag after">改后</span>一条 toast + 状态「⚠️ 请先上传图片」，无红色徽标</figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>检查项</th><th>改前</th><th>改后（实测）</th></tr>
+      <tr><td>toast 条数</td><td class="warn">2</td><td class="ok">1</td></tr>
+      <tr><td>状态框文案</td><td class="warn">请先上传图片（红色错误态）</td><td class="ok">⚠️ 请先上传图片</td></tr>
+      <tr><td>页面中「错误」徽标数量</td><td class="warn">1</td><td class="ok">0</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">F4</span><h2>Toast 暖色化</h2></div>
+    <p class="lead">toast 从 Gradio 默认的白色直角卡片，换成与页面同源的米白卡片：暖色左边线区分告警/错误/信息，圆角 14，暖调阴影，英文小标题隐藏。</p>
+    <table>
+      <tr><th>属性</th><th>实测值</th></tr>
+      <tr><td>背景</td><td><b>rgb(255,255,255)</b> + 1px 米色描边</td></tr>
+      <tr><td>左边线</td><td><b>4px rgb(201,131,47)</b>（#C9832F 暖橙）</td></tr>
+      <tr><td>圆角 / 阴影</td><td>14px / 0 16px 34px rgba(90,72,40,.16)</td></tr>
+      <tr><td>英文标题行</td><td class="ok">display: none</td></tr>
+      <tr><td>正文</td><td>13.5px / 行高 1.6 / --is-ink</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">回归</span><h2>测试与已知项</h2></div>
+    <ul>
+      <li><b>304 用例 / 303 通过</b>；唯一 error 仍是 <b>test_style_lab_mock</b>（环境缺 pytest，历史遗留，不修）。</li>
+      <li>新增 <b>tests/test_layout_v57.py</b>：5 条静态断言覆盖 CSS 规则、两个 Gallery 的 class、空态接线、两处校验改造、toast 样式。</li>
+      <li><b>③合成</b>仍保留 1 处 <code>raise gr.Error</code>：该回调只有提示词输出、没有状态框，文案无处承载，暂不收敛。</li>
+      <li>本轮未动 Gallery 的 columns / height 参数，全部用 CSS 解决；复用 <code>:has()</code> 兜底 Gradio 双层容器。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">Next</span><h2>下一阶段（G）要收的口子</h2></div>
+    <ul>
+      <li><b>④成品左列 349px 空白</b>：左列内容止于 y≈472，外层卡到 821；状态卡可拉伸填满。</li>
+      <li><b>按钮文案换行</b>：「↩️ 送回调色（载入智能调色）」在 200px 宽里折成两行，高 50（其他按钮 40）。</li>
+      <li><b>风格创作第二行右列</b>：底部仍有约 97px 空白，与左列不齐。</li>
+      <li><b>Toast 图标独占一行</b>：图标与文字应当同一行垂直居中。</li>
+    </ul>
+  </section>
+
+  <footer>Image Studio · 阶段 F 验收报告 · v51→v57 累计改动均已完成回归</footer>
+</div>
+</body>
+</html>
