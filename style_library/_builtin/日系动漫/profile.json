@@ -14,9 +14,12 @@
     "mood": []
   },
   "style_prompt": "日系动漫风格，新海诚式的清新光影，色彩柔和明亮，画面细腻通透，带有手绘感的线条边缘，整体氛围温馨治愈",
-  "reference_filenames": [],
+  "reference_filenames": [
+    "refs/001.jpg",
+    "refs/002.jpg"
+  ],
   "source": "migrated",
   "created_at": "2026-11-28T13:13:45",
-  "updated_at": "2026-11-28T13:13:45",
-  "version": 1
+  "updated_at": "2026-12-09T16:36:16",
+  "version": 2
 }

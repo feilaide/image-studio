@@ -67,8 +67,13 @@ class TestBrowserData(unittest.TestCase):
         for media, caption in items:
             self.assertTrue(media)
             self.assertIsInstance(caption, str)
-        # 首个内置风格无参考图，使用占位图
-        self.assertIn("placeholder_asset.png", items[0][0])
+        # 封面必须指向真实文件：有参考图时用 refs[0]，没有才回落占位图
+        first = items[0][0]
+        self.assertTrue(os.path.exists(first), first)
+        self.assertTrue(
+            "placeholder_asset.png" in first or os.sep + "refs" + os.sep in first,
+            first,
+        )
 
     def test_elem_browser_items(self):
         items, meta = app._build_elem_browser_items()
