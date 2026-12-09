@@ -231,6 +231,19 @@ def _import_element(img, name, description):
     return f"✅ 已导入元素：{name}", True
 
 
+def _delete_element_safe(name):
+    """删除元素：返回 (状态文案, 是否成功)。找不到或写入失败都不抛异常。"""
+    if not name:
+        return "⚠️ 删除失败：元素不存在", False
+    try:
+        ok = elements.delete_element(name)
+    except Exception as e:
+        return f"❌ 删除失败：{e}", False
+    if not ok:
+        return "⚠️ 删除失败：元素不存在", False
+    return f"🗑 已删除元素：{name}", True
+
+
 # —— 设计区辅助函数 ——
 
 def _gr_files_to_pil_list(files) -> list[Image.Image]:
@@ -2375,6 +2388,15 @@ with gr.Blocks(title="Image Studio") as app:
                         elem_classes=["lib_detail_img"],
                     )
                     elem_detail_desc = gr.Markdown("暂无说明", elem_classes=["sec_note"])
+                    with gr.Row():
+                        elem_delete_btn = gr.Button("🗑 删除元素", variant="stop", scale=0)
+                    with gr.Group(visible=False, elem_classes=["elem_confirm_row"]) as elem_delete_confirm_row:
+                        elem_delete_confirm_text = gr.Markdown(
+                            "确认删除？", elem_classes=["sec_note"],
+                        )
+                        with gr.Row():
+                            elem_delete_confirm_btn = gr.Button("确认删除", variant="stop", scale=0)
+                            elem_delete_cancel_btn = gr.Button("取消", variant="secondary", scale=0)
                 elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                  interactive=False)
 
@@ -2885,6 +2907,8 @@ with gr.Blocks(title="Image Studio") as app:
     # —— 资产库专属浏览视图（组件始终挂载，仅切换 view_switcher 的 class 控制显隐）——
     style_browser_index = gr.State(value=None)
     elem_browser_index = gr.State(value=None)
+    elem_delete_pending = gr.State(value=None)
+    elem_delete_timer = gr.Timer(4, active=False)
 
     # ===== 风格库浏览：打开 / 返回 / 选中 / 采用 =====
     def _open_style_browser():
@@ -3110,8 +3134,19 @@ with gr.Blocks(title="Image Studio") as app:
     )
 
     # ===== 元素导入：展开 / 保存 / 取消 =====
+    def _open_elem_import():
+        """详情页点导入时先回总览，避免面板叠在详情上方。"""
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(visible=True), gr.update(visible=True),
+                gr.update(visible=False), None,
+                gr.update(value=items, visible=has),
+                gr.update(visible=not has))
+
     elem_import_btn.click(
-        lambda: gr.update(visible=True), outputs=[elem_import_panel],
+        _open_elem_import,
+        outputs=[elem_import_panel, elem_grid_wrap, elem_detail_wrap,
+                 elem_browser_index, elem_browser_gallery, elem_grid_empty],
     )
     elem_import_cancel.click(
         lambda: gr.update(visible=False), outputs=[elem_import_panel],
@@ -3155,10 +3190,86 @@ with gr.Blocks(title="Image Studio") as app:
                  elem_grid_wrap, elem_detail_wrap,
                  elem_detail_image, elem_detail_title, elem_detail_desc],
     )
+    # 切换卡片时复位删除确认（独立事件，保持既有 select outputs 契约不变）
+    elem_browser_gallery.select(
+        lambda: (gr.update(visible=False), gr.update(value="🗑 删除元素"),
+                 None, gr.update(active=False), gr.update(value="")),
+        outputs=[elem_delete_confirm_row, elem_delete_btn,
+                 elem_delete_pending, elem_delete_timer, elem_delete_confirm_text],
+    )
+
+    # ===== 元素删除：两步确认 / 超时复位 / 取消 =====
+    _elem_delete_outputs = [
+        elem_delete_confirm_row, elem_delete_btn, elem_delete_pending,
+        elem_delete_timer, elem_delete_confirm_text, elem_browser_status,
+        elem_browser_gallery, elem_browser_index, elem_grid_wrap,
+        elem_detail_wrap, elem_grid_empty,
+    ]
+
+    def _elem_delete_reset():
+        return (gr.update(visible=False), gr.update(value="🗑 删除元素"),
+                None, gr.update(active=False), gr.update(value=""))
+
+    def _elem_delete_stage(idx, pending):
+        """第一次点删除：只展开确认条，不删文件。"""
+        if idx is None:
+            return (*_elem_delete_reset(), "⚠️ 请先点击一张卡片",
+                    gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+        _, meta = _build_elem_browser_items()
+        if idx >= len(meta) or meta[idx]["kind"] != "element":
+            return (*_elem_delete_reset(), "⚠️ 只能删除元素，角色请在角色管理中处理",
+                    gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+        m = meta[idx]
+        return (gr.update(visible=True), gr.update(value="再次点击确认删除"),
+                m["name"], gr.update(active=True),
+                gr.update(value=f"确认删除「{m['name']}」？"),
+                "⚠️ 再点一次确认删除",
+                gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+
+    def _elem_delete_commit(name):
+        status, ok = _delete_element_safe(name)
+        if not ok:
+            return (*_elem_delete_reset(), status,
+                    gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(visible=False), gr.update(value="🗑 删除元素"),
+                None, gr.update(active=False), gr.update(value=""), status,
+                gr.update(value=items, visible=has), None,
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has))
+
+    def _elem_delete_click(idx, pending):
+        if pending is None:
+            return _elem_delete_stage(idx, pending)
+        return _elem_delete_commit(pending)
+
+    elem_delete_btn.click(
+        _elem_delete_click,
+        inputs=[elem_browser_index, elem_delete_pending],
+        outputs=_elem_delete_outputs,
+    )
+    elem_delete_confirm_btn.click(
+        _elem_delete_commit,
+        inputs=[elem_delete_pending],
+        outputs=_elem_delete_outputs,
+    )
+    elem_delete_cancel_btn.click(
+        _elem_delete_reset,
+        outputs=_elem_delete_outputs[:5],
+    )
+    elem_delete_timer.tick(
+        _elem_delete_reset,
+        outputs=_elem_delete_outputs[:5],
+    )
 
     elem_detail_back.click(
-        lambda: (gr.update(visible=True), gr.update(visible=False)),
-        outputs=[elem_grid_wrap, elem_detail_wrap],
+        lambda: (gr.update(visible=True), gr.update(visible=False),
+                 gr.update(visible=False), gr.update(value="🗑 删除元素"),
+                 None, gr.update(active=False), gr.update(value="")),
+        outputs=[elem_grid_wrap, elem_detail_wrap, elem_delete_confirm_row,
+                 elem_delete_btn, elem_delete_pending, elem_delete_timer,
+                 elem_delete_confirm_text],
     )
 
     def _apply_elem_browser(idx, current_elem_names):
