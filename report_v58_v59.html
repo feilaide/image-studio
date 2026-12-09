@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v58–v59 · ④成品与风格创作配平</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6; --line2:#D9D1C2;
+    --ink:#2E3A44; --ink2:#7A8794; --ink3:#A8A294; --accent:#3E8CC9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.7}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 80px}
+  header{padding-bottom:28px;border-bottom:1px solid var(--line2);margin-bottom:40px}
+  .eyebrow{font-size:13px;letter-spacing:.18em;color:var(--ink3);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC",Georgia,serif;font-size:40px;line-height:1.25;margin:0 0 16px;font-weight:700}
+  .sub{color:var(--ink2);font-size:15px;max-width:780px}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:13px;color:var(--ink2)}
+  .chip b{color:var(--ink);font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:30px 30px 26px;margin-bottom:26px;box-shadow:0 12px 26px rgba(90,72,40,.06)}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .num{font-family:"Noto Serif SC",serif;font-size:13px;color:var(--accent);letter-spacing:.12em}
+  h2{font-family:"Noto Serif SC",serif;font-size:23px;margin:0;font-weight:600}
+  .lead{color:var(--ink2);font-size:14.5px;margin:8px 0 20px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  figure{margin:0;background:var(--inner);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:10px 14px;font-size:13px;color:var(--ink2);border-top:1px solid var(--line)}
+  .tag{display:inline-block;font-size:11.5px;letter-spacing:.06em;padding:2px 8px;border-radius:999px;margin-right:8px}
+  .tag.before{background:#F3EDE2;color:#8A7346}
+  .tag.after{background:#E8F2FA;color:#2C6E9E}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 4px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--ink2);font-weight:500;font-size:13px}
+  td b{font-weight:600}
+  .ok{color:#2F7D5C;font-weight:600}
+  .warn{color:#B07A2E;font-weight:600}
+  .note{background:var(--inner);border:1px dashed var(--line2);border-radius:12px;
+    padding:14px 16px;font-size:13.5px;color:var(--ink2);margin-top:16px}
+  ul{margin:8px 0 0;padding-left:20px;color:var(--ink2);font-size:14.5px}
+  li{margin:6px 0}
+  li b{color:var(--ink);font-weight:600}
+  footer{color:var(--ink3);font-size:13px;text-align:center;margin-top:36px}
+  @media (max-width:820px){.pair{grid-template-columns:1fr}h1{font-size:30px}.wrap{padding:36px 18px 60px}section{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Image Studio · 阶段 G</div>
+    <h1>空白不再搬家，按钮不再折行</h1>
+    <p class="sub">这张报告里的数字都换了一种量法：不看列容器多高，只看「列里最后一个可见块的底边」。第一轮量容器时两列都是 389，看着齐，其实右边内容早就断了 54 和 98 像素。</p>
+    <div class="meta">
+      <span class="chip">测试 <b>314 用例 / 313 通过</b></span>
+      <span class="chip">三档视口 <b>1564 / 1200 / 2348</b></span>
+      <span class="chip">提交 <b>12f65ae · 312f87b</b></span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head"><span class="num">G1</span><h2>④成品：空白从左边挪到右边，再消掉</h2></div>
+    <p class="lead">第一版把四个动作按钮塞进左列、状态框拉伸，左列填满了，但右列预览还钉死在 560，卡片底部立刻露出 151px 白。这一版让预览块吃掉整个右列高度（空态虚线框一起变高，有图时仍按 contain 居中）。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/J7oobZY0woeBFQxhNr7cxU11nfb" alt="改前：左列空白 349">
+        <figcaption><span class="tag before">G 阶段起点</span>左列止于 472，卡片到 818，<b>空白 349</b></figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/CE9KbyZ6coXoaKxySlLc43fJneb" alt="改后：两列齐底">
+        <figcaption><span class="tag after">v59</span>左右两列内容底 <b>816</b>，卡片底 818，差 <b>2px</b></figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>视口</th><th>预览块高</th><th>左列内容底</th><th>右列内容底</th><th>卡片底</th><th>差</th></tr>
+      <tr><td>1200</td><td>709</td><td>816</td><td>816</td><td>818</td><td class="ok">2</td></tr>
+      <tr><td>1564</td><td>709</td><td>816</td><td>816</td><td>818</td><td class="ok">2</td></tr>
+      <tr><td>2348</td><td>709</td><td>816</td><td>816</td><td>818</td><td class="ok">2</td></tr>
+    </table>
+    <p class="lead" style="margin-top:18px">有图状态单独验了一遍：4096×3072 的图放进 850×703 的框里按 contain 显示，无拉伸、无裁切，状态栏同步显示「✅ 预览中（第 1 轮）」。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/VQXVbcXqAoK5XuxGdAbcoaZ0n4f" alt="有图状态">
+      <figcaption><span class="tag after">实测</span>预览填满右列，图片比例保持不变</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">G2</span><h2>我的风格创作：两行内容底边对齐</h2></div>
+    <p class="lead">上一版只把列容器拉成等高，内容仍停在半空。真正的毛病是 <code>margin-top:auto</code> 挂在了 <code>.child_status</code> 上，而它的父级是 <code>.form</code>，auto 边距只在 form 内部生效，推不到列底。这一版把 auto 挪到列的直接子项，并让「风格 Prompt」卡吃满第一行的剩余高度。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/IJdjbM9duoZ0yzxI9bRc5OI5n0d" alt="改前两行">
+        <figcaption><span class="tag before">改前</span>右列底部分别空 <b>54 / 98</b>，状态框悬在半空</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Xwurb1x7tokkX3x2tVqcWL8MnEh" alt="改后两行">
+        <figcaption><span class="tag after">改后</span>两行内容底 <b>1202 / 1784</b>，与左列完全齐平</figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>视口</th><th>第一行 左/右</th><th>第二行 左/右</th><th>上传区</th></tr>
+      <tr><td>1200</td><td>1257 / 1257</td><td>1839 / 1839</td><td>123</td></tr>
+      <tr><td>1564</td><td>1202 / 1202</td><td>1784 / 1784</td><td>123</td></tr>
+      <tr><td>2348</td><td>1202 / 1202</td><td>1784 / 1784</td><td>123</td></tr>
+    </table>
+    <div class="note">上传区没有被拉高（仍 123），「可多选，1~n 张参考图」保持单行 22px；风格 Prompt 卡从 138 长到 192，textarea 跟着变高，最少保留 3 行。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">G3</span><h2>Toast：图标回到文字旁边</h2></div>
+    <p class="lead">原来 warning 图标独占一行，正文掉到第二行，一条提示占了 127px，像块告示牌。改成三列网格（图标 / 正文 / 关闭）后，高度降到 71，图标与首行文字中心偏差 0。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ERSzbsF7IoRSBkx3jvPc7bgvnTc" alt="改前 toast">
+        <figcaption><span class="tag before">改前</span>图标一行、文字一行，高 127</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/PJZ6bXudQoWLQAxw65WcS0PHn1g" alt="改后 toast">
+        <figcaption><span class="tag after">改后</span>同行排列，间距 10px，高 71</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">G4</span><h2>按钮：从两行回到一行</h2></div>
+    <p class="lead">「↩️ 送回调色（载入智能调色）」在 200px 宽里折成两行，高 50，比同伴高出一截。文案收成「↩️ 送回调色」，全站按钮加 nowrap，四个动作按钮统一 40 高、通栏宽度。</p>
+    <table>
+      <tr><th>按钮</th><th>改前</th><th>改后</th></tr>
+      <tr><td>↩️ 送回调色</td><td class="warn">200 × 50（两行）</td><td class="ok">367 × 40（单行）</td></tr>
+      <tr><td>提交修改 / 定稿 / 保存</td><td>72–109 × 40</td><td class="ok">367 × 40（通栏）</td></tr>
+      <tr><td>全站文字按钮</td><td>—</td><td class="ok">最高 43，无折行</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">回归</span><h2>测试与踩坑</h2></div>
+    <ul>
+      <li><b>314 用例 / 313 通过</b>，唯一 error 仍是缺 pytest 的 <b>test_style_lab_mock</b>。</li>
+      <li>第一轮 v58 自称「两行 0 差」，实际量的是列容器；<b>这一轮改成量内容底边</b>才暴露 54 / 98。</li>
+      <li>④成品第一版把空白从左边挪到右边，第二版让预览块 <code>flex:1</code> 才真正合上。</li>
+      <li>四个动作按钮搬进左列后，<code>💾 保存图片</code> 功能链路复测正常（无图时提示「请先生成梗图再保存」）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">Next</span><h2>下一阶段候选</h2></div>
+    <ul>
+      <li><b>③合成空态</b>：元素缩略图 0 张时仍占 200px 空框，与资产库空态风格不统一。</li>
+      <li><b>③合成提示落点</b>：整体生成总提示词失败仍走 <code>raise gr.Error</code>，该 Tab 没有状态行可落文案。</li>
+      <li><b>防连点</b>：生成类按钮点击后不置灰，容易重复触发计费接口。</li>
+    </ul>
+  </section>
+
+  <footer>Image Studio · 阶段 G 验收报告 · v58 → v59</footer>
+</div>
+</body>
+</html>
