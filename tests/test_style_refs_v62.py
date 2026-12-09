@@ -104,7 +104,7 @@ class TestStyleRefsV62(unittest.TestCase):
     def test_style_detail_refs_ui(self):
         self.assertIn('style_refs_row', SRC)
         self.assertIn("style_refs_gallery = gr.Gallery(", SRC)
-        self.assertIn("style_refs_count, style_refs_gallery, style_refs_row]", SRC)
+        self.assertIn("style_refs_count, style_refs_gallery, style_refs_row,\n                 style_ref_picker, style_ref_manage_row]", SRC)
 
     def test_works_empty_single_dashed(self):
         self.assertIn("#works_view .gr-group:has(.lib_empty){", SRC)

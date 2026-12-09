@@ -429,7 +429,27 @@ def delete_style(name: str) -> None:
         shutil.rmtree(dir_path, ignore_errors=True)
 
 
-def add_reference(name: str, pil_image: Image.Image) -> dict:
+def _normalize_ref_rel(rel_path: str) -> str:
+    """只接受 refs/<文件名>，拒绝目录穿越与多级路径。"""
+    rel = Path(str(rel_path))
+    if rel.parent != Path("refs") or rel.name in ("", ".", ".."):
+        raise StyleLabError(f"非法参考图路径：{rel_path}")
+    return f"refs/{rel.name}"
+
+
+def _dedupe_refs(refs: list) -> list[str]:
+    """参考图列表去重（保持首次出现顺序）。"""
+    seen = set()
+    out = []
+    for r in refs or []:
+        s = str(r)
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def add_reference(name: str, pil_image: Image.Image, max_refs: int | None = None) -> dict:
     """给已存在风格追加一张参考图（按编号），更新 reference_filenames。"""
     ensure_lab()
     found = _find_style_dir(name)
@@ -441,19 +461,79 @@ def add_reference(name: str, pil_image: Image.Image) -> dict:
     refs_dir = dir_path / "refs"
     refs_dir.mkdir(parents=True, exist_ok=True)
 
-    # 算出下一个编号
-    existing = profile.get("reference_filenames", []) or []
+    existing = _dedupe_refs(profile.get("reference_filenames", []) or [])
+    if max_refs is not None and len(existing) >= max_refs:
+        raise StyleLabError(f"每个风格最多 {max_refs} 张参考图")
+
+    # 算出下一个编号：同时考虑 profile 与磁盘上已有文件，避免同名覆盖
     max_index = 0
     for rel in existing:
         m = re.search(r"(\d+)", Path(rel).name)
         if m:
             max_index = max(max_index, int(m.group(1)))
+    try:
+        for f in refs_dir.iterdir():
+            m = re.search(r"(\d+)", f.stem)
+            if m:
+                max_index = max(max_index, int(m.group(1)))
+    except OSError:
+        pass
     new_index = max_index + 1
 
     rel_path = _save_reference(pil_image, refs_dir, new_index)
     existing.append(rel_path)
-    profile["reference_filenames"] = existing
+    profile["reference_filenames"] = _dedupe_refs(existing)
     profile["updated_at"] = _now_iso()
+    profile["version"] = int(profile.get("version", 1)) + 1
+    _save_profile(dir_path, profile)
+    return profile
+
+
+def remove_reference(name: str, rel_path: str) -> dict:
+    """删除一张参考图：文件不存在也继续，仅要求 profile 条目存在。"""
+    ensure_lab()
+    found = _find_style_dir(name)
+    if found is None:
+        raise StyleLabError(f"风格「{name}」不存在")
+    type_, dir_path = found
+    rel = _normalize_ref_rel(rel_path)
+    profile = _load_profile(dir_path)
+    refs = _dedupe_refs(profile.get("reference_filenames", []) or [])
+    if rel not in refs:
+        raise StyleLabError(f"参考图不存在：{rel_path}")
+
+    refs = [r for r in refs if r != rel]
+    p = dir_path / rel
+    try:
+        if p.is_file():
+            p.unlink()
+    except OSError:
+        pass
+
+    profile["reference_filenames"] = refs
+    profile["updated_at"] = _now_iso()
+    profile["version"] = int(profile.get("version", 1)) + 1
+    _save_profile(dir_path, profile)
+    return profile
+
+
+def set_cover_reference(name: str, rel_path: str) -> dict:
+    """把指定参考图移到 reference_filenames 第一位（封面）。"""
+    ensure_lab()
+    found = _find_style_dir(name)
+    if found is None:
+        raise StyleLabError(f"风格「{name}」不存在")
+    type_, dir_path = found
+    rel = _normalize_ref_rel(rel_path)
+    profile = _load_profile(dir_path)
+    refs = _dedupe_refs(profile.get("reference_filenames", []) or [])
+    if rel not in refs:
+        raise StyleLabError(f"参考图不存在：{rel_path}")
+
+    refs = [rel] + [r for r in refs if r != rel]
+    profile["reference_filenames"] = refs
+    profile["updated_at"] = _now_iso()
+    profile["version"] = int(profile.get("version", 1)) + 1
     _save_profile(dir_path, profile)
     return profile
 

@@ -509,6 +509,9 @@ def _elem_multiselect_gallery(names: list[str]) -> list[Image.Image]:
 # 资产浏览：无参考图项统一使用的占位图
 PLACEHOLDER_ASSET = str(BASE_DIR / "assets" / "placeholder_asset.png")
 
+# 每个风格允许的参考图上限（渲染仍只取前 2 张）
+MAX_STYLE_REFS = 6
+
 
 def _build_style_browser_items():
     """风格库浏览：返回 (Gallery items, 风格名顺序列表)。
@@ -2274,6 +2277,18 @@ with gr.Blocks(title="Image Studio") as app:
                             allow_preview=False, show_label=False, interactive=False,
                             elem_classes=["style_refs_gallery"],
                         )
+                    with gr.Row():
+                        style_ref_files = gr.Files(
+                            label="添加参考图（可多选）", file_types=["image"],
+                            file_count="multiple", type="filepath", scale=2,
+                        )
+                        style_ref_add_btn = gr.Button("➕ 添加到当前风格", variant="secondary", scale=0)
+                    with gr.Row(visible=False) as style_ref_manage_row:
+                        style_ref_picker = gr.Dropdown(
+                            label="参考图", choices=[], value=None, scale=2,
+                        )
+                        style_ref_cover_btn = gr.Button("🖼 设为封面", variant="secondary", scale=0)
+                        style_ref_del_btn = gr.Button("🗑 删除所选", variant="secondary", scale=0)
                 style_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                   interactive=False)
 
@@ -2850,6 +2865,8 @@ with gr.Blocks(title="Image Studio") as app:
                 gr.update(value=items[i][0]), f"### 🎨 {names[i]}",
                 f"参考图 {len(refs)} 张",
                 gr.update(value=thumbs, visible=has_refs),
+                gr.update(visible=has_refs),
+                gr.update(choices=[(p.name, f"refs/{p.name}") for p in refs], value=None),
                 gr.update(visible=has_refs))
 
     style_browser_gallery.select(
@@ -2857,7 +2874,141 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[style_browser_index, style_browser_status,
                  style_grid_wrap, style_detail_wrap,
                  style_detail_image, style_detail_title,
-                 style_refs_count, style_refs_gallery, style_refs_row],
+                 style_refs_count, style_refs_gallery, style_refs_row,
+                 style_ref_picker, style_ref_manage_row],
+    )
+
+    # ===== 风格参考图管理：添加 / 删除 / 设为封面 =====
+    style_ref_pending = gr.State(value=None)
+    style_ref_timer = gr.Timer(4, active=False)
+    _ref_outputs = [style_browser_status, style_refs_count, style_refs_gallery,
+                    style_refs_row, style_ref_picker, style_ref_manage_row,
+                    style_browser_gallery, style_detail_image, style_dropdown,
+                    style_ref_del_btn, style_ref_pending, style_ref_timer,
+                    style_ref_files]
+
+    def _current_style_name(idx):
+        items, names = _build_style_browser_items()
+        if idx is None or idx < 0 or idx >= len(names):
+            return None
+        return names[idx]
+
+    def _style_dd_choices():
+        return [(style_lab.indented_name(s), s["name"]) for s in style_lab.list_styles()]
+
+    def _refs_refresh(name, status_text, dd_value):
+        refs = style_lab.get_style_refs(name)
+        total = len(refs)
+        thumbs = [(str(p), p.name) for p in refs[:3]]
+        items, names = _build_style_browser_items()
+        cover = items[names.index(name)][0] if name in names else PLACEHOLDER_ASSET
+        has = total > 0
+        return (status_text,
+                f"参考图 {total} 张",
+                gr.update(value=thumbs, visible=has),
+                gr.update(visible=has),
+                gr.update(choices=[(p.name, f"refs/{p.name}") for p in refs], value=None),
+                gr.update(visible=has),
+                gr.update(value=items),
+                gr.update(value=cover),
+                gr.update(choices=_style_dd_choices(), value=dd_value or name),
+                gr.update(value="🗑 删除所选"),
+                None,
+                gr.update(active=False),
+                gr.update(value=None))
+
+    def _refs_warn(text):
+        return (text,) + tuple(gr.update() for _ in range(12))
+
+    def _style_refs_add(idx, files, dd_value):
+        name = _current_style_name(idx)
+        if name is None:
+            gr.Warning("⚠️ 请先选择一个风格")
+            return _refs_warn("⚠️ 请先选择一个风格")
+        if not files:
+            gr.Warning("⚠️ 请先选择图片")
+            return _refs_warn("⚠️ 请先选择图片")
+        current = len(style_lab.get_style_refs(name))
+        if current >= MAX_STYLE_REFS:
+            gr.Warning(f"⚠️ 每个风格最多 {MAX_STYLE_REFS} 张参考图")
+            return _refs_refresh(name, f"⚠️ 每个风格最多 {MAX_STYLE_REFS} 张参考图", dd_value)
+        added = 0
+        skipped = 0
+        for f in files:
+            if len(style_lab.get_style_refs(name)) >= MAX_STYLE_REFS:
+                break
+            path = getattr(f, "path", f)
+            try:
+                im = Image.open(path).convert("RGB")
+            except Exception:
+                skipped += 1
+                continue
+            try:
+                style_lab.add_reference(name, im, max_refs=MAX_STYLE_REFS)
+                added += 1
+            except style_lab.StyleLabError:
+                skipped += 1
+        total = len(style_lab.get_style_refs(name))
+        text = f"✅ 已添加 {added} 张参考图（共 {total} 张）"
+        if skipped:
+            text += f"，跳过 {skipped} 张"
+        return _refs_refresh(name, text, dd_value)
+
+    def _style_refs_cover(idx, picker, dd_value):
+        name = _current_style_name(idx)
+        if name is None:
+            gr.Warning("⚠️ 请先选择一个风格")
+            return _refs_warn("⚠️ 请先选择一个风格")
+        if not picker:
+            return _refs_warn("⚠️ 请先选择一张参考图")
+        try:
+            style_lab.set_cover_reference(name, picker)
+        except style_lab.StyleLabError as e:
+            return _refs_refresh(name, f"❌ 设为封面失败：{e}", dd_value)
+        return _refs_refresh(name, f"✅ 已设为封面：{Path(picker).name}", dd_value)
+
+    def _style_refs_delete(idx, picker, pending, dd_value):
+        name = _current_style_name(idx)
+        if name is None:
+            gr.Warning("⚠️ 请先选择一个风格")
+            return _refs_warn("⚠️ 请先选择一个风格")
+        if not picker:
+            return _refs_warn("⚠️ 请先选择一张参考图")
+        token = f"{name}|{picker}"
+        if pending == token:
+            try:
+                style_lab.remove_reference(name, picker)
+            except style_lab.StyleLabError as e:
+                return _refs_refresh(name, f"❌ 删除失败：{e}", dd_value)
+            return _refs_refresh(name, f"✅ 已删除参考图：{Path(picker).name}", dd_value)
+        gr.Warning("⚠️ 再点一次确认删除")
+        return ("⚠️ 再点一次确认删除",
+                gr.update(), gr.update(), gr.update(), gr.update(), gr.update(),
+                gr.update(), gr.update(), gr.update(),
+                gr.update(value="⚠️ 再点一次确认删除"),
+                token, gr.update(active=True), gr.update())
+
+    def _reset_style_ref_delete():
+        return gr.update(value="🗑 删除所选"), None, gr.update(active=False)
+
+    style_ref_add_btn.click(
+        _style_refs_add,
+        inputs=[style_browser_index, style_ref_files, style_dropdown],
+        outputs=_ref_outputs,
+    )
+    style_ref_cover_btn.click(
+        _style_refs_cover,
+        inputs=[style_browser_index, style_ref_picker, style_dropdown],
+        outputs=_ref_outputs,
+    )
+    style_ref_del_btn.click(
+        _style_refs_delete,
+        inputs=[style_browser_index, style_ref_picker, style_ref_pending, style_dropdown],
+        outputs=_ref_outputs,
+    )
+    style_ref_timer.tick(
+        _reset_style_ref_delete,
+        outputs=[style_ref_del_btn, style_ref_pending, style_ref_timer],
     )
 
     style_detail_back.click(

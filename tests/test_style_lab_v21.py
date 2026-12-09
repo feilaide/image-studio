@@ -381,10 +381,10 @@ class TestFeedbackAndRefine(_IsolatedTest):
             sl.extract_style_from_images("提炼测试", "d", [_mkimg("r"), _mkimg("g")])
         p_before = sl.get_style("提炼测试")
         old_prompt = p_before["style_prompt"]
-        old_version = p_before["version"]
-        # 反哺几张
+        # 反哺几张（add_reference 会累加 version）
         for _ in range(3):
             sl.feedback_image("提炼测试", _mkimg("b"))
+        old_version = sl.get_style("提炼测试")["version"]
         # 重新提炼
         new_json = json.loads(AI_GOOD_EXTRACT)
         new_json["style_prompt"] = old_prompt + "【提炼追加】"
