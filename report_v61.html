@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v61 · 作品库：能翻、能看、能删、能回炉</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6; --line2:#D9D1C2;
+    --ink:#2E3A44; --ink2:#7A8794; --ink3:#A8A294; --accent:#3E8CC9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.7}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 80px}
+  header{padding-bottom:28px;border-bottom:1px solid var(--line2);margin-bottom:40px}
+  .eyebrow{font-size:13px;letter-spacing:.18em;color:var(--ink3);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC",Georgia,serif;font-size:40px;line-height:1.25;margin:0 0 16px;font-weight:700}
+  .sub{color:var(--ink2);font-size:15px;max-width:780px}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:13px;color:var(--ink2)}
+  .chip b{color:var(--ink);font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:30px 30px 26px;margin-bottom:26px;box-shadow:0 12px 26px rgba(90,72,40,.06)}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .num{font-family:"Noto Serif SC",serif;font-size:13px;color:var(--accent);letter-spacing:.12em}
+  h2{font-family:"Noto Serif SC",serif;font-size:23px;margin:0;font-weight:600}
+  .lead{color:var(--ink2);font-size:14.5px;margin:8px 0 20px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  figure{margin:0;background:var(--inner);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:10px 14px;font-size:13px;color:var(--ink2);border-top:1px solid var(--line)}
+  .tag{display:inline-block;font-size:11.5px;letter-spacing:.06em;padding:2px 8px;border-radius:999px;margin-right:8px}
+  .tag.before{background:#F3EDE2;color:#8A7346}
+  .tag.after{background:#E8F2FA;color:#2C6E9E}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 4px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--ink2);font-weight:500;font-size:13px}
+  td b{font-weight:600}
+  .ok{color:#2F7D5C;font-weight:600}
+  .warn{color:#B07A2E;font-weight:600}
+  .note{background:var(--inner);border:1px dashed var(--line2);border-radius:12px;
+    padding:14px 16px;font-size:13.5px;color:var(--ink2);margin-top:16px}
+  ul{margin:8px 0 0;padding-left:20px;color:var(--ink2);font-size:14.5px}
+  li{margin:6px 0}
+  li b{color:var(--ink);font-weight:600}
+  footer{color:var(--ink3);font-size:13px;text-align:center;margin-top:36px}
+  @media (max-width:820px){.pair{grid-template-columns:1fr}h1{font-size:30px}.wrap{padding:36px 18px 60px}section{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Image Studio · 阶段 I</div>
+    <h1>作品，终于能在界面里翻、看、删、回炉</h1>
+    <p class="sub">outputs 里已经躺了一堆图，但之前只能靠「保存结果」那一行文件名去找。这一阶段补上作品库：侧栏入口、四列网格、点开看详情、一键送回调色、两步确认删除；空的目录也有话说。</p>
+    <div class="meta">
+      <span class="chip">测试 <b>325 用例 / 324 通过</b></span>
+      <span class="chip">真实作品 <b>17 张</b></span>
+      <span class="chip">提交 <b>b9e6dac</b></span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head"><span class="num">I1 · I2</span><h2>侧栏多了一个入口，点开就是一整面图</h2></div>
+    <p class="lead">「风格库 / 元素角色库」下面接上「🖼 作品库」。打开后主区切到总览：标题行左边「← 返回」，右边「共 N 张」，下面是和资产库同款的网格，高度到 560 封顶、内部滚动。文件名以 <code>_</code> 开头的测试图不进列表，也不许删。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/DJdObMOfUoTX1wxPnyccrXeBnCc" alt="作品库网格">
+      <figcaption><span class="tag after">实测</span>20 张卡（17 张真实作品 + 3 张自建测试图），卡片 234×234，网格 560 高、内部滚动；第一行三张就是本轮测试图</figcaption>
+    </figure>
+    <table>
+      <tr><th>检查项</th><th>实测</th><th>结论</th></tr>
+      <tr><td>计数</td><td>「共 20 张」，与目录内可见图片数一致</td><td class="ok">对得上</td></tr>
+      <tr><td>排序</td><td>按 mtime 倒序，最新保存的排最前</td><td class="ok">符合预期</td></tr>
+      <tr><td>卡片尺寸 / 网格高度</td><td>234×234 / 560（上限触发滚动）</td><td class="ok">不塌不撑</td></tr>
+      <tr><td><code>_</code> 前缀测试图</td><td>新建 <code>_v61_hidden.jpg</code> 后列表内搜不到</td><td class="ok">隐藏生效</td></tr>
+      <tr><td>非图片 / 无后缀</td><td><code>.json</code>、<code>.gitkeep</code> 均不出现</td><td class="ok">后缀白名单生效</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">I3</span><h2>点开一张：大图 + 两行硬信息</h2></div>
+    <p class="lead">卡片点开进详情：上排「← 返回总览」和文件名，中间是限高 520 的大图，下面两行分别是文件名和「时间 · 尺寸 · 大小」。底部两个按钮：「↩️ 送回调色」和「🗑 删除」。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/TJxybkAAgopnI8xs633cpKq4nhb" alt="作品详情">
+      <figcaption><span class="tag after">实测</span>400×300 测试图，元信息读作「2026-12-09 16:19 · 400×300 · 2 KB」；「送回调色」把图带回智能调色，1 秒内完成</figcaption>
+    </figure>
+    <table>
+      <tr><th>动作</th><th>结果</th></tr>
+      <tr><td>进入详情</td><td>网格隐藏、详情显示，标题为「🖼 文件名」</td></tr>
+      <tr><td>元信息</td><td class="ok">时间 / 尺寸 / 大小三项齐全，读不出尺寸时显示「无法读取」</td></tr>
+      <tr><td>送回调色</td><td class="ok">切到「智能调色」，上传区出现同一张图（400×300）</td></tr>
+      <tr><td>返回总览</td><td>回到网格，计数不变，删除按钮文案复位</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">I3</span><h2>删除要按两次，中间给 3 秒反悔</h2></div>
+    <p class="lead">第一次点「🗑 删除」只改文案不改文件：按钮与状态行同时变成「⚠️ 再点一次确认删除」，3 秒内不点就自动复位。第二次才真的删，删完回总览、计数减一、状态行留一句「✅ 已删除 xxx.jpg」。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ZmLcbWTADoOCYSxWXhWc7Mownlc" alt="删除确认">
+        <figcaption><span class="tag before">第一次点击</span>按钮变「⚠️ 再点一次确认删除」，文件仍在，计数仍 20</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/JOnibEej6oIVQaxWOWacXGJqnY9" alt="删除后">
+        <figcaption><span class="tag after">第二次点击</span>文件消失、回总览，计数 20 → 19，状态行「✅ 已删除」</figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>步骤</th><th>按钮文案</th><th>文件</th><th>计数</th></tr>
+      <tr><td>第一次点击</td><td>⚠️ 再点一次确认删除</td><td>仍在</td><td>20</td></tr>
+      <tr><td>等 3.6 秒</td><td class="ok">自动恢复「🗑 删除」</td><td class="ok">仍在</td><td>20</td></tr>
+      <tr><td>再点两次（间隔 0.4s）</td><td>恢复「🗑 删除」</td><td class="ok">已删除</td><td class="ok">19</td></tr>
+      <tr><td>越界 / <code>_</code> 文件</td><td>拒绝并提示</td><td>不动</td><td>不变</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">I2</span><h2>空目录不再只剩一行字</h2></div>
+    <p class="lead">把 outputs 临时清空后打开作品库：计数「共 0 张」，网格隐藏，换成一张 247 高的虚线卡——标题「🖼 还没有作品」，下面一句告诉你去哪儿保存。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/NpuebgGCdorDiPxtj0EcTcRNnMh" alt="作品库空态">
+      <figcaption><span class="tag after">实测</span>空目录：网格 0 高、空态卡 247 高；测完已把 32 个文件原样搬回（55,822,767 字节）</figcaption>
+    </figure>
+    <div class="note">空态卡外层还套着一层 Group 的虚线边，视觉上像双层线框——和 v60 ③合成空态同一类问题，本轮没动。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">回归</span><h2>代码与数据都回到原位</h2></div>
+    <ul>
+      <li><b>回归</b>：325 用例 / 324 通过 / 1 已知 error（<code>test_style_lab_mock</code> 缺 pytest）。</li>
+      <li><b>新增</b>：<code>tests/test_works_v61.py</code> 6 条，覆盖扫描规则、删除白名单、两步确认、CSS 与空态；两个旧布局用例的 Gallery 计数同步 2→3。</li>
+      <li><b>数据</b>：验收用的 3 张测试图已删；outputs 恢复 32 个文件、55,822,767 字节；<code>data/</code> 运行态文件未入库。</li>
+    </ul>
+  </section>
+
+  <footer>Image Studio · v61 阶段 I 验收 · 2026-12-09</footer>
+</div>
+</body>
+</html>
