@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v60 · ③合成空态与防连点</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6; --line2:#D9D1C2;
+    --ink:#2E3A44; --ink2:#7A8794; --ink3:#A8A294; --accent:#3E8CC9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.7}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 80px}
+  header{padding-bottom:28px;border-bottom:1px solid var(--line2);margin-bottom:40px}
+  .eyebrow{font-size:13px;letter-spacing:.18em;color:var(--ink3);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC",Georgia,serif;font-size:40px;line-height:1.25;margin:0 0 16px;font-weight:700}
+  .sub{color:var(--ink2);font-size:15px;max-width:780px}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:13px;color:var(--ink2)}
+  .chip b{color:var(--ink);font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:30px 30px 26px;margin-bottom:26px;box-shadow:0 12px 26px rgba(90,72,40,.06)}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .num{font-family:"Noto Serif SC",serif;font-size:13px;color:var(--accent);letter-spacing:.12em}
+  h2{font-family:"Noto Serif SC",serif;font-size:23px;margin:0;font-weight:600}
+  .lead{color:var(--ink2);font-size:14.5px;margin:8px 0 20px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  figure{margin:0;background:var(--inner);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:10px 14px;font-size:13px;color:var(--ink2);border-top:1px solid var(--line)}
+  .tag{display:inline-block;font-size:11.5px;letter-spacing:.06em;padding:2px 8px;border-radius:999px;margin-right:8px}
+  .tag.before{background:#F3EDE2;color:#8A7346}
+  .tag.after{background:#E8F2FA;color:#2C6E9E}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 4px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--ink2);font-weight:500;font-size:13px}
+  td b{font-weight:600}
+  .ok{color:#2F7D5C;font-weight:600}
+  .warn{color:#B07A2E;font-weight:600}
+  .note{background:var(--inner);border:1px dashed var(--line2);border-radius:12px;
+    padding:14px 16px;font-size:13.5px;color:var(--ink2);margin-top:16px}
+  ul{margin:8px 0 0;padding-left:20px;color:var(--ink2);font-size:14.5px}
+  li{margin:6px 0}
+  li b{color:var(--ink);font-weight:600}
+  footer{color:var(--ink3);font-size:13px;text-align:center;margin-top:36px}
+  @media (max-width:820px){.pair{grid-template-columns:1fr}h1{font-size:30px}.wrap{padding:36px 18px 60px}section{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Image Studio · 阶段 H</div>
+    <h1>提示都有落点了，按钮也不会被连击</h1>
+    <p class="sub">这一阶段把三件事收干净：③合成的元素缩略图有了空态；全站最后一处 <code>raise gr.Error</code> 改成「一条提醒 + 状态行」；三个计费按钮点下去就置灰，防止手快重复出图。</p>
+    <div class="meta">
+      <span class="chip">测试 <b>319 用例 / 318 通过</b></span>
+      <span class="chip">raise gr.Error <b>33 → 0</b></span>
+      <span class="chip">提交 <b>6577a7e</b></span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head"><span class="num">H1</span><h2>③合成：元素缩略图的空态</h2></div>
+    <p class="lead">0 个元素时，这里原本是一块 200px 的空白网格，下面坠着一句小字。现在换成和资产库同款的虚线卡：说清「还没有元素」以及去哪儿补，高度 180，有内容时自动切回网格。</p>
+    <div class="pair">
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/AZtybTRYloHh9FxQBUgcYfHxn5X" alt="改前空框">
+        <figcaption><span class="tag before">改前</span>200px 空网格 + 一行说明，空得没有信息</figcaption>
+      </figure>
+      <figure>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/CKNdbeU3goWxAuxWVUWcaK4QnMe" alt="改后空态">
+        <figcaption><span class="tag after">改后</span>虚线卡 <b>180</b> 高，标题 + 指引一句话说清</figcaption>
+      </figure>
+    </div>
+    <table>
+      <tr><th>状态</th><th>空态</th><th>网格</th><th>缩略图</th></tr>
+      <tr><td>0 个元素</td><td class="ok">显示，180 高</td><td>隐藏</td><td>0</td></tr>
+      <tr><td>选 1 个元素</td><td>隐藏</td><td class="ok">显示，198 高</td><td>1</td></tr>
+      <tr><td>切到 ④ 再切回 ③</td><td>保持隐藏</td><td class="ok">仍 198 高</td><td>1</td></tr>
+    </table>
+    <div class="note">选择链路复测：点「选择梗元素」→ 下拉里只有「大飞鼠」→ 勾选后缩略图立即出现，空态消失；切走再回来状态不丢。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">H2</span><h2>③合成：提示终于有地方落</h2></div>
+    <p class="lead">「整体生成总提示词」以前未选主角时会直接 <code>raise gr.Error</code>，因为这个 Tab 没有状态框可写。补上一行状态后，它和别处一样：一条暖色 toast、一行状态文案，不再出现错误红标。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/EdUfb8340oT1oXxiRsxcGHF4nXc" alt="状态落点">
+      <figcaption><span class="tag after">实测</span>toast 1 条「⚠️ 请先选择主角角色」，状态行同步，红色「错误」徽标 0 个</figcaption>
+    </figure>
+    <table>
+      <tr><th>检查项</th><th>改前</th><th>改后</th></tr>
+      <tr><td>提示方式</td><td class="warn">raise gr.Error</td><td class="ok">Warning + 状态行</td></tr>
+      <tr><td>toast 条数</td><td>1（错误态）</td><td class="ok">1（暖色提醒）</td></tr>
+      <tr><td>红色「错误」徽标</td><td class="warn">1</td><td class="ok">0</td></tr>
+      <tr><td>全站 raise gr.Error</td><td>1</td><td class="ok">0</td></tr>
+      <tr><td>成功时状态行</td><td>无</td><td class="ok">✅ 已生成总提示词（第 N 段）</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">H3</span><h2>计费按钮：点一次就锁住</h2></div>
+    <p class="lead">以前手快连点两次「开始生成」，就会向接口发两次请求。现在点击瞬间按钮置灰、文案变「⏳ 生成中…」，回调结束再恢复；服务端日志里双击只记一次调用。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/GHDjbrPQkoGENWxAGKucR16Jncc" alt="按钮置灰">
+      <figcaption><span class="tag after">实测</span>生成中按钮变灰、文案「⏳ 生成中…」，右侧预览区显示 processing</figcaption>
+    </figure>
+    <table>
+      <tr><th>按钮</th><th>置灰时长</th><th>双击回调次数</th><th>结束后</th></tr>
+      <tr><td>🎨 开始生成</td><td>≈2.3s</td><td class="ok">1</td><td>恢复文案与可点</td></tr>
+      <tr><td>🖼️ 生成角色定妆图</td><td>≈2.3s</td><td class="ok">1</td><td>恢复</td></tr>
+      <tr><td>✨ 整体生成总提示词</td><td>≈1.9s</td><td class="ok">1</td><td>恢复</td></tr>
+    </table>
+    <div class="note">验收用的是本地 mock 生图服务（512×512 + sleep 2s），没有调用真实计费接口；测完已关闭，临时角色图已删。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">H4</span><h2>文案前缀：⚠️ / ❌ / ✅ 三类归并</h2></div>
+    <p class="lead">全站 33 条 `gr.Warning` 全部带上了前缀，没有一条裸文案。规则很土但好用：需要用户先做点什么 → ⚠️；确实失败了 → ❌；成功了 → ✅。</p>
+    <table>
+      <tr><th>场景</th><th>示例</th></tr>
+      <tr><td>⚠️ 前置缺失</td><td>请先上传图片 / 请先选择主角角色 / 请填写风格名称</td></tr>
+      <tr><td>❌ 失败</td><td>❌ 风格渲染失败：… / ❌ 预览生成失败：… / ❌ AI 整体生成提示词失败，已回退规则拼接</td></tr>
+      <tr><td>✅ 成功</td><td>✅ 已保存到本地：… / ✅ 已生成「3D皮克斯」风格（轻量模式）</td></tr>
+      <tr><td>进行中（保留原 emoji）</td><td>✨ 正在生成子风格… / 🖼️ 正在生成预览…</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">回归</span><h2>测试与遗留</h2></div>
+    <ul>
+      <li><b>319 用例 / 318 通过</b>，唯一 error 仍是缺 pytest 的 <b>test_style_lab_mock</b>。</li>
+      <li>「还没选梗元素（可选，但建议选）」的提醒改成<strong>生成成功后</strong>才提示，不再拦在生成前。</li>
+      <li>去掉了总提示词生成前的 <code>gr.Info</code> 进度条——按钮自身已经在说「生成中」，两条提示重复。</li>
+      <li>新增的空态复用了资产库的 <code>.lib_empty</code>，后续再有新的空态可以直接套。</li>
+    </ul>
+  </section>
+
+  <footer>Image Studio · 阶段 H 验收报告 · v60</footer>
+</div>
+</body>
+</html>
