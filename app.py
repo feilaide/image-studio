@@ -45,17 +45,17 @@ def apply_preset(name, img):
 
 def save_image(img):
     if img is None:
-        return "请先上传并处理图片"
+        return "⚠️ 请先上传并处理图片"
     OUTPUTS_DIR.mkdir(exist_ok=True)
     path = OUTPUTS_DIR / f"adjust_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存到本地：{path.name}"
+    return f"✅ 已保存到本地：{path.name}"
 
 
 def ai_auto_tune(img):
     """一键 AI 自动调色。失败时保留滑块和结果图，只更新诊断框。"""
     if img is None:
-        gr.Warning("🖼️ 请先上传图片再开始处理")
+        gr.Warning("⚠️ 请先上传图片再开始处理")
         return [gr.update() for _ in range(6)] + [gr.update(), "⚠️ 请先上传图片"]
     try:
         params = ark_client.analyze_image(img)
@@ -82,17 +82,17 @@ def reset_on_clear(img):
 
 def stylize_image(img, style_name, mode, extra):
     if img is None:
-        gr.Warning("🖼️ 请先上传图片再开始生成")
+        gr.Warning("⚠️ 请先上传图片再开始生成")
         return gr.update(), "⚠️ 请先上传图片"
     try:
         style_prompt = style_lab.get_style_prompt(style_name)
     except style_lab.StyleLabError as e:
-        gr.Warning(str(e))
+        gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格不存在：{e}"
     try:
         result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode)
     except StylizeError as e:
-        gr.Warning(str(e))
+        gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格渲染失败：{e}"
     return result, f"✅ 已生成「{style_name}」风格（{mode}模式）"
 
@@ -104,12 +104,12 @@ def send_to_color(img):
 
 def save_stylize(img, style_name):
     if img is None:
-        return "请先生成风格化结果再保存"
+        return "⚠️ 请先生成风格化结果再保存"
     OUTPUTS_DIR.mkdir(exist_ok=True)
     safe_style = style_name.replace("/", "_").replace("\\", "_") or "风格"
     path = OUTPUTS_DIR / f"stylize_{safe_style}_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存到本地：{path.name}"
+    return f"✅ 已保存到本地：{path.name}"
 
 
 # ============================================================
@@ -119,9 +119,9 @@ def save_stylize(img, style_name):
 def upload_character(img, name):
     """上传角色定妆图到 characters/ 目录。返回 (状态, meme_role dropdown update)。"""
     if img is None:
-        return "请先上传角色定妆图", gr.update()
+        return "⚠️ 请先上传角色定妆图", gr.update()
     if not name or not name.strip():
-        return "请填写角色名称", gr.update()
+        return "⚠️ 请填写角色名称", gr.update()
     try:
         path = meme.save_character(img, name.strip())
     except Exception as e:
@@ -264,10 +264,10 @@ def _design_ai_prompt(kind: str, refs, idea: str, extra: str) -> str:
 def _design_revise(kind: str, current_prompt: str, suggestion: str) -> str:
     """按用户自然语言建议，在终版提示词基础上修改；任何异常都回退原提示词。"""
     if not current_prompt or not current_prompt.strip():
-        gr.Warning("✏️ 还没有提示词：先点「✨ AI 写提示词」或展开「📝 查看 / 编辑提示词」手动填写")
+        gr.Warning("⚠️ 还没有提示词：先点「✨ AI 写提示词」或展开「📝 查看 / 编辑提示词」手动填写")
         return current_prompt or ""
     if not suggestion or not suggestion.strip():
-        gr.Warning("✏️ 请先在「修改提示词」里写一句修改建议")
+        gr.Warning("⚠️ 请先在「修改提示词」里写一句修改建议")
         return current_prompt
     try:
         result = ark_chat.call_ark_chat(
@@ -307,9 +307,9 @@ def _design_gen(prompt: str, refs, size: str = "2K") -> Image.Image:
 def _save_generated_as_character(preview_img: Image.Image, name: str):
     """保存角色 + 刷新 meme_role 下拉。返回 (状态, dropdown_update)。"""
     if preview_img is None:
-        return "请先生成角色定妆图再保存", gr.update()
+        return "⚠️ 请先生成角色定妆图再保存", gr.update()
     if not name or not name.strip():
-        return "请填写角色名称", gr.update()
+        return "⚠️ 请填写角色名称", gr.update()
     try:
         path = meme.save_character(preview_img, name.strip())
     except Exception as e:
@@ -322,9 +322,9 @@ def _save_generated_as_character(preview_img: Image.Image, name: str):
 def _save_preview_as_element(preview_img: Image.Image, name: str, description: str = "") -> str:
     """把设计区预览图保存进 elements 库。返回状态字符串。"""
     if preview_img is None:
-        return "请先生成图片再保存"
+        return "⚠️ 请先生成图片再保存"
     if not name or not name.strip():
-        return "请填写元素名称"
+        return "⚠️ 请填写元素名称"
     try:
         elem = elements.save_element(name.strip(), description=description.strip(), reference_img=preview_img)
     except Exception as e:
@@ -375,10 +375,10 @@ def generate_meme(
     import io
 
     if not role_name or not role_name.strip():
-        gr.Warning("🎭 请先选择主角角色")
+        gr.Warning("⚠️ 请先选择主角角色")
         return None, "⚠️ 请先选择主角角色"
     if not meme.load_character_file_exists(role_name):
-        gr.Warning(f"🎭 角色「{role_name}」未注册：请先上传定妆图")
+        gr.Warning(f"⚠️ 角色「{role_name}」未注册：请先上传定妆图")
         return None, f"⚠️ 角色「{role_name}」未注册：请先上传定妆图"
 
     role_img = meme.load_character(role_name)
@@ -415,7 +415,7 @@ def generate_meme(
     try:
         img = meme_single.generate_single(role_img, prompt, extra_refs=extra_list[:13])
     except MemeError as e:
-        gr.Warning(str(e))
+        gr.Warning(f"❌ {e}")
         return None, f"❌ 生成失败：{e}"
 
     refs_cnt = 1 + len(extra_list)  # 角色 + 额外
@@ -596,7 +596,7 @@ def _assemble_total_prompt(
         return result.strip()
 
     # 兜底：用 build_meme_prompt 规则组装
-    gr.Warning("⚠️ AI 整体生成提示词失败，已回退规则拼接")
+    gr.Warning("❌ AI 整体生成提示词失败，已回退规则拼接")
     return meme_single.build_meme_prompt(
         role=role_name or "",
         scene=scene_text or "",
@@ -629,7 +629,7 @@ def _save_current_as_element(name: str, elements_text: str) -> str:
     """把当前第一个梗元素保存进元素库。"""
     from modules import elements
     if not name or not name.strip():
-        return "请填写元素名称"
+        return "⚠️ 请填写元素名称"
     existing = [l.strip() for l in (elements_text or "").split("\n") if l.strip()]
     desc = existing[0] if existing else ""
     elem = elements.save_element(name.strip(), description=desc)
@@ -651,11 +651,11 @@ def _assemble_full_prompt(role_name, scene, elements_text, style, title, extra) 
 def save_meme(img):
     """保存梗图成品到本地。"""
     if img is None:
-        return "请先生成梗图再保存"
+        return "⚠️ 请先生成梗图再保存"
     OUTPUTS_DIR.mkdir(exist_ok=True)
     path = OUTPUTS_DIR / f"meme_{datetime.now():%Y%m%d_%H%M%S}.jpg"
     img.save(path, quality=95)
-    return f"已保存到本地：{path.name}"
+    return f"✅ 已保存到本地：{path.name}"
 
 
 
@@ -683,7 +683,7 @@ def _do_custom_style_apply(brief):
     try:
         result = style_lab.expand_style_from_text(brief.strip())
     except style_lab.StyleLabError as e:
-        gr.Warning(str(e))
+        gr.Warning(f"❌ {e}")
         return "", f"❌ {e}"
     return result["style_prompt"], f"✅ 已采用自定义画风（{len(result['style_prompt'])} 字）"
 
@@ -714,7 +714,7 @@ def _do_preview(role_name, scene_st, elem_names, total_prompt, provider, ws):
     ws = dict(ws or {})
     prompt = str(total_prompt or "").strip()
     if not prompt:
-        gr.Warning("请先点「✨ 整体生成总提示词」")
+        gr.Warning("⚠️ 请先点「✨ 整体生成总提示词」")
         return gr.update(), "⚠️ 还没有总提示词", ws, gr.update(), gr.update()
     gr.Info("🖼️ 正在生成预览...")
     try:
@@ -722,7 +722,7 @@ def _do_preview(role_name, scene_st, elem_names, total_prompt, provider, ws):
         refs = _collect_refs(role_name, scene_st, elem_names)
         img = generate_image(provider, prompt, refs, size="2K")
     except Exception as e:
-        gr.Warning(f"预览生成失败：{e}")
+        gr.Warning(f"❌ 预览生成失败：{e}")
         return gr.update(), f"❌ {e}", ws, gr.update(), gr.update()
 
     ws.update({"prompt": prompt, "round": 1, "finalized": False, "has_preview": True})
@@ -739,11 +739,11 @@ def _do_revise(revise_kind, feedback, current_img, role_name, scene_st, elem_nam
     """按意见迭代：改画面=重绘；改字幕=本地加字（不出图、不改 prompt）。"""
     ws = dict(ws or {})
     if not ws.get("has_preview") or current_img is None:
-        gr.Warning("请先生成预览")
+        gr.Warning("⚠️ 请先生成预览")
         return gr.update(), "⚠️ 请先生成预览", ws
     fb = str(feedback or "").strip()
     if not fb:
-        gr.Warning("请填写修改意见")
+        gr.Warning("⚠️ 请填写修改意见")
         return gr.update(), "⚠️ 请填写修改意见", ws
 
     rnd = int(ws.get("round", 1)) + 1
@@ -776,7 +776,7 @@ def _do_finalize(current_img, ws):
     """定稿：把预览冻结为成品，锁定迭代控件。"""
     ws = dict(ws or {})
     if current_img is None or not ws.get("has_preview"):
-        gr.Warning("请先生成预览再定稿")
+        gr.Warning("⚠️ 请先生成预览再定稿")
         return (
             gr.update(visible=False), "⚠️ 请先生成预览", ws,
             gr.update(), gr.update(), gr.update(), gr.update(visible=False),
@@ -1475,6 +1475,9 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 
 /* ===== v58 G4：按钮文案不换行 ===== */
 .final_card button{white-space:nowrap!important;}
+
+/* ===== v60 H1：③合成元素缩略图空态 ===== */
+.elem_thumb_empty{max-height:180px!important;overflow:hidden!important;margin:0!important;}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2030,13 +2033,19 @@ with gr.Blocks(title="Image Studio") as app:
                                             value=[], multiselect=True,
                                             label="选择梗元素", interactive=True,
                                         )
-                                        elem_gallery = gr.Gallery(
-                                            label="元素缩略图",
-                                            columns=4, height=200, interactive=False,
-                                            object_fit="contain", allow_preview=False,
-                                        )
-                                        gr.Markdown("还没有内容，生成或选择后这里会显示",
-                                                    elem_classes=["sec_note"])
+                                        with gr.Group(elem_classes=["elem_thumb_wrap"]):
+                                            elem_gallery = gr.Gallery(
+                                                label="元素缩略图",
+                                                columns=4, height=200, interactive=False,
+                                                object_fit="contain", allow_preview=False,
+                                                visible=False,
+                                            )
+                                            elem_thumb_empty = gr.Markdown(
+                                                "### 🎭 还没有元素\n\n"
+                                                "在「②设计 · ③梗元素设计」生成或选择元素后，缩略图会出现在这里。",
+                                                elem_classes=["lib_empty", "elem_thumb_empty"],
+                                                visible=True,
+                                            )
                                 meme_extra = gr.Textbox(
                                     label="补充设定（可选）",
                                     placeholder="例：主角表情愤怒，整体高饱和，画面右上角藏彩蛋",
@@ -2053,6 +2062,10 @@ with gr.Blocks(title="Image Studio") as app:
                                         "生成可直接出图的提示词。",
                                         elem_classes=["sec_note"], scale=2,
                                     )
+                                meme_status = gr.Textbox(
+                                    show_label=False, placeholder="待操作",
+                                    interactive=False,
+                                )
 
                                 # 总提示词默认隐藏，需要时在高级区展开查看/微调
                                 with gr.Accordion("高级·查看/编辑提示词", open=False):
@@ -2185,7 +2198,7 @@ with gr.Blocks(title="Image Studio") as app:
     inputs = [in_img] + sliders
     def _run_or_warn(img, *vals):
         if img is None:
-            gr.Warning("🖼️ 请先上传图片再开始处理")
+            gr.Warning("⚠️ 请先上传图片再开始处理")
             return gr.update()
         return process_image(img, *vals)
 
@@ -2199,8 +2212,16 @@ with gr.Blocks(title="Image Studio") as app:
     in_img.change(reset_on_clear, in_img, ai_diagnosis)
 
     # —— 风格渲染 ——
+    style_gen_btn.click(
+        lambda: gr.update(interactive=False, value="⏳ 生成中…"),
+        outputs=style_gen_btn, queue=False,
+    )
     style_gen_btn.click(stylize_image, inputs=[style_in_img, style_dropdown, style_mode, style_extra],
-                        outputs=[style_out_img, style_status])
+                        outputs=[style_out_img, style_status],
+                        trigger_mode="once").then(
+        lambda: gr.update(interactive=True, value="🎨 开始生成"),
+        outputs=style_gen_btn,
+    )
     style_send_btn.click(send_to_color, style_out_img, outputs=[in_img, main_tabs])
     style_save_btn.click(save_stylize, [style_out_img, style_dropdown], style_save_info)
 
@@ -2213,11 +2234,11 @@ with gr.Blocks(title="Image Studio") as app:
 
     def _do_new_style_ai(name, desc, refs, hint):
         if not name or not name.strip():
-            gr.Warning("请填写风格名称")
+            gr.Warning("⚠️ 请填写风格名称")
             return gr.update(), "⚠️ 请先填写风格名称"
         pil_list = _gr_files_to_pil_list(refs)
         if not pil_list:
-            gr.Warning("请至少上传一张参考图（或改用「仅用文字创建风格」）")
+            gr.Warning("⚠️ 请至少上传一张参考图（或改用「仅用文字创建风格」）")
             return gr.update(), "⚠️ 请上传参考图"
         gr.Info("✨ AI 正在看图提炼风格（方舟多模态视觉模型）...")
         try:
@@ -2228,7 +2249,7 @@ with gr.Blocks(title="Image Studio") as app:
                 user_hint=hint.strip(),
             )
         except style_lab.StyleLabError as e:
-            gr.Warning(str(e))
+            gr.Warning(f"❌ {e}")
             return gr.update(), f"❌ AI 提炼风格失败：{e}"
         dropdown_update = _refresh_style_dropdown(profile["name"])
         return dropdown_update, (
@@ -2239,10 +2260,10 @@ with gr.Blocks(title="Image Studio") as app:
 
     def _do_new_style_manual(name, desc, manual_prompt):
         if not name or not name.strip():
-            gr.Warning("请填写风格名称")
+            gr.Warning("⚠️ 请填写风格名称")
             return gr.update(), "⚠️ 请先填写风格名称"
         if not manual_prompt or not manual_prompt.strip():
-            gr.Warning("请填写风格 prompt")
+            gr.Warning("⚠️ 请填写风格 prompt")
             return gr.update(), "⚠️ 请填写风格 prompt（80~150 字，可直接用于生图）"
         try:
             profile = style_lab.create_style_manual(
@@ -2251,7 +2272,7 @@ with gr.Blocks(title="Image Studio") as app:
                 style_prompt=manual_prompt.strip(),
             )
         except style_lab.StyleLabError as e:
-            gr.Warning(str(e))
+            gr.Warning(f"❌ {e}")
             return gr.update(), f"❌ 创建失败：{e}"
         dropdown_update = _refresh_style_dropdown(profile["name"])
         return dropdown_update, (
@@ -2274,13 +2295,13 @@ with gr.Blocks(title="Image Studio") as app:
     # —— 子风格延展 ——
     def _do_child_style(parent_name, child_n, variation_desc, refs, hint):
         if not parent_name:
-            gr.Warning("请选父风格")
+            gr.Warning("⚠️ 请选父风格")
             return gr.update(), "⚠️ 请先选择父风格"
         if not child_n or not child_n.strip():
-            gr.Warning("请填子风格名称")
+            gr.Warning("⚠️ 请填子风格名称")
             return gr.update(), "⚠️ 请填写子风格名称"
         if not variation_desc or not variation_desc.strip():
-            gr.Warning("请填差异化描述")
+            gr.Warning("⚠️ 请填差异化描述")
             return gr.update(), "⚠️ 请填写差异化描述（与父风格的不同）"
         gr.Info("🎨✨ 正在生成子风格（方舟多模态，保留父风格共性基因 + 差异化）...")
         pil_list = _gr_files_to_pil_list(refs)
@@ -2293,7 +2314,7 @@ with gr.Blocks(title="Image Studio") as app:
                 user_hint=(hint or "").strip(),
             )
         except style_lab.StyleLabError as e:
-            gr.Warning(str(e))
+            gr.Warning(f"❌ {e}")
             return gr.update(), f"❌ 创建子风格失败：{e}"
         fb_tag = "（⚠️ 规则兜底生成，可后续重新提炼）" if fallback else ""
         msg = (
@@ -2328,7 +2349,7 @@ with gr.Blocks(title="Image Studio") as app:
         try:
             p = style_lab.feedback_image(target_name.strip(), result_img)
         except style_lab.StyleLabError as e:
-            gr.Warning(str(e))
+            gr.Warning(f"❌ {e}")
             return f"❌ 反哺失败：{e}"
         ref_count = len(p.get("reference_filenames", []))
         return f"✅ 已把当前结果加入「{p['name']}」参考图（共 {ref_count} 张）"
@@ -2346,7 +2367,7 @@ with gr.Blocks(title="Image Studio") as app:
         try:
             p = style_lab.refine_from_references(target_name.strip())
         except style_lab.StyleLabError as e:
-            gr.Warning(str(e))
+            gr.Warning(f"❌ {e}")
             return gr.update(), f"❌ 重新提炼失败：{e}"
         return gr.update(), (
             f"✅ 已刷新「{p['name']}」档案｜source={p['source']}｜"
@@ -2385,10 +2406,18 @@ with gr.Blocks(title="Image Studio") as app:
             return None, f"❌ 生成失败：{e}"
 
     rd_gen_btn.click(
+        lambda: gr.update(interactive=False, value="⏳ 生成中…"),
+        outputs=rd_gen_btn, queue=False,
+    )
+    rd_gen_btn.click(
         _do_role_gen,
         inputs=[rd_prompt, rd_refs, rd_ratio],
         outputs=[rd_preview, rd_status],
         concurrency_limit=1,
+        trigger_mode="once",
+    ).then(
+        lambda: gr.update(interactive=True, value="🖼️ 生成角色定妆图"),
+        outputs=rd_gen_btn,
     )
     rd_save_btn.click(
         _save_generated_as_character,
@@ -2484,10 +2513,15 @@ with gr.Blocks(title="Image Studio") as app:
         lambda n: meme.load_character(n) if n else None,
         meme_role, char_preview,
     )
-    # 元素多选 change → 缩略图 Gallery + 刷新 choices
+    # 元素多选 change → 缩略图 Gallery（0 张时切空态）+ 刷新 choices
+    def _elem_thumbs(names):
+        items = _elem_multiselect_gallery(names)
+        has = bool(items)
+        return gr.update(value=items, visible=has), gr.update(visible=not has)
+
     elem_multiselect.change(
-        lambda names: _elem_multiselect_gallery(names),
-        elem_multiselect, elem_gallery,
+        _elem_thumbs,
+        elem_multiselect, [elem_gallery, elem_thumb_empty],
     )
 
     def _apply_scene_to_state(preview_img, scene_prompt, current_state):
@@ -2511,9 +2545,8 @@ with gr.Blocks(title="Image Studio") as app:
     def _do_total_prompt_gen(role_name, scene_display_text, elem_names, style, extra, scene_state_val, style_override=""):
         """整体生成总提示词（多图多模态方舟 chat）。"""
         if not role_name or not role_name.strip():
-            raise gr.Error("请先选择主角角色")
-        if not elem_names:
-            gr.Warning("⚠️ 还没选梗元素（可选，但建议选）")
+            gr.Warning("⚠️ 请先选择主角角色")
+            return gr.update(), "⚠️ 请先选择主角角色"
         # 风格智能扩写结果优先（「✅ 用于本次合成」写入）
         style = (style_override or "").strip() or style
 
@@ -2521,7 +2554,6 @@ with gr.Blocks(title="Image Studio") as app:
         scene_text = scene_display_text or scene_prompt_from_state or ""
         scene_img = (scene_state_val or {}).get("img")
 
-        gr.Info("✨ AI 正在整体生成总提示词（自动蓝图增强）...")
         try:
             # 统一管线：自然语言意图 → 结构化蓝图 → 强约束骨架 → 润色
             from modules.blueprint import compose_final_prompt
@@ -2534,8 +2566,7 @@ with gr.Blocks(title="Image Studio") as app:
             )
             if not total or not str(total).strip():
                 raise RuntimeError("管线返回空提示词")
-        except Exception as e:
-            gr.Warning(f"⚠️ 蓝图增强管线不可用（{e}），改用多模态整体生成")
+        except Exception:
             try:
                 total = _assemble_total_prompt(
                     role_name=role_name,
@@ -2546,19 +2577,36 @@ with gr.Blocks(title="Image Studio") as app:
                     scene_img=scene_img,
                 )
             except Exception as e2:
-                gr.Warning(f"⚠️ AI 整体生成失败：{e2}，已回退规则拼接")
-                total = meme_single.build_meme_prompt(
-                    role=role_name or "", scene=scene_text,
-                    elements="\n".join(elem_names or []),
-                    style=style or "写实动漫风", title="", extra=extra or "",
-                )
-        return total
+                try:
+                    total = meme_single.build_meme_prompt(
+                        role=role_name or "", scene=scene_text,
+                        elements="\n".join(elem_names or []),
+                        style=style or "写实动漫风", title="", extra=extra or "",
+                    )
+                except Exception as e3:
+                    gr.Warning(f"❌ 生成失败：{e3}")
+                    return gr.update(), f"❌ 生成失败：{e3}"
+        if not total or not str(total).strip():
+            gr.Warning("❌ 生成失败：提示词为空")
+            return gr.update(), "❌ 生成失败：提示词为空"
+        if not elem_names:
+            gr.Warning("⚠️ 还没选梗元素（可选，但建议选）")
+        paras = [p for p in str(total).splitlines() if p.strip()]
+        return total, f"✅ 已生成总提示词（第 {len(paras)} 段）"
 
+    total_prompt_gen_btn.click(
+        lambda: gr.update(interactive=False, value="⏳ 生成中…"),
+        outputs=total_prompt_gen_btn, queue=False,
+    )
     total_prompt_gen_btn.click(
         _do_total_prompt_gen,
         inputs=[meme_role, scene_prompt_display, elem_multiselect, meme_style, meme_extra,
                 scene_state, expanded_style_state],
-        outputs=meme_prompt_full,
+        outputs=[meme_prompt_full, meme_status],
+        trigger_mode="once",
+    ).then(
+        lambda: gr.update(interactive=True, value="✨ 整体生成总提示词（多图多模态）"),
+        outputs=total_prompt_gen_btn,
     )
 
     # —— 热点完全后端化：启动时静默抓一次（每日一次，无 UI、失败静默）——

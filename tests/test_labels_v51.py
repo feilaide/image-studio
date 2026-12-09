@@ -51,7 +51,7 @@ class TestLabelsV51(unittest.TestCase):
             self.assertIn('placeholder="保存后显示"', b)
 
     def test_gallery_empty_note(self):
-        self.assertIn("还没有内容，生成或选择后这里会显示", SRC)
+        self.assertIn("在「②设计 · ③梗元素设计」生成或选择元素后，缩略图会出现在这里。", SRC)
 
     def test_apply_buttons_unified(self):
         labels = re.findall(r'gr\.Button\("(✅ (?:采用|定稿)[^"]*)"', SRC)
