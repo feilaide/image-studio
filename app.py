@@ -194,6 +194,43 @@ def upload_character(img, name):
     return f"✅ 已保存角色：{path}", update
 
 
+def _import_element(img, name, description):
+    """校验并导入元素。返回 (状态文案, 是否成功)；同名拒绝、不覆盖。"""
+    if not name or not name.strip():
+        gr.Warning("⚠️ 名字不能为空")
+        return "⚠️ 名字不能为空", False
+    name = name.strip()
+    try:
+        existing = {e.get("name") for e in elements.list_elements()}
+    except Exception:
+        existing = set()
+    if name in existing:
+        gr.Warning(f"⚠️ 元素「{name}」已存在，请换个名字")
+        return f"⚠️ 元素「{name}」已存在，请换个名字", False
+    if img is None:
+        gr.Warning("⚠️ 请先上传元素图")
+        return "⚠️ 请先上传元素图", False
+    try:
+        if isinstance(img, Image.Image):
+            pil = img
+        else:
+            pil = Image.open(img)
+        pil.load()
+    except Exception:
+        gr.Warning("❌ 图片无法读取")
+        return "❌ 图片无法读取", False
+    safe = elements._safe_filename(name)
+    if not safe or not safe.strip():
+        gr.Warning("⚠️ 名字无法生成文件名")
+        return "⚠️ 名字无法生成文件名", False
+    try:
+        elements.save_element(name, (description or "").strip(), pil)
+    except Exception as e:
+        gr.Warning(f"❌ 保存失败：{e}")
+        return f"❌ 保存失败：{e}", False
+    return f"✅ 已导入元素：{name}", True
+
+
 # —— 设计区辅助函数 ——
 
 def _gr_files_to_pil_list(files) -> list[Image.Image]:
@@ -1588,6 +1625,12 @@ div.empty.large svg{color:var(--is-ink3)!important;}
   max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important;
   white-space:pre-wrap!important;line-height:1.7!important;
 }
+
+/* ===== v65 M2：参考图上传区收口（保留拖拽提示，高度约 110–130） ===== */
+#style_browser_view .style_ref_files{height:126px!important;max-height:130px!important;overflow:hidden!important;}
+#style_browser_view .style_ref_files .wrap,
+#style_browser_view .style_ref_files .upload-container,
+#style_browser_view .style_ref_files .file-preview{min-height:104px!important;max-height:118px!important;overflow:auto!important;}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2281,6 +2324,7 @@ with gr.Blocks(title="Image Studio") as app:
                         style_ref_files = gr.Files(
                             label="添加参考图（可多选）", file_types=["image"],
                             file_count="multiple", type="filepath", scale=2,
+                            elem_classes=["style_ref_files"],
                         )
                         style_ref_add_btn = gr.Button("➕ 添加到当前风格", variant="secondary", scale=0)
                     with gr.Row(visible=False) as style_ref_manage_row:
@@ -2297,6 +2341,18 @@ with gr.Blocks(title="Image Studio") as app:
                     elem_browser_back = gr.Button("← 返回", variant="secondary", scale=0)
                     gr.Markdown("#### 🎭 元素角色库", elem_classes=["sec_title"], scale=1)
                     elem_browser_apply = gr.Button("✅ 采用所选", variant="primary", scale=0)
+                    elem_import_btn = gr.Button("➕ 导入元素", variant="secondary", scale=0)
+                with gr.Group(visible=False, elem_classes=["elem_import_panel"]) as elem_import_panel:
+                    with gr.Row():
+                        elem_import_img = gr.Image(
+                            label="元素图", type="pil", sources=["upload"], height=220, scale=1,
+                        )
+                        with gr.Column(scale=1):
+                            elem_import_name = gr.Textbox(label="名字")
+                            elem_import_desc = gr.Textbox(label="梗说明", lines=3)
+                    with gr.Row():
+                        elem_import_save = gr.Button("保存元素", variant="primary")
+                        elem_import_cancel = gr.Button("取消", variant="secondary")
                 with gr.Group(visible=True) as elem_grid_wrap:
                     elem_browser_gallery = gr.Gallery(
                         label="元素 / 角色卡片",
@@ -3051,6 +3107,35 @@ with gr.Blocks(title="Image Studio") as app:
 
     elem_browser_back.click(
         lambda: gr.update(elem_classes=[]), outputs=[view_switcher],
+    )
+
+    # ===== 元素导入：展开 / 保存 / 取消 =====
+    elem_import_btn.click(
+        lambda: gr.update(visible=True), outputs=[elem_import_panel],
+    )
+    elem_import_cancel.click(
+        lambda: gr.update(visible=False), outputs=[elem_import_panel],
+    )
+
+    def _save_elem_import(img, name, desc):
+        status, ok = _import_element(img, name, desc)
+        if not ok:
+            return (gr.update(), gr.update(), gr.update(), status,
+                    gr.update(), gr.update(), gr.update(),
+                    gr.update(), gr.update(), gr.update())
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(visible=False), gr.update(value=items, visible=has), None,
+                status, gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has),
+                gr.update(value=""), gr.update(value=""), gr.update(value=None))
+
+    elem_import_save.click(
+        _save_elem_import,
+        inputs=[elem_import_img, elem_import_name, elem_import_desc],
+        outputs=[elem_import_panel, elem_browser_gallery, elem_browser_index,
+                 elem_browser_status, elem_grid_wrap, elem_detail_wrap,
+                 elem_grid_empty, elem_import_name, elem_import_desc, elem_import_img],
     )
 
     def _on_elem_select(evt: gr.SelectData):
