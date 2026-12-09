@@ -100,7 +100,8 @@ def _b64_to_image(b64_str: str):
         raise StylizeError(f"Base64 图片数据无法解析：{e}")
 
 
-def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量"):
+def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量",
+            style_refs: list | None = None):
     """对图片执行 Seedream 图生图风格化重绘。
 
     参数:
@@ -108,6 +109,7 @@ def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量"):
         style_prompt:  风格关键词，如 "日系动漫"、"古典油画"
         extra:         用户补充描述，可选
         mode:          "轻量" 或 "彻底"，控制重绘强度（靠 prompt 语义区分）
+        style_refs:    风格样图（PIL.Image 或路径），最多用 2 张；打不开的跳过
 
     返回:
         PIL.Image，生成的结果图
@@ -133,16 +135,32 @@ def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量"):
     except ImportError:
         pass
 
+    # —— 风格样图：最多 2 张，坏图跳过 ——
+    ref_urls: list[str] = []
+    for ref in (style_refs or []):
+        if len(ref_urls) >= 2:
+            break
+        try:
+            ref_img = ref if isinstance(ref, _PILImage.Image) else _PILImage.open(ref).copy()
+            ref_urls.append(_pil_to_data_url(ref_img))
+        except Exception:
+            continue
+
     # —— 组装提示词 ——
     template = PROMPT_TEMPLATE_DEEP if mode == "彻底" else PROMPT_TEMPLATE_LIGHT
     prompt = template.format(style=style_prompt, extra=extra.strip() or "")
+    if ref_urls:
+        prompt += (
+            f"\n\n另附 {len(ref_urls)} 张同风格样图，只提取其色彩方案、笔触/材质、光影与画面质感；"
+            "不得把样图中的具体人物、建筑、文字、构图照搬进结果，主体仍以输入图为准。"
+        )
 
     # —— 构造请求体 ——
     data_url = _pil_to_data_url(img)
     payload = {
         "model": ARK_EP_SEEDREAM,
         "prompt": prompt,
-        "image": [data_url],                       # 单图生图：image 为数组
+        "image": [data_url] + ref_urls,             # 首张为输入图，其后为风格样图
         "size": DEFAULT_SIZE,
         "sequential_image_generation": "disabled", # 只要 1 张
         "response_format": RESPONSE_FORMAT,

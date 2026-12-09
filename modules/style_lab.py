@@ -326,6 +326,23 @@ def get_style_prompt(name: str) -> str:
     return prompt.strip()
 
 
+def get_style_refs(name: str, limit: int | None = None) -> list[Path]:
+    """返回该风格参考图的路径列表（仅存在的文件，按 profile 顺序，可 limit）。"""
+    profile = get_style(name)
+    found = _find_style_dir(name)
+    if found is None:
+        return []
+    refs_dir = found[1] / "refs"
+    paths: list[Path] = []
+    for rel in (profile.get("reference_filenames") or []):
+        p = refs_dir / Path(rel).name
+        if p.is_file():
+            paths.append(p)
+            if limit is not None and len(paths) >= limit:
+                break
+    return paths
+
+
 # ============================================================
 # 创建 & 更新 & 删除
 # ============================================================

@@ -137,12 +137,25 @@ def stylize_image(img, style_name, mode, extra):
     except style_lab.StyleLabError as e:
         gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格不存在：{e}"
+
+    # 风格参考图：取前 2 张，读取失败就当 0 张，不阻断渲染
+    refs = []
     try:
-        result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode)
+        for p in style_lab.get_style_refs(style_name, limit=2):
+            try:
+                refs.append(Image.open(p).convert("RGB"))
+            except Exception:
+                continue
+    except Exception:
+        refs = []
+
+    try:
+        result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode,
+                                 style_refs=refs)
     except StylizeError as e:
         gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格渲染失败：{e}"
-    return result, f"✅ 已生成「{style_name}」风格（{mode}模式）"
+    return result, f"✅ 已生成「{style_name}」风格（{mode}模式 · 参考图 {len(refs)} 张）"
 
 
 def send_to_color(img):
@@ -1543,6 +1556,26 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #works_view .block:has(.grid-wrap),#works_view .styler:has(.grid-wrap),#works_view .gr-group:has(.grid-wrap){
   height:auto!important;
 }
+
+/* ===== v62 J2：风格详情参考图缩略图（96×96 × 最多 3 张） ===== */
+#style_browser_view .style_refs_gallery{max-height:110px!important;overflow:hidden!important;}
+#style_browser_view .style_refs_gallery .grid-container{
+  grid-template-columns:repeat(3,96px)!important;
+  grid-template-rows:96px!important;
+  justify-content:start!important;
+  gap:8px!important;
+}
+#style_browser_view .style_refs_gallery .thumbnail-lg{
+  width:96px!important;height:96px!important;aspect-ratio:1/1!important;min-height:0!important;
+}
+#style_browser_view .style_refs_gallery .thumbnail-lg img{
+  width:100%!important;height:100%!important;object-fit:cover!important;
+}
+
+/* ===== v62 J3：作品库空态只保留内层虚线卡 ===== */
+#works_view .gr-group:has(.lib_empty){
+  border:none!important;box-shadow:none!important;background:transparent!important;padding:0!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2224,6 +2257,13 @@ with gr.Blocks(title="Image Studio") as app:
                         type="filepath", height=520, interactive=False, show_label=False,
                         elem_classes=["lib_detail_img"],
                     )
+                    with gr.Group(visible=False, elem_classes=["style_refs_row"]) as style_refs_row:
+                        style_refs_count = gr.Markdown("参考图 0 张", elem_classes=["sec_note"])
+                        style_refs_gallery = gr.Gallery(
+                            columns=3, height=100, object_fit="cover",
+                            allow_preview=False, show_label=False, interactive=False,
+                            elem_classes=["style_refs_gallery"],
+                        )
                 style_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                   interactive=False)
 
@@ -2788,15 +2828,25 @@ with gr.Blocks(title="Image Studio") as app:
     def _on_style_select(evt: gr.SelectData):
         items, names = _build_style_browser_items()
         i = evt.index
+        try:
+            refs = style_lab.get_style_refs(names[i])
+        except Exception:
+            refs = []
+        thumbs = [(str(p), p.name) for p in refs[:3]]
+        has_refs = bool(refs)
         return (i, f"已选中风格：{names[i]}",
                 gr.update(visible=False), gr.update(visible=True),
-                gr.update(value=items[i][0]), f"### 🎨 {names[i]}")
+                gr.update(value=items[i][0]), f"### 🎨 {names[i]}",
+                f"参考图 {len(refs)} 张",
+                gr.update(value=thumbs, visible=has_refs),
+                gr.update(visible=has_refs))
 
     style_browser_gallery.select(
         _on_style_select,
         outputs=[style_browser_index, style_browser_status,
                  style_grid_wrap, style_detail_wrap,
-                 style_detail_image, style_detail_title],
+                 style_detail_image, style_detail_title,
+                 style_refs_count, style_refs_gallery, style_refs_row],
     )
 
     style_detail_back.click(
