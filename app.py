@@ -128,7 +128,7 @@ def reset_on_clear(img):
 # 风格渲染
 # ============================================================
 
-def stylize_image(img, style_name, mode, extra):
+def stylize_image(img, style_name, mode, extra, use_refs=True):
     if img is None:
         gr.Warning("⚠️ 请先上传图片再开始生成")
         return gr.update(), "⚠️ 请先上传图片"
@@ -138,16 +138,17 @@ def stylize_image(img, style_name, mode, extra):
         gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格不存在：{e}"
 
-    # 风格参考图：取前 2 张，读取失败就当 0 张，不阻断渲染
+    # 风格参考图：开关关闭时不读文件；开启时取前 2 张，读取失败就当 0 张
     refs = []
-    try:
-        for p in style_lab.get_style_refs(style_name, limit=2):
-            try:
-                refs.append(Image.open(p).convert("RGB"))
-            except Exception:
-                continue
-    except Exception:
-        refs = []
+    if use_refs:
+        try:
+            for p in style_lab.get_style_refs(style_name, limit=2):
+                try:
+                    refs.append(Image.open(p).convert("RGB"))
+                except Exception:
+                    continue
+        except Exception:
+            refs = []
 
     try:
         result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode,
@@ -155,7 +156,8 @@ def stylize_image(img, style_name, mode, extra):
     except StylizeError as e:
         gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格渲染失败：{e}"
-    return result, f"✅ 已生成「{style_name}」风格（{mode}模式 · 参考图 {len(refs)} 张）"
+    ref_text = f"参考图 {len(refs)} 张" if use_refs else "参考图已关闭"
+    return result, f"✅ 已生成「{style_name}」风格（{mode}模式 · {ref_text}）"
 
 
 def send_to_color(img):
@@ -519,17 +521,17 @@ def _build_style_browser_items():
         name = brief["name"]
         names.append(name)
         media = PLACEHOLDER_ASSET
+        refs = []
         try:
-            prof = style_lab.get_style(name)
-            refs = prof.get("reference_filenames", []) or []
-            found = style_lab._find_style_dir(name)
-            if refs and found:
-                ref_path = found[1] / refs[0]
-                if ref_path.exists():
-                    media = str(ref_path)
+            refs = style_lab.get_style_refs(name)
+            if refs:
+                media = str(refs[0])
         except Exception:
-            pass
-        items.append((media, style_lab.indented_name(brief)))
+            refs = []
+        caption = style_lab.indented_name(brief)
+        if refs:
+            caption = f"{caption} · {len(refs)}图"
+        items.append((media, caption))
     return items, names
 
 
@@ -550,13 +552,14 @@ def _build_elem_browser_items():
             if p.exists():
                 media = str(p)
         items.append((media, f"[元素] {name}"))
-        meta.append({"kind": "element", "name": name})
+        meta.append({"kind": "element", "name": name,
+                     "description": (e.get("description") or "").strip()})
     # 角色
     if meme.CHAR_DIR.exists():
         for f in sorted(meme.CHAR_DIR.iterdir()):
             if f.suffix.lower() in meme.SUPPORTED_EXT:
                 items.append((str(f), f"[角色] {f.stem}"))
-                meta.append({"kind": "character", "name": f.stem})
+                meta.append({"kind": "character", "name": f.stem, "description": ""})
     return items, meta
 
 
@@ -1576,6 +1579,12 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #works_view .gr-group:has(.lib_empty){
   border:none!important;box-shadow:none!important;background:transparent!important;padding:0!important;
 }
+
+/* ===== v63 K2：元素梗说明自然换行，不撑破卡片 ===== */
+#elem_browser_view .sec_note{
+  max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important;
+  white-space:pre-wrap!important;line-height:1.7!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -1771,6 +1780,7 @@ with gr.Blocks(title="Image Studio") as app:
                             style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
                                                   info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
                             style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
+                            style_use_refs = gr.Checkbox(label="使用风格参考样图（更贴画风）", value=True)
                             style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
                         with gr.Column():
                             style_out_img = gr.Image(type="pil", label="风格化结果（只读）", interactive=False, height=420)
@@ -2293,6 +2303,7 @@ with gr.Blocks(title="Image Studio") as app:
                         type="filepath", height=520, interactive=False, show_label=False,
                         elem_classes=["lib_detail_img"],
                     )
+                    elem_detail_desc = gr.Markdown("暂无说明", elem_classes=["sec_note"])
                 elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                  interactive=False)
 
@@ -2356,7 +2367,7 @@ with gr.Blocks(title="Image Studio") as app:
         lambda: gr.update(interactive=False, value="⏳ 生成中…"),
         outputs=style_gen_btn, queue=False,
     )
-    style_gen_btn.click(stylize_image, inputs=[style_in_img, style_dropdown, style_mode, style_extra],
+    style_gen_btn.click(stylize_image, inputs=[style_in_img, style_dropdown, style_mode, style_extra, style_use_refs],
                         outputs=[style_out_img, style_status],
                         trigger_mode="once").then(
         lambda: gr.update(interactive=True, value="🎨 开始生成"),
@@ -2899,13 +2910,14 @@ with gr.Blocks(title="Image Studio") as app:
         return (i, f"已选中{kind_text}：{m['name']}",
                 gr.update(visible=False), gr.update(visible=True),
                 gr.update(value=items[i][0]),
-                f"### 🎭 {kind_text}：{m['name']}")
+                f"### 🎭 {kind_text}：{m['name']}",
+                m.get("description") or "暂无说明")
 
     elem_browser_gallery.select(
         _on_elem_select,
         outputs=[elem_browser_index, elem_browser_status,
                  elem_grid_wrap, elem_detail_wrap,
-                 elem_detail_image, elem_detail_title],
+                 elem_detail_image, elem_detail_title, elem_detail_desc],
     )
 
     elem_detail_back.click(
