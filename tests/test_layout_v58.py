@@ -30,7 +30,7 @@ class TestLayoutV58(unittest.TestCase):
         self.assertIn('elem_classes=["style_ref_col"]', SRC)
         self.assertIn('elem_classes=["child_ref_col"]', SRC)
         self.assertIn(".style_create_row,.style_child_row{align-items:stretch!important;}", SRC)
-        self.assertIn(".child_ref_col .child_status{margin-top:auto!important;}", SRC)
+        self.assertIn(".child_ref_col > .form:last-child{margin-top:auto!important;}", SRC)
 
     def test_toast_inline(self):
         self.assertIn(".toast-body{display:grid!important;", SRC)

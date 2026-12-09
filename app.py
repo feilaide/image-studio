@@ -1446,10 +1446,21 @@ div.empty.large svg{color:var(--is-ink3)!important;}
   flex-direction:column!important;}
 .final_status textarea{height:100%!important;min-height:140px!important;}
 
-/* ===== v58 G2：我的风格创作两行配平 ===== */
+/* ===== v58 G2 / v59 H2：我的风格创作两行内容底边配平 ===== */
 .style_create_row,.style_child_row{align-items:stretch!important;}
 .style_ref_col,.child_ref_col{display:flex!important;flex-direction:column!important;}
-.child_ref_col .child_status{margin-top:auto!important;}
+.style_ref_col > .form:last-child{flex:1 1 auto!important;display:flex!important;flex-direction:column!important;
+  min-height:0!important;}
+.style_ref_col > .form:last-child > .block{flex:1 1 auto!important;display:flex!important;
+  flex-direction:column!important;min-height:0!important;}
+.style_ref_col > .form:last-child textarea{height:100%!important;min-height:82px!important;}
+.child_ref_col > .form:last-child{margin-top:auto!important;}
+
+/* ===== v59 H1：④成品右列预览块撑满 ===== */
+.final_preview_col{display:flex!important;flex-direction:column!important;align-self:stretch!important;}
+.final_preview_col > .block{flex:1 1 auto!important;display:flex!important;flex-direction:column!important;
+  min-height:0!important;}
+.final_preview_col .image-container{height:100%!important;min-height:0!important;}
 
 /* ===== v58 G3：Toast 图标与首行文字同行 ===== */
 .toast-body{display:grid!important;grid-template-columns:auto 1fr auto!important;
@@ -2087,7 +2098,7 @@ with gr.Blocks(title="Image Studio") as app:
                                                                     interactive=False)
 
                                     # 右：预览（占 7 份）
-                                    with gr.Column(scale=7, min_width=420):
+                                    with gr.Column(scale=7, min_width=420, elem_classes=["final_preview_col"]):
                                         with gr.Row(elem_classes=["sec_head"]):
                                             gr.Markdown(
                                                 "#### 🖼️ 预览",
