@@ -21,7 +21,7 @@ class TestLayoutV55(unittest.TestCase):
         self.assertIn('elem_classes=["style_create_row"]', SRC)
         self.assertIn('elem_classes=["style_child_row"]', SRC)
         # 第二行不再只有一个 Column：两行都含 scale=1 的右列
-        i = SRC.index("style_child_row")
+        i = SRC.index('with gr.Row(elem_classes=["style_child_row"]):')
         seg = SRC[i:i + 3000]
         self.assertIn("scale=1", seg)
 

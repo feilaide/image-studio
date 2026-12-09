@@ -1431,6 +1431,39 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 .toast-icon.warning{color:#C9832F!important;}
 .toast-icon.error{color:#C0563C!important;}
 .toast-icon.info{color:var(--is-accent)!important;}
+
+/* ===== v58 G1：④成品左列配平（方案 A：四按钮纵排 + 状态框拉伸） ===== */
+.final_ctrl{
+  position:static!important;
+  align-self:stretch!important;
+  display:flex!important;
+  flex-direction:column!important;
+}
+.final_btns{display:flex!important;flex-direction:column!important;gap:8px!important;}
+.final_btns button.lg:not(.module-nav):not(.sidebar-nav){width:100%!important;flex:0 0 auto!important;
+  white-space:nowrap!important;}
+.final_status{flex:1 1 auto!important;min-height:160px!important;display:flex!important;
+  flex-direction:column!important;}
+.final_status textarea{height:100%!important;min-height:140px!important;}
+
+/* ===== v58 G2：我的风格创作两行配平 ===== */
+.style_create_row,.style_child_row{align-items:stretch!important;}
+.style_ref_col,.child_ref_col{display:flex!important;flex-direction:column!important;}
+.child_ref_col .child_status{margin-top:auto!important;}
+
+/* ===== v58 G3：Toast 图标与首行文字同行 ===== */
+.toast-body{display:grid!important;grid-template-columns:auto 1fr auto!important;
+  align-items:start!important;column-gap:2px!important;row-gap:6px!important;}
+.toast-body .toast-header{display:contents!important;}
+.toast-body .toast-icon{grid-column:1!important;grid-row:1!important;margin-top:-7px!important;}
+.toast-body .toast-messages{grid-column:2!important;grid-row:1!important;min-width:0!important;
+  padding-left:0!important;margin-left:0!important;}
+.toast-body .toast-message-item{padding-left:0!important;margin-left:0!important;}
+.toast-body .toast-close{grid-column:3!important;grid-row:1!important;margin-left:0!important;}
+.toast-body .timer{grid-column:1/4!important;grid-row:2!important;}
+
+/* ===== v58 G4：按钮文案不换行 ===== */
+.final_card button{white-space:nowrap!important;}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -1651,7 +1684,7 @@ with gr.Blocks(title="Image Studio") as app:
                                                                  variant="primary", scale=1)
                                     new_style_manual_btn = gr.Button("📝 仅用文字创建风格",
                                                                      variant="secondary", scale=1)
-                            with gr.Column(scale=1):
+                            with gr.Column(scale=1, elem_classes=["style_ref_col"]):
                                 new_style_refs = gr.File(
                                     label="参考图",
                                     file_count="multiple", file_types=["image"],
@@ -1679,7 +1712,7 @@ with gr.Blocks(title="Image Studio") as app:
                                     placeholder="必填：说明与父风格的不同",
                                 )
                                 child_hint = gr.Textbox(label="补充说明（可选）", lines=2)
-                            with gr.Column(scale=1):
+                            with gr.Column(scale=1, elem_classes=["child_ref_col"]):
                                 child_refs = gr.File(
                                     label="参考图",
                                     file_count="multiple", file_types=["image"],
@@ -1688,7 +1721,8 @@ with gr.Blocks(title="Image Studio") as app:
                                 gr.Markdown("可多选，1~N 张参考图", elem_classes=["sec_note"])
                                 child_gen_btn = gr.Button("🎨✨ 生成子风格（系列）", variant="primary")
                                 child_status = gr.Textbox(label="状态", placeholder="待操作",
-                                                          interactive=False)
+                                                          interactive=False,
+                                                          elem_classes=["child_status"])
 
                     # —— 结果反哺与养成 ——
                     with gr.Accordion("🔁 结果反哺 & 风格养成", open=False):
@@ -2040,12 +2074,17 @@ with gr.Blocks(title="Image Studio") as app:
                                             label="用一句话描述要改什么", lines=3,
                                             placeholder="改画面：把小橘猫移到左下角｜改字幕：底部加一行「BLG 加油」",
                                         )
-                                        with gr.Row(elem_classes=["final_btns"]):
-                                            revise_btn = gr.Button("提交修改", variant="primary", scale=0)
-                                            finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary", scale=0)
+                                        with gr.Column(elem_classes=["final_btns"]):
+                                            revise_btn = gr.Button("提交修改", variant="primary")
+                                            finalize_btn = gr.Button("✅ 定稿为成品", variant="secondary")
+                                            meme_save_btn = gr.Button("💾 保存图片")
+                                            meme_send_btn = gr.Button("↩️ 送回调色")
                                         reopen_btn = gr.Button("↩️ 退回继续修改", visible=False)
                                         round_text = gr.Textbox(label="状态", placeholder="待操作",
-                                                                interactive=False)
+                                                                interactive=False,
+                                                                elem_classes=["final_status"])
+                                        meme_save_info = gr.Textbox(label="保存结果", placeholder="保存后显示",
+                                                                    interactive=False)
 
                                     # 右：预览（占 7 份）
                                     with gr.Column(scale=7, min_width=420):
@@ -2065,11 +2104,6 @@ with gr.Blocks(title="Image Studio") as app:
                                             type="pil", label="成品（定稿后可保存）",
                                             height=560, interactive=False, visible=False,
                                         )
-                                        with gr.Row():
-                                            meme_save_btn = gr.Button("💾 保存图片", scale=0)
-                                            meme_send_btn = gr.Button("↩️ 送回调色（载入智能调色）", scale=0)
-                                        meme_save_info = gr.Textbox(label="保存结果", placeholder="保存后显示",
-                                                                    interactive=False)
 
             # ============================================================
             # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
