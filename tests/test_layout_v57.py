@@ -20,7 +20,7 @@ class TestLayoutV57(unittest.TestCase):
         self.assertIn(".lib_empty{background:var(--is-inner)!important", SRC)
 
     def test_both_galleries_classed(self):
-        self.assertEqual(SRC.count('elem_classes=["lib_gallery"]'), 2)
+        self.assertEqual(SRC.count('elem_classes=["lib_gallery"]'), 3)  # 风格 / 元素 / 作品库
 
     def test_empty_markdown_wired(self):
         self.assertIn("style_grid_empty = gr.Markdown(", SRC)

@@ -8,7 +8,7 @@ SRC = (ROOT / "app.py").read_text(encoding="utf-8")
 
 class TestLayoutV55(unittest.TestCase):
     def test_detail_images_limited(self):
-        self.assertEqual(SRC.count('elem_classes=["lib_detail_img"]'), 2)
+        self.assertEqual(SRC.count('elem_classes=["lib_detail_img"]'), 3)  # 风格 / 元素 / 作品库
         self.assertIn("v55 E1", SRC)
         self.assertIn("max-height:min(58vh,620px)!important", SRC)
 

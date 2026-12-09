@@ -23,6 +23,54 @@ MEME_TEMPLATES = json.loads((BASE_DIR / "presets" / "meme_templates.json").read_
 CUSTOM_STYLE_OPTION = "✏️ 自定义风格…"
 KEYS = ["brightness", "contrast", "saturation", "temperature", "sharpness", "vignette"]
 
+# 作品库：只收这些后缀，排除 `_` 前缀测试文件
+WORKS_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+WORKS_LIMIT = 60
+
+
+def _collect_works(root: Path, limit: int = WORKS_LIMIT):
+    """扫描作品目录：只收图片、排除 `_` 前缀，按 mtime 倒序，最多 limit 张。"""
+    root = Path(root)
+    files = []
+    if root.is_dir():
+        for p in root.iterdir():
+            try:
+                if not p.is_file() or p.name.startswith("_") or p.suffix.lower() not in WORKS_EXTS:
+                    continue
+            except OSError:
+                continue
+            files.append(p)
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return files[:limit], len(files)
+
+
+def _work_meta(p: Path) -> dict:
+    """单个作品的展示信息；尺寸读不出时记「无法读取」，不阻断列表。"""
+    st = p.stat()
+    size = st.st_size
+    try:
+        with Image.open(p) as im:
+            dims = f"{im.size[0]}×{im.size[1]}"
+    except Exception:
+        dims = "无法读取"
+    size_text = f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024 else f"{size / 1024:.0f} KB"
+    return {
+        "path": str(p), "name": p.name,
+        "time": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
+        "dims": dims, "size": size_text,
+    }
+
+
+def _is_deletable_work(path, root=None) -> bool:
+    """只允许删 outputs 内、非 `_` 前缀的图片文件。"""
+    root = Path(root or OUTPUTS_DIR)
+    try:
+        p = Path(path).resolve()
+        p.relative_to(root.resolve())
+    except Exception:
+        return False
+    return p.is_file() and p.suffix.lower() in WORKS_EXTS and not p.name.startswith("_")
+
 # 风格库：启动时 ensure_lab() 确保目录 + 内置迁移（延迟到 Blocks 构建时）
 
 
@@ -1478,6 +1526,23 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 
 /* ===== v60 H1：③合成元素缩略图空态 ===== */
 .elem_thumb_empty{max-height:180px!important;overflow:hidden!important;margin:0!important;}
+
+/* ===== v61 I1：作品库视图与网格（复用 lib_gallery / lib_empty / lib_detail_img） ===== */
+#view_switcher > #works_view{display:none;}
+#view_switcher.show-works > #main_tabs{display:none;}
+#view_switcher.show-works > #works_view{display:flex;}
+#works_view{background:transparent!important;border:none!important;box-shadow:none!important;}
+#works_view .styler{background:var(--is-card)!important;border:1px solid var(--is-line)!important;
+  border-radius:var(--is-radius)!important;}
+#works_view .grid-container{
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr))!important;
+  grid-template-rows:none!important;grid-auto-rows:auto!important;align-content:start!important;
+}
+#works_view .thumbnail-lg{aspect-ratio:1/1!important;height:auto!important;min-height:0!important;}
+#works_view .thumbnail-lg img{width:100%!important;height:100%!important;object-fit:contain!important;}
+#works_view .block:has(.grid-wrap),#works_view .styler:has(.grid-wrap),#works_view .gr-group:has(.grid-wrap){
+  height:auto!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -1554,7 +1619,7 @@ BROWSER_FIX_JS = """
     root.__browserFixObserved = true;
     new MutationObserver(function(){
       var cls = root.className || '';
-      if(cls.indexOf('show-style') >= 0 || cls.indexOf('show-elem') >= 0){
+      if(cls.indexOf('show-style') >= 0 || cls.indexOf('show-elem') >= 0 || cls.indexOf('show-works') >= 0){
         setTimeout(function(){ forceLoad(root); }, 80);
       }
     }).observe(root, {attributes:true, attributeFilter:['class']});
@@ -1601,6 +1666,7 @@ with gr.Blocks(title="Image Studio") as app:
             gr.Markdown("**资产**", elem_classes=["sidebar-section-title"])
             nav_style_btn = gr.Button("🎨 风格库", elem_classes=["sidebar-nav"])
             nav_elem_btn = gr.Button("🎭 元素角色库", elem_classes=["sidebar-nav"])
+            nav_works_btn = gr.Button("🖼 作品库", elem_classes=["sidebar-nav"])
 
             # 底部状态（只读）
             gr.Markdown("---")
@@ -2189,6 +2255,40 @@ with gr.Blocks(title="Image Studio") as app:
                     )
                 elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                  interactive=False)
+
+            with gr.Group(visible=True, elem_id="works_view") as works_view:
+                with gr.Row(elem_classes=["lib_head"]):
+                    works_browser_back = gr.Button("← 返回", variant="secondary", scale=0)
+                    gr.Markdown("#### 🖼 作品库", elem_classes=["sec_title"], scale=1)
+                    works_count = gr.Markdown("共 0 张", elem_classes=["sec_note"], scale=0)
+                with gr.Group(visible=True) as works_grid_wrap:
+                    works_gallery = gr.Gallery(
+                        label="作品卡片",
+                        columns=4, height=560, object_fit="contain",
+                        allow_preview=False, show_label=False,
+                        elem_classes=["lib_gallery"],
+                    )
+                    works_grid_empty = gr.Markdown(
+                        "### 🖼 还没有作品\n\n在任一模块点「保存图片」，成品会自动归档到这里。",
+                        elem_classes=["lib_empty"], visible=False,
+                    )
+                with gr.Group(visible=False) as works_detail_wrap:
+                    with gr.Row(elem_classes=["lib_head"]):
+                        works_detail_back = gr.Button("← 返回总览", variant="secondary", scale=0)
+                        works_detail_title = gr.Markdown(
+                            "### 作品详情", elem_classes=["sec_title"], scale=1,
+                        )
+                    works_detail_image = gr.Image(
+                        type="filepath", height=520, interactive=False, show_label=False,
+                        elem_classes=["lib_detail_img"],
+                    )
+                    works_meta1 = gr.Markdown("**文件名**：-")
+                    works_meta2 = gr.Markdown("-")
+                    with gr.Row():
+                        works_send_btn = gr.Button("↩️ 送回调色", variant="secondary", scale=0)
+                        works_delete_btn = gr.Button("🗑 删除", variant="secondary", scale=0)
+                works_status = gr.Textbox(show_label=False, placeholder="待操作",
+                                          interactive=False)
 
     # ============================================================
     # 事件绑定
@@ -2790,6 +2890,124 @@ with gr.Blocks(title="Image Studio") as app:
         inputs=[elem_browser_index, elem_multiselect],
         outputs=[view_switcher, main_tabs, studio_steps, elem_multiselect,
                  meme_role, elem_browser_status],
+    )
+
+    # ===== 作品库：打开 / 详情 / 送回调色 / 两步删除 =====
+    works_index = gr.State(value=None)
+    works_meta_state = gr.State(value=[])
+    works_pending = gr.State(value=None)
+    works_timer = gr.Timer(3, active=False)
+
+    def _works_payload():
+        files, total = _collect_works(OUTPUTS_DIR)
+        items = [(str(p), p.name) for p in files]
+        metas = [_work_meta(p) for p in files]
+        count = f"共 {total} 张"
+        note = "" if total <= WORKS_LIMIT else f"仅显示最近 {WORKS_LIMIT} 张，更早的请在 outputs 目录查看"
+        return items, metas, bool(items), count, note
+
+    def _open_works_browser():
+        items, metas, has, count, note = _works_payload()
+        return (gr.update(elem_classes=["show-works"]),
+                gr.update(value=items, visible=has), gr.update(visible=not has),
+                count, note,
+                gr.update(visible=True), gr.update(visible=False),
+                metas, gr.update(value="🗑 删除"), None, gr.update(active=False))
+
+    nav_works_btn.click(
+        _open_works_browser,
+        outputs=[view_switcher, works_gallery, works_grid_empty, works_count, works_status,
+                 works_grid_wrap, works_detail_wrap, works_meta_state,
+                 works_delete_btn, works_pending, works_timer],
+    )
+
+    works_browser_back.click(
+        lambda: gr.update(elem_classes=[]), outputs=[view_switcher],
+    )
+
+    def _on_work_select(evt: gr.SelectData, metas):
+        i = evt.index
+        m = metas[i]
+        return (i, f"### 🖼 {m['name']}", gr.update(value=m["path"]),
+                f"**文件名**：{m['name']}", f"{m['time']} · {m['dims']} · {m['size']}",
+                gr.update(visible=False), gr.update(visible=True),
+                gr.update(value="🗑 删除"), None, gr.update(active=False),
+                f"已选中作品：{m['name']}")
+
+    works_gallery.select(
+        _on_work_select,
+        inputs=[works_meta_state],
+        outputs=[works_index, works_detail_title, works_detail_image,
+                 works_meta1, works_meta2, works_grid_wrap, works_detail_wrap,
+                 works_delete_btn, works_pending, works_timer, works_status],
+    )
+
+    works_detail_back.click(
+        lambda: (gr.update(visible=True), gr.update(visible=False),
+                 gr.update(value="🗑 删除"), None, gr.update(active=False)),
+        outputs=[works_grid_wrap, works_detail_wrap, works_delete_btn,
+                 works_pending, works_timer],
+    )
+
+    def _works_delete(idx, metas, pending):
+        if idx is None or not metas or idx >= len(metas):
+            return (gr.update(), gr.update(), gr.update(), "⚠️ 请先选择一张作品",
+                    gr.update(), gr.update(), gr.update(value="🗑 删除"),
+                    metas, None, gr.update(active=False), idx)
+        m = metas[idx]
+        path = m["path"]
+        if pending == path:
+            if not _is_deletable_work(path):
+                return (gr.update(), gr.update(), gr.update(), "❌ 只能删除 outputs 内的图片文件",
+                        gr.update(), gr.update(), gr.update(value="🗑 删除"),
+                        metas, None, gr.update(active=False), idx)
+            try:
+                Path(path).unlink()
+            except OSError as e:
+                return (gr.update(), gr.update(), gr.update(), f"❌ 删除失败：{e}",
+                        gr.update(), gr.update(), gr.update(value="🗑 删除"),
+                        metas, None, gr.update(active=False), idx)
+            items, new_metas, has, count, _ = _works_payload()
+            return (gr.update(value=items, visible=has), gr.update(visible=not has),
+                    gr.update(value=count), f"✅ 已删除 {m['name']}",
+                    gr.update(visible=True), gr.update(visible=False),
+                    gr.update(value="🗑 删除"), new_metas, None,
+                    gr.update(active=False), None)
+        return (gr.update(), gr.update(), gr.update(), "⚠️ 再点一次确认删除",
+                gr.update(), gr.update(), gr.update(value="⚠️ 再点一次确认删除"),
+                metas, path, gr.update(active=True), idx)
+
+    works_delete_btn.click(
+        _works_delete,
+        inputs=[works_index, works_meta_state, works_pending],
+        outputs=[works_gallery, works_grid_empty, works_count, works_status,
+                 works_grid_wrap, works_detail_wrap, works_delete_btn,
+                 works_meta_state, works_pending, works_timer, works_index],
+    )
+
+    def _reset_works_delete():
+        return gr.update(value="🗑 删除"), None, gr.update(active=False)
+
+    works_timer.tick(
+        _reset_works_delete,
+        outputs=[works_delete_btn, works_pending, works_timer],
+    )
+
+    def _works_send(idx, metas):
+        if idx is None or not metas or idx >= len(metas):
+            return gr.update(), gr.update(), gr.update(), "⚠️ 请先选择一张作品"
+        m = metas[idx]
+        try:
+            img = Image.open(m["path"]).convert("RGB")
+        except Exception as e:
+            return gr.update(), gr.update(), gr.update(), f"❌ 读取图片失败：{e}"
+        return (img, gr.update(selected="color"), gr.update(elem_classes=[]),
+                f"✅ 已送回调色：{m['name']}")
+
+    works_send_btn.click(
+        _works_send,
+        inputs=[works_index, works_meta_state],
+        outputs=[in_img, main_tabs, view_switcher, works_status],
     )
 
     # 侧栏三大模块一级导航：切换主区 main_tabs
