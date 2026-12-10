@@ -25,6 +25,8 @@ KEYS = ["brightness", "contrast", "saturation", "temperature", "sharpness", "vig
 
 # 元素库排序模式：name（默认）/ recent
 _ELEM_SORT_MODE = "name"
+# 元素来源筛选：all（默认）/ with_source / no_source
+_ELEM_SOURCE_FILTER = "all"
 
 # 作品库：只收这些后缀，排除 `_` 前缀测试文件
 WORKS_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -677,12 +679,19 @@ def _build_elem_browser_items():
     """元素角色库浏览：元素(elements) + 角色(characters)。
 
     返回 (Gallery items, 元数据列表)，元数据每项 {"kind","name"}，caption 标注类型。
-    排序：name 沿用名字升序；recent 按 updated_at → created_at 降序，缺失按名字。
+    筛选：all / with_source / no_source；排序：name 升序，recent 按 updated_at → created_at 降序。
+    角色只在 all 模式下追加。
     """
     items = []
     meta = []
-    # 元素
+    # 元素：先按来源筛选
     elems = elements.list_elements()
+    if _ELEM_SOURCE_FILTER in ("with_source", "no_source"):
+        has_source = lambda e: bool((e.get("source") or "").strip())
+        if _ELEM_SOURCE_FILTER == "with_source":
+            elems = [e for e in elems if has_source(e)]
+        else:
+            elems = [e for e in elems if not has_source(e)]
     if _ELEM_SORT_MODE == "recent":
         elems = sorted(elems, key=lambda e: e.get("name", ""))
         elems.sort(key=lambda e: e.get("updated_at") or e.get("created_at") or "",
@@ -699,8 +708,8 @@ def _build_elem_browser_items():
         meta.append({"kind": "element", "name": name,
                      "description": (e.get("description") or "").strip(),
                      "source": (e.get("source") or "").strip()})
-    # 角色
-    if meme.CHAR_DIR.exists():
+    # 角色：只在「全部」筛选下出现
+    if _ELEM_SOURCE_FILTER == "all" and meme.CHAR_DIR.exists():
         for f in sorted(meme.CHAR_DIR.iterdir()):
             if f.suffix.lower() in meme.SUPPORTED_EXT:
                 items.append((str(f), f"[角色] {f.stem}"))
@@ -1759,6 +1768,11 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 }
 #elem_browser_view .elem_jump_row{gap:8px!important;align-items:center!important;}
 #elem_browser_view .elem_jump_row textarea{min-height:38px!important;}
+#elem_browser_view .elem_filter_row{gap:8px!important;align-items:center!important;}
+#elem_browser_view .elem_filter_row .sec_note{
+  margin:0!important;padding:0!important;background:none!important;border:none!important;
+  white-space:nowrap!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2479,6 +2493,12 @@ with gr.Blocks(title="Image Studio") as app:
                     elem_sort = gr.Radio(
                         choices=["名字", "最近更新"], value="名字",
                         show_label=False, scale=0,
+                    )
+                with gr.Row(elem_classes=["elem_filter_row"]):
+                    gr.Markdown("来源", elem_classes=["sec_note"], scale=0)
+                    elem_filter = gr.Dropdown(
+                        choices=["全部", "有来源", "未记录"], value="全部",
+                        show_label=False, scale=0, min_width=140,
                     )
                 with gr.Group(visible=False, elem_classes=["elem_import_panel"]) as elem_import_panel:
                     with gr.Row():
@@ -3306,18 +3326,22 @@ with gr.Blocks(title="Image Studio") as app:
     )
 
     def _save_elem_import(img, name, desc, source):
+        global _ELEM_SOURCE_FILTER
         status, ok = _import_element(img, name, desc, source)
         if not ok:
             return (gr.update(), gr.update(), gr.update(), status,
                     gr.update(), gr.update(), gr.update(),
-                    gr.update(), gr.update(), gr.update(), gr.update())
+                    gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update())
+        # 导入成功：回到全部筛选，保证新元素可见
+        _ELEM_SOURCE_FILTER = "all"
         items, _ = _build_elem_browser_items()
         has = bool(items)
         return (gr.update(visible=False), gr.update(value=items, visible=has), None,
                 status, gr.update(visible=True), gr.update(visible=False),
                 gr.update(visible=not has),
                 gr.update(value=""), gr.update(value=""), gr.update(value=None),
-                gr.update(value=""))
+                gr.update(value=""), gr.update(value="全部"))
 
     elem_import_save.click(
         _save_elem_import,
@@ -3325,7 +3349,7 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[elem_import_panel, elem_browser_gallery, elem_browser_index,
                  elem_browser_status, elem_grid_wrap, elem_detail_wrap,
                  elem_grid_empty, elem_import_name, elem_import_desc, elem_import_img,
-                 elem_import_source],
+                 elem_import_source, elem_filter],
     )
 
     # ===== 元素快速定位：按钮 / 回车 =====
@@ -3517,17 +3541,21 @@ with gr.Blocks(title="Image Studio") as app:
     )
 
     def _save_elem_edit(name, desc, source, img):
+        global _ELEM_SOURCE_FILTER
         status, ok = _update_element(name, desc, img, source)
         if not ok:
             return (gr.update(), gr.update(), gr.update(), gr.update(),
                     gr.update(), gr.update(), status, gr.update(), gr.update(),
-                    gr.update(), gr.update(), gr.update())
+                    gr.update(), gr.update(), gr.update(), gr.update())
+        # 编辑成功：回到全部筛选，元素可能因来源变化被当前筛选隐藏
+        _ELEM_SOURCE_FILTER = "all"
         try:
             elem, _ = elements.load_element(name)
         except Exception as e:
             return (gr.update(), gr.update(), gr.update(), gr.update(),
                     gr.update(), gr.update(), f"❌ 保存失败：{e}", gr.update(),
-                    gr.update(), gr.update(), gr.update(), gr.update())
+                    gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update())
         items, _ = _build_elem_browser_items()
         ref = elem.get("reference_filename", "")
         img_path = elements.ELEM_DIR / ref if ref else None
@@ -3538,7 +3566,7 @@ with gr.Blocks(title="Image Studio") as app:
                 f"### 🎭 元素：{name}",
                 elem.get("description") or "暂无说明",
                 _format_element_source(elem.get("source", "")),
-                gr.update(value=items))
+                gr.update(value=items), gr.update(value="全部"))
 
     elem_edit_save.click(
         _save_elem_edit,
@@ -3546,7 +3574,8 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[elem_edit_panel, elem_detail_body, elem_edit_name,
                  elem_edit_desc, elem_edit_source, elem_edit_img,
                  elem_browser_status, elem_detail_image, elem_detail_title,
-                 elem_detail_desc, elem_detail_source, elem_browser_gallery],
+                 elem_detail_desc, elem_detail_source, elem_browser_gallery,
+                 elem_filter],
     )
 
     def _cancel_elem_edit():
@@ -3590,6 +3619,34 @@ with gr.Blocks(title="Image Studio") as app:
     elem_sort.change(
         _on_elem_sort,
         inputs=[elem_sort],
+        outputs=[elem_browser_gallery, elem_browser_index, elem_grid_wrap,
+                 elem_detail_wrap, elem_grid_empty, elem_browser_status,
+                 elem_delete_confirm_row, elem_delete_btn, elem_delete_pending,
+                 elem_delete_timer, elem_delete_confirm_text,
+                 elem_edit_panel, elem_detail_body, elem_edit_name,
+                 elem_edit_desc, elem_edit_source, elem_edit_img],
+    )
+
+    # ===== 来源筛选：全部 / 有来源 / 未记录 =====
+    def _on_elem_filter(label):
+        global _ELEM_SOURCE_FILTER
+        _ELEM_SOURCE_FILTER = {
+            "有来源": "with_source", "未记录": "no_source",
+        }.get(label, "all")
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(value=items, visible=has), None,
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has), f"🔎 筛选：{label}",
+                *_elem_delete_reset(),
+                gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=""), gr.update(value=""),
+                gr.update(value=""), gr.update(value=None))
+
+    # 用 .input 只响应用户操作，避免导入/编辑里编程改回「全部」时二次触发
+    elem_filter.input(
+        _on_elem_filter,
+        inputs=[elem_filter],
         outputs=[elem_browser_gallery, elem_browser_index, elem_grid_wrap,
                  elem_detail_wrap, elem_grid_empty, elem_browser_status,
                  elem_delete_confirm_row, elem_delete_btn, elem_delete_pending,
