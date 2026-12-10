@@ -57,10 +57,12 @@ def save_element(
     name: str,
     description: str = "",
     reference_img: Image.Image | None = None,
+    source: str | None = None,
 ) -> dict:
     """新增一个梗元素到元素库。如果同名已存在则更新（保留 created_at）。
 
-    返回: 完整元素 dict（name, description, reference_filename, created_at, updated_at）。
+    source 为 None 时保留原记录的来源（老记录没有则按空串）；传字符串则 strip 后写入。
+    返回: 完整元素 dict（name, description, source, reference_filename, created_at, updated_at）。
     """
     _ensure_dir()
     if not name or not name.strip():
@@ -72,6 +74,11 @@ def save_element(
     existing = next((e for e in elems if e["name"] == name.strip()), None)
 
     reference_filename = existing.get("reference_filename") if existing else ""
+
+    if source is None:
+        source_value = existing.get("source", "") if existing else ""
+    else:
+        source_value = source.strip()
 
     if reference_img is not None:
         # 缩放参考图（长边限制），存 PNG
@@ -89,6 +96,7 @@ def save_element(
     elem = {
         "name": name.strip(),
         "description": description.strip(),
+        "source": source_value,
         "reference_filename": reference_filename,
         "created_at": existing.get("created_at", now) if existing else now,
         "updated_at": now,
