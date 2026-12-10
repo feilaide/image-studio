@@ -23,6 +23,9 @@ MEME_TEMPLATES = json.loads((BASE_DIR / "presets" / "meme_templates.json").read_
 CUSTOM_STYLE_OPTION = "✏️ 自定义风格…"
 KEYS = ["brightness", "contrast", "saturation", "temperature", "sharpness", "vignette"]
 
+# 元素库排序模式：name（默认）/ recent
+_ELEM_SORT_MODE = "name"
+
 # 作品库：只收这些后缀，排除 `_` 前缀测试文件
 WORKS_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 WORKS_LIMIT = 60
@@ -674,11 +677,17 @@ def _build_elem_browser_items():
     """元素角色库浏览：元素(elements) + 角色(characters)。
 
     返回 (Gallery items, 元数据列表)，元数据每项 {"kind","name"}，caption 标注类型。
+    排序：name 沿用名字升序；recent 按 updated_at → created_at 降序，缺失按名字。
     """
     items = []
     meta = []
     # 元素
-    for e in elements.list_elements():
+    elems = elements.list_elements()
+    if _ELEM_SORT_MODE == "recent":
+        elems = sorted(elems, key=lambda e: e.get("name", ""))
+        elems.sort(key=lambda e: e.get("updated_at") or e.get("created_at") or "",
+                   reverse=True)
+    for e in elems:
         name = e["name"]
         media = PLACEHOLDER_ASSET
         ref = e.get("reference_filename", "")
@@ -1731,11 +1740,13 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 /* ===== v69 Q1：详情来源收成标题行紧凑徽标 ===== */
 #elem_browser_view .elem_detail_head{flex-wrap:nowrap!important;overflow:hidden!important;}
 #elem_browser_view .elem_detail_head .sec_title{
-  flex:0 1 auto!important;min-width:0!important;white-space:nowrap!important;
+  flex:1 1 auto!important;flex-basis:0!important;min-width:0!important;white-space:nowrap!important;
   overflow:hidden!important;text-overflow:ellipsis!important;
 }
+#elem_browser_view .elem_detail_head button{flex:0 0 auto!important;}
 #elem_browser_view .elem_detail_head .sec_note{
-  flex:0 0 auto!important;max-width:340px!important;min-width:0!important;
+  flex:0 1 auto!important;width:auto!important;max-width:340px!important;min-width:0!important;
+  flex-basis:max-content!important;
   margin:0!important;padding:4px 10px!important;
   background:var(--is-inner)!important;border:1px solid var(--is-line)!important;
   border-radius:999px!important;box-shadow:none!important;
@@ -2465,6 +2476,10 @@ with gr.Blocks(title="Image Studio") as app:
                         show_label=False, scale=1,
                     )
                     elem_jump_btn = gr.Button("🔍 定位", variant="secondary", scale=0)
+                    elem_sort = gr.Radio(
+                        choices=["名字", "最近更新"], value="名字",
+                        show_label=False, scale=0,
+                    )
                 with gr.Group(visible=False, elem_classes=["elem_import_panel"]) as elem_import_panel:
                     with gr.Row():
                         elem_import_img = gr.Image(
@@ -3556,6 +3571,31 @@ with gr.Blocks(title="Image Studio") as app:
                  elem_delete_btn, elem_delete_pending, elem_delete_timer,
                  elem_delete_confirm_text, elem_edit_panel, elem_detail_body,
                  elem_edit_name, elem_edit_desc, elem_edit_source, elem_edit_img],
+    )
+
+    # ===== 元素排序：名字 / 最近更新 =====
+    def _on_elem_sort(mode_label):
+        global _ELEM_SORT_MODE
+        _ELEM_SORT_MODE = "recent" if mode_label == "最近更新" else "name"
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(value=items, visible=has), None,
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=not has), f"↕️ 排序：{mode_label}",
+                *_elem_delete_reset(),
+                gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=""), gr.update(value=""),
+                gr.update(value=""), gr.update(value=None))
+
+    elem_sort.change(
+        _on_elem_sort,
+        inputs=[elem_sort],
+        outputs=[elem_browser_gallery, elem_browser_index, elem_grid_wrap,
+                 elem_detail_wrap, elem_grid_empty, elem_browser_status,
+                 elem_delete_confirm_row, elem_delete_btn, elem_delete_pending,
+                 elem_delete_timer, elem_delete_confirm_text,
+                 elem_edit_panel, elem_detail_body, elem_edit_name,
+                 elem_edit_desc, elem_edit_source, elem_edit_img],
     )
 
     def _apply_elem_browser(idx, current_elem_names):
