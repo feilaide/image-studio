@@ -244,6 +244,50 @@ def _delete_element_safe(name):
     return f"🗑 已删除元素：{name}", True
 
 
+def _update_element(name, description, new_img):
+    """编辑元素：名字只读，仅更新梗说明/图片。返回 (状态文案, 是否成功)。"""
+    if not name or not name.strip():
+        return "⚠️ 元素不存在", False
+    name = name.strip()
+    try:
+        names = {e.get("name") for e in elements.list_elements()}
+    except Exception:
+        names = set()
+    if name not in names:
+        return "⚠️ 元素不存在", False
+    img = None
+    if new_img is not None:
+        try:
+            if isinstance(new_img, Image.Image):
+                img = new_img
+            else:
+                img = Image.open(new_img)
+            img.load()
+        except Exception:
+            gr.Warning("❌ 图片无法读取")
+            return "❌ 图片无法读取", False
+    try:
+        elements.save_element(name, description or "", img)
+    except Exception as e:
+        gr.Warning(f"❌ 保存失败：{e}")
+        return f"❌ 保存失败：{e}", False
+    return f"✅ 已更新元素：{name}", True
+
+
+def _elem_edit_prefill(idx, meta):
+    """编辑入口校验：返回 (状态文案, 是否可编辑, 名字, 当前说明)。"""
+    if idx is None:
+        return "⚠️ 请先点击一张卡片", False, "", ""
+    if idx >= len(meta) or meta[idx]["kind"] != "element":
+        return "⚠️ 只能编辑元素，角色请在角色管理中处理", False, "", ""
+    name = meta[idx]["name"]
+    try:
+        elem, _ = elements.load_element(name)
+    except Exception as e:
+        return f"❌ 加载元素失败：{e}", False, "", ""
+    return f"✏️ 正在编辑元素：{name}", True, elem["name"], elem.get("description", "")
+
+
 # —— 设计区辅助函数 ——
 
 def _gr_files_to_pil_list(files) -> list[Image.Image]:
@@ -2383,12 +2427,7 @@ with gr.Blocks(title="Image Studio") as app:
                         elem_detail_title = gr.Markdown(
                             "### 元素详情", elem_classes=["sec_title"], scale=1,
                         )
-                    elem_detail_image = gr.Image(
-                        type="filepath", height=520, interactive=False, show_label=False,
-                        elem_classes=["lib_detail_img"],
-                    )
-                    elem_detail_desc = gr.Markdown("暂无说明", elem_classes=["sec_note"])
-                    with gr.Row():
+                        elem_edit_btn = gr.Button("✏️ 编辑元素", variant="secondary", scale=0)
                         elem_delete_btn = gr.Button("🗑 删除元素", variant="stop", scale=0)
                     with gr.Group(visible=False, elem_classes=["elem_confirm_row"]) as elem_delete_confirm_row:
                         elem_delete_confirm_text = gr.Markdown(
@@ -2397,6 +2436,22 @@ with gr.Blocks(title="Image Studio") as app:
                         with gr.Row():
                             elem_delete_confirm_btn = gr.Button("确认删除", variant="stop", scale=0)
                             elem_delete_cancel_btn = gr.Button("取消", variant="secondary", scale=0)
+                    with gr.Group(visible=False, elem_classes=["elem_edit_panel"]) as elem_edit_panel:
+                        elem_edit_name = gr.Textbox(label="名字", interactive=False)
+                        elem_edit_desc = gr.Textbox(label="梗说明", lines=3)
+                        elem_edit_img = gr.Image(
+                            label="换图（不选则保留原图）", type="pil",
+                            sources=["upload"], height=180,
+                        )
+                        with gr.Row():
+                            elem_edit_save = gr.Button("保存修改", variant="primary")
+                            elem_edit_cancel = gr.Button("取消", variant="secondary")
+                    with gr.Group(visible=True) as elem_detail_body:
+                        elem_detail_image = gr.Image(
+                            type="filepath", height=520, interactive=False, show_label=False,
+                            elem_classes=["lib_detail_img"],
+                        )
+                        elem_detail_desc = gr.Markdown("暂无说明", elem_classes=["sec_note"])
                 elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                  interactive=False)
 
@@ -3197,6 +3252,11 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[elem_delete_confirm_row, elem_delete_btn,
                  elem_delete_pending, elem_delete_timer, elem_delete_confirm_text],
     )
+    # 切换卡片时同时退出编辑态
+    elem_browser_gallery.select(
+        lambda: (gr.update(visible=False), gr.update(visible=True)),
+        outputs=[elem_edit_panel, elem_detail_body],
+    )
 
     # ===== 元素删除：两步确认 / 超时复位 / 取消 =====
     _elem_delete_outputs = [
@@ -3263,13 +3323,80 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=_elem_delete_outputs[:5],
     )
 
+    # ===== 元素编辑：打开 / 保存 / 取消 =====
+    _elem_edit_outputs = [
+        elem_edit_panel, elem_edit_name, elem_edit_desc, elem_edit_img,
+        elem_detail_body, elem_browser_status,
+    ]
+
+    def _open_elem_edit(idx):
+        _, meta = _build_elem_browser_items()
+        status, ok, name, desc = _elem_edit_prefill(idx, meta)
+        if not ok:
+            return (gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update(), status)
+        return (gr.update(visible=True), gr.update(value=name),
+                gr.update(value=desc), gr.update(value=None),
+                gr.update(visible=False), status)
+
+    elem_edit_btn.click(
+        _open_elem_edit,
+        inputs=[elem_browser_index],
+        outputs=_elem_edit_outputs,
+    )
+
+    def _save_elem_edit(name, desc, img):
+        status, ok = _update_element(name, desc, img)
+        if not ok:
+            return (gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update(), status, gr.update(), gr.update(),
+                    gr.update(), gr.update())
+        try:
+            elem, _ = elements.load_element(name)
+        except Exception as e:
+            return (gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update(), f"❌ 保存失败：{e}", gr.update(), gr.update(),
+                    gr.update(), gr.update())
+        items, _ = _build_elem_browser_items()
+        ref = elem.get("reference_filename", "")
+        img_path = elements.ELEM_DIR / ref if ref else None
+        value = str(img_path) if img_path and img_path.exists() else None
+        return (gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=""), gr.update(value=""), gr.update(value=None),
+                status, gr.update(value=value),
+                f"### 🎭 元素：{name}",
+                elem.get("description") or "暂无说明",
+                gr.update(value=items))
+
+    elem_edit_save.click(
+        _save_elem_edit,
+        inputs=[elem_edit_name, elem_edit_desc, elem_edit_img],
+        outputs=[elem_edit_panel, elem_detail_body, elem_edit_name,
+                 elem_edit_desc, elem_edit_img, elem_browser_status,
+                 elem_detail_image, elem_detail_title, elem_detail_desc,
+                 elem_browser_gallery],
+    )
+
+    def _cancel_elem_edit():
+        return (gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=""), gr.update(value=""), gr.update(value=None))
+
+    elem_edit_cancel.click(
+        _cancel_elem_edit,
+        outputs=[elem_edit_panel, elem_detail_body, elem_edit_name,
+                 elem_edit_desc, elem_edit_img],
+    )
+
     elem_detail_back.click(
         lambda: (gr.update(visible=True), gr.update(visible=False),
                  gr.update(visible=False), gr.update(value="🗑 删除元素"),
-                 None, gr.update(active=False), gr.update(value="")),
+                 None, gr.update(active=False), gr.update(value=""),
+                 gr.update(visible=False), gr.update(visible=True),
+                 gr.update(value=""), gr.update(value=""), gr.update(value=None)),
         outputs=[elem_grid_wrap, elem_detail_wrap, elem_delete_confirm_row,
                  elem_delete_btn, elem_delete_pending, elem_delete_timer,
-                 elem_delete_confirm_text],
+                 elem_delete_confirm_text, elem_edit_panel, elem_detail_body,
+                 elem_edit_name, elem_edit_desc, elem_edit_img],
     )
 
     def _apply_elem_browser(idx, current_elem_names):
