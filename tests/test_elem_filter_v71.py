@@ -126,7 +126,7 @@ class TestElemFilterV71(unittest.TestCase):
         self.assertIn("min_width=140", SRC)
         self.assertIn("elem_filter.input(", SRC)
         self.assertIn("_on_elem_filter", SRC)
-        self.assertIn('f"🔎 筛选：{label}"', SRC)
+        self.assertIn('f"🔎 筛选：{label} · {len(items)} 张"', SRC)
         self.assertIn('_ELEM_SOURCE_FILTER = "all"', SRC)
 
     def test_real_elements_snapshot_unchanged(self):

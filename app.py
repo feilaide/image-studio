@@ -314,6 +314,18 @@ def _format_element_source(source):
     return f"来源：{text}" if text else "来源：未记录"
 
 
+def _elem_empty_message():
+    """按当前来源筛选返回空态文案；不读取数据库。"""
+    if _ELEM_SOURCE_FILTER == "with_source":
+        return ("### 🔎 有来源：当前没有元素\n\n"
+                "切到「未记录」给元素补来源，或导入带来源的新元素。")
+    if _ELEM_SOURCE_FILTER == "no_source":
+        return ("### ✅ 未记录：没有待补元素\n\n"
+                "所有元素都已记录来源，切回「有来源」或「全部」继续浏览。")
+    return ("### 🎭 还没有元素 / 角色\n\n"
+            "在「创作工坊 · ②设计」生成定妆图后点「保存到元素库」，卡片会出现在这里。")
+
+
 def _locate_element(query, meta):
     """快速定位：返回 (状态文案, 是否定位成功, 索引)。精确优先，其次大小写不敏感子串。"""
     q = (query or "").strip()
@@ -3339,7 +3351,7 @@ with gr.Blocks(title="Image Studio") as app:
         has = bool(items)
         return (gr.update(visible=False), gr.update(value=items, visible=has), None,
                 status, gr.update(visible=True), gr.update(visible=False),
-                gr.update(visible=not has),
+                gr.update(value=_elem_empty_message(), visible=not has),
                 gr.update(value=""), gr.update(value=""), gr.update(value=None),
                 gr.update(value=""), gr.update(value="全部"))
 
@@ -3481,7 +3493,7 @@ with gr.Blocks(title="Image Studio") as app:
                 None, gr.update(active=False), gr.update(value=""), status,
                 gr.update(value=items, visible=has), None,
                 gr.update(visible=True), gr.update(visible=False),
-                gr.update(visible=not has))
+                gr.update(value=_elem_empty_message(), visible=not has))
 
     def _elem_delete_click(idx, pending):
         if pending is None:
@@ -3637,7 +3649,8 @@ with gr.Blocks(title="Image Studio") as app:
         has = bool(items)
         return (gr.update(value=items, visible=has), None,
                 gr.update(visible=True), gr.update(visible=False),
-                gr.update(visible=not has), f"🔎 筛选：{label}",
+                gr.update(value=_elem_empty_message(), visible=not has),
+                f"🔎 筛选：{label} · {len(items)} 张",
                 *_elem_delete_reset(),
                 gr.update(visible=False), gr.update(visible=True),
                 gr.update(value=""), gr.update(value=""),
