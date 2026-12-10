@@ -309,6 +309,23 @@ def _format_element_source(source):
     return f"来源：{text}" if text else "来源：未记录"
 
 
+def _locate_element(query, meta):
+    """快速定位：返回 (状态文案, 是否定位成功, 索引)。精确优先，其次大小写不敏感子串。"""
+    q = (query or "").strip()
+    if not q:
+        return "⚠️ 请输入元素名", False, None
+    exact = [i for i, m in enumerate(meta) if m.get("name") == q]
+    matches = exact or [i for i, m in enumerate(meta)
+                        if q.lower() in (m.get("name") or "").lower()]
+    if not matches:
+        return f"⚠️ 未找到元素：{q}", False, None
+    if len(matches) == 1:
+        return f"🔍 已定位：{meta[matches[0]].get('name')}", True, matches[0]
+    names = [meta[i].get("name", "") for i in matches[:3]]
+    suffix = "…" if len(matches) > 3 else ""
+    return f"⚠️ 找到 {len(matches)} 个匹配：{'、'.join(names)}{suffix}", False, None
+
+
 # —— 设计区辅助函数 ——
 
 def _gr_files_to_pil_list(files) -> list[Image.Image]:
@@ -1710,6 +1727,27 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #style_browser_view .style_ref_files .wrap,
 #style_browser_view .style_ref_files .upload-container,
 #style_browser_view .style_ref_files .file-preview{min-height:104px!important;max-height:118px!important;overflow:auto!important;}
+
+/* ===== v69 Q1：详情来源收成标题行紧凑徽标 ===== */
+#elem_browser_view .elem_detail_head{flex-wrap:nowrap!important;overflow:hidden!important;}
+#elem_browser_view .elem_detail_head .sec_title{
+  flex:0 1 auto!important;min-width:0!important;white-space:nowrap!important;
+  overflow:hidden!important;text-overflow:ellipsis!important;
+}
+#elem_browser_view .elem_detail_head .sec_note{
+  flex:0 0 auto!important;max-width:340px!important;min-width:0!important;
+  margin:0!important;padding:4px 10px!important;
+  background:var(--is-inner)!important;border:1px solid var(--is-line)!important;
+  border-radius:999px!important;box-shadow:none!important;
+  white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
+}
+#elem_browser_view .elem_detail_head .sec_note p{
+  margin:0!important;font-size:12px!important;line-height:1.4!important;
+  white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
+  color:var(--is-ink2)!important;
+}
+#elem_browser_view .elem_jump_row{gap:8px!important;align-items:center!important;}
+#elem_browser_view .elem_jump_row textarea{min-height:38px!important;}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2421,6 +2459,12 @@ with gr.Blocks(title="Image Studio") as app:
                     gr.Markdown("#### 🎭 元素角色库", elem_classes=["sec_title"], scale=1)
                     elem_browser_apply = gr.Button("✅ 采用所选", variant="primary", scale=0)
                     elem_import_btn = gr.Button("➕ 导入元素", variant="secondary", scale=0)
+                with gr.Row(elem_classes=["elem_jump_row"]):
+                    elem_jump_box = gr.Textbox(
+                        placeholder="输入元素名，回车定位（支持唯一包含匹配）",
+                        show_label=False, scale=1,
+                    )
+                    elem_jump_btn = gr.Button("🔍 定位", variant="secondary", scale=0)
                 with gr.Group(visible=False, elem_classes=["elem_import_panel"]) as elem_import_panel:
                     with gr.Row():
                         elem_import_img = gr.Image(
@@ -2448,11 +2492,12 @@ with gr.Blocks(title="Image Studio") as app:
                         elem_classes=["lib_empty"], visible=False,
                     )
                 with gr.Group(visible=False) as elem_detail_wrap:
-                    with gr.Row(elem_classes=["lib_head"]):
+                    with gr.Row(elem_classes=["lib_head", "elem_detail_head"]):
                         elem_detail_back = gr.Button("← 返回总览", variant="secondary", scale=0)
                         elem_detail_title = gr.Markdown(
                             "### 元素详情", elem_classes=["sec_title"], scale=1,
                         )
+                        elem_detail_source = gr.Markdown("来源：未记录", elem_classes=["sec_note"])
                         elem_edit_btn = gr.Button("✏️ 编辑元素", variant="secondary", scale=0)
                         elem_delete_btn = gr.Button("🗑 删除元素", variant="stop", scale=0)
                     with gr.Group(visible=False, elem_classes=["elem_confirm_row"]) as elem_delete_confirm_row:
@@ -2479,7 +2524,6 @@ with gr.Blocks(title="Image Studio") as app:
                             elem_classes=["lib_detail_img"],
                         )
                         elem_detail_desc = gr.Markdown("暂无说明", elem_classes=["sec_note"])
-                        elem_detail_source = gr.Markdown("来源：未记录", elem_classes=["sec_note"])
                 elem_browser_status = gr.Textbox(show_label=False, placeholder="待操作",
                                                  interactive=False)
 
@@ -2992,6 +3036,7 @@ with gr.Blocks(title="Image Studio") as app:
     elem_browser_index = gr.State(value=None)
     elem_delete_pending = gr.State(value=None)
     elem_delete_timer = gr.Timer(4, active=False)
+    elem_jump_ok = gr.State(value=False)
 
     # ===== 风格库浏览：打开 / 返回 / 选中 / 采用 =====
     def _open_style_browser():
@@ -3267,6 +3312,57 @@ with gr.Blocks(title="Image Studio") as app:
                  elem_grid_empty, elem_import_name, elem_import_desc, elem_import_img,
                  elem_import_source],
     )
+
+    # ===== 元素快速定位：按钮 / 回车 =====
+    _elem_jump_outputs = [
+        elem_browser_status, elem_browser_index, elem_grid_wrap,
+        elem_detail_wrap, elem_detail_image, elem_detail_title,
+        elem_detail_desc, elem_detail_source, elem_jump_ok, elem_import_panel,
+    ]
+
+    def _elem_jump(query):
+        items, meta = _build_elem_browser_items()
+        status, ok, idx = _locate_element(query, meta)
+        if not ok:
+            return (status, gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update(), gr.update(), gr.update(), False, gr.update())
+        m = meta[idx]
+        kind_text = "元素" if m["kind"] == "element" else "角色"
+        return (status, idx, gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=items[idx][0]),
+                f"### 🎭 {kind_text}：{m['name']}",
+                m.get("description") or "暂无说明",
+                _format_element_source(m.get("source", "")), True,
+                gr.update(visible=False))
+
+    def _reset_after_jump(ok):
+        if not ok:
+            return tuple(gr.update() for _ in range(11))
+        return (gr.update(visible=False), gr.update(value="🗑 删除元素"),
+                None, gr.update(active=False), gr.update(value=""),
+                gr.update(visible=False), gr.update(visible=True),
+                gr.update(value=""), gr.update(value=""),
+                gr.update(value=""), gr.update(value=None))
+
+    _elem_jump_then_outputs = [
+        elem_delete_confirm_row, elem_delete_btn, elem_delete_pending,
+        elem_delete_timer, elem_delete_confirm_text, elem_edit_panel,
+        elem_detail_body, elem_edit_name, elem_edit_desc, elem_edit_source,
+        elem_edit_img,
+    ]
+
+    elem_jump_btn.click(
+        _elem_jump,
+        inputs=[elem_jump_box],
+        outputs=_elem_jump_outputs,
+    ).then(_reset_after_jump, inputs=[elem_jump_ok],
+           outputs=_elem_jump_then_outputs)
+    elem_jump_box.submit(
+        _elem_jump,
+        inputs=[elem_jump_box],
+        outputs=_elem_jump_outputs,
+    ).then(_reset_after_jump, inputs=[elem_jump_ok],
+           outputs=_elem_jump_then_outputs)
 
     def _on_elem_select(evt: gr.SelectData):
         items, meta = _build_elem_browser_items()
