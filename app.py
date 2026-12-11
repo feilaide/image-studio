@@ -76,6 +76,26 @@ def _is_deletable_work(path, root=None) -> bool:
         return False
     return p.is_file() and p.suffix.lower() in WORKS_EXTS and not p.name.startswith("_")
 
+
+# ============================================================
+# 快速开始：只切视图 + 写一句状态，不读写数据
+# ============================================================
+
+def _quick_style():
+    return gr.update(selected="style"), "💡 已切到风格渲染：上传图片 → 选风格 → 点生成。"
+
+
+def _quick_meme():
+    return (gr.update(selected="studio"),
+            gr.update(selected="step_prepare"),
+            "💡 已切到创作工坊：先选/上传主角，或直接点「进入设计」。")
+
+
+def _quick_grid():
+    return (gr.update(selected="studio"),
+            gr.update(selected="step_compose"),
+            "💡 已切到合成：选风格、填场景/梗元素，再生成多格。")
+
 # 风格库：启动时 ensure_lab() 确保目录 + 内置迁移（延迟到 Blocks 构建时）
 
 
@@ -1785,6 +1805,26 @@ div.empty.large svg{color:var(--is-ink3)!important;}
   margin:0!important;padding:0!important;background:none!important;border:none!important;
   white-space:nowrap!important;
 }
+#view_switcher .quick_start_row{
+  gap:8px!important;align-items:center!important;
+  margin:0 0 8px!important;padding:0!important;
+}
+#view_switcher .quick_start_row button{
+  min-width:0!important;flex:0 0 auto!important;
+  padding:4px 12px!important;font-size:13px!important;
+}
+#view_switcher .quick_start_title{
+  margin:0!important;padding:0!important;background:none!important;border:none!important;
+  white-space:nowrap!important;
+}
+#view_switcher .quick_start_row .sec_note{
+  margin:0!important;padding:0!important;background:none!important;border:none!important;
+}
+#view_switcher.show-style .quick_start_row,
+#view_switcher.show-elem .quick_start_row,
+#view_switcher.show-works .quick_start_row{
+  display:none!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -1928,6 +1968,12 @@ with gr.Blocks(title="Image Studio") as app:
 
         # —— 主区域：三主导航 Tab ——
         with gr.Column(scale=8, elem_id="view_switcher") as view_switcher:
+            with gr.Row(elem_classes=["quick_start_row"]):
+                gr.Markdown("**先做一个成品？**", elem_classes=["quick_start_title"], scale=0)
+                quick_style_btn = gr.Button("🖼 风格头像", variant="secondary", size="sm", scale=0)
+                quick_meme_btn = gr.Button("😂 梗图", variant="secondary", size="sm", scale=0)
+                quick_grid_btn = gr.Button("🧩 多格海报", variant="secondary", size="sm", scale=0)
+                gr.Markdown("不选也行，直接点下方模块。", elem_classes=["sec_note"], scale=1)
             with gr.Tabs(elem_id="main_tabs") as main_tabs:
 
                 # ============================================================
@@ -3696,6 +3742,13 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[view_switcher, main_tabs, studio_steps, elem_multiselect,
                  meme_role, elem_browser_status],
     )
+
+    # ===== 快速开始：只导航，不触发任何生成/保存/上传 =====
+    quick_style_btn.click(_quick_style, outputs=[main_tabs, style_status])
+    quick_meme_btn.click(_quick_meme,
+                         outputs=[main_tabs, studio_steps, prepare_status])
+    quick_grid_btn.click(_quick_grid,
+                         outputs=[main_tabs, studio_steps, meme_status])
 
     # ===== 作品库：打开 / 详情 / 送回调色 / 两步删除 =====
     works_index = gr.State(value=None)
