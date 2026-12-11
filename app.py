@@ -213,6 +213,18 @@ def stylize_image(img, style_name, mode, extra, use_refs=True):
     return result, f"✅ 已生成「{style_name}」风格（{mode}模式 · {ref_text}）"
 
 
+def _style_compare_update(before, after, status):
+    """只有生成成功才展开原图/成品对照；失败或缺图时保持收起。"""
+    if before is None or after is None or not status or not status.startswith("✅"):
+        return gr.update(visible=False), gr.update(), gr.update()
+    return gr.update(visible=True), before, after
+
+
+def _hide_style_compare():
+    """换输入图时收起旧对照，避免拿旧结果对新图。"""
+    return gr.update(visible=False)
+
+
 def send_to_color(img):
     """把结果图送到智能调色 Tab 并自动切换。"""
     return img, gr.update(selected="color")
@@ -1884,6 +1896,25 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #view_switcher .style_sample_note p{
   margin:0!important;
 }
+#view_switcher .style_compare_acc{
+  margin-top:-9px!important;padding:0!important;
+}
+#view_switcher .style_compare_acc .label-wrap{
+  margin-bottom:0!important;padding-top:6px!important;padding-bottom:6px!important;
+  min-height:0!important;
+}
+#view_switcher .style_compare_row{
+  gap:10px;
+  justify-content:center!important;
+}
+@media (min-width:900px){
+  #view_switcher .style_compare_img{
+    max-width:240px!important;
+  }
+}
+#view_switcher .style_compare_img img{
+  object-fit:contain;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2105,6 +2136,17 @@ with gr.Blocks(title="Image Studio") as app:
                             style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
                         with gr.Column():
                             style_out_img = gr.Image(type="pil", label="风格化结果（只读）", interactive=False, height=420)
+                            with gr.Accordion("🔍 原图 / 成品对比", open=True, visible=False,
+                                              elem_classes=["style_compare_acc"]) as style_compare_acc:
+                                with gr.Row(elem_classes=["style_compare_row"]):
+                                    style_before_img = gr.Image(
+                                        label="原图", type="pil", interactive=False, height=200,
+                                        elem_classes=["style_compare_img"],
+                                    )
+                                    style_after_img = gr.Image(
+                                        label="成品", type="pil", interactive=False, height=200,
+                                        elem_classes=["style_compare_img"],
+                                    )
                             style_status = gr.Textbox(label="状态", placeholder="待操作",
                                                       interactive=False)
                             with gr.Row():
@@ -2760,7 +2802,12 @@ with gr.Blocks(title="Image Studio") as app:
                         trigger_mode="once").then(
         lambda: gr.update(interactive=True, value="🎨 开始生成"),
         outputs=style_gen_btn,
+    ).then(
+        _style_compare_update,
+        inputs=[style_in_img, style_out_img, style_status],
+        outputs=[style_compare_acc, style_before_img, style_after_img],
     )
+    style_in_img.change(_hide_style_compare, outputs=[style_compare_acc])
     style_send_btn.click(send_to_color, style_out_img, outputs=[in_img, main_tabs])
     style_save_btn.click(save_stylize, [style_out_img, style_dropdown], style_save_info)
     style_sample_gallery.select(
