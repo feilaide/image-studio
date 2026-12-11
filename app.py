@@ -32,6 +32,15 @@ _ELEM_SOURCE_FILTER = "all"
 WORKS_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 WORKS_LIMIT = 60
 
+# 风格渲染示例素材：缺失的文件自动跳过
+STYLE_SAMPLE_DIR = BASE_DIR / "assets" / "samples"
+STYLE_SAMPLES = [
+    ("人像", STYLE_SAMPLE_DIR / "style_sample_portrait.jpg"),
+    ("柯基", STYLE_SAMPLE_DIR / "style_sample_corgi.jpg"),
+    ("湖景", STYLE_SAMPLE_DIR / "style_sample_lake.jpg"),
+]
+STYLE_SAMPLE_FILES = [str(path) for _, path in STYLE_SAMPLES if path.is_file()]
+
 
 def _collect_works(root: Path, limit: int = WORKS_LIMIT):
     """扫描作品目录：只收图片、排除 `_` 前缀，按 mtime 倒序，最多 limit 张。"""
@@ -95,6 +104,25 @@ def _quick_grid():
     return (gr.update(selected="studio"),
             gr.update(selected="step_compose"),
             "💡 已切到合成：选风格、填场景/梗元素，再生成多格。")
+
+
+def _style_sample_info(index):
+    if not isinstance(index, int) or index < 0 or index >= len(STYLE_SAMPLES):
+        return None, None
+    label, path = STYLE_SAMPLES[index]
+    if not path.is_file():
+        return None, None
+    return label, str(path)
+
+
+def _pick_style_sample(evt: gr.SelectData):
+    index = evt.index
+    if isinstance(index, (list, tuple)):
+        index = index[0] if index else -1
+    label, path = _style_sample_info(index)
+    if not path:
+        return gr.update(), "⚠️ 示例图暂不可用，请直接上传自己的图片。"
+    return path, f"✅ 已放入「{label}」示例图；选个风格，点「🎨 开始生成」。"
 
 # 风格库：启动时 ensure_lab() 确保目录 + 内置迁移（延迟到 Blocks 构建时）
 
@@ -1825,6 +1853,37 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #view_switcher.show-works .quick_start_row{
   display:none!important;
 }
+#view_switcher .style_sample_box{
+  gap:0!important;margin:-12px 0 0!important;padding:0!important;
+}
+#view_switcher .sample_hint{
+  margin:0!important;padding:0!important;line-height:18px!important;
+}
+#view_switcher .sample_hint p{
+  margin:0!important;
+}
+#view_switcher .style_sample_gallery{
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:none!important;box-shadow:none!important;
+}
+#view_switcher .style_sample_gallery .grid-container{
+  gap:6px!important;
+}
+#view_switcher .style_sample_gallery .thumbnail-lg{
+  height:92px!important;border-radius:10px!important;
+}
+#view_switcher .style_sample_gallery .icon-button-wrapper,
+#view_switcher .style_sample_gallery .delete-button,
+#view_switcher .style_sample_gallery .upload-container{
+  display:none!important;
+}
+#view_switcher .style_sample_note{
+  margin:0!important;padding:0!important;line-height:16px!important;
+  font-size:12px!important;background:none!important;border:none!important;
+}
+#view_switcher .style_sample_note p{
+  margin:0!important;
+}
 """
 
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="cyan").set(
@@ -2017,6 +2076,22 @@ with gr.Blocks(title="Image Studio") as app:
                     with gr.Row():
                         with gr.Column():
                             style_in_img = gr.Image(type="pil", label="上传图片")
+                            with gr.Column(elem_classes=["style_sample_box"]):
+                                gr.Markdown("**没图？点一张示例开始**", elem_classes=["sample_hint"])
+                                style_sample_gallery = gr.Gallery(
+                                    value=STYLE_SAMPLE_FILES,
+                                    columns=3,
+                                    height=96,
+                                    object_fit="cover",
+                                    allow_preview=False,
+                                    interactive=False,
+                                    show_label=False,
+                                    elem_classes=["style_sample_gallery"],
+                                )
+                                gr.Markdown(
+                                    "AI 生成示例，仅用于试玩；点选后填入上方上传框。",
+                                    elem_classes=["sec_note", "style_sample_note"],
+                                )
                             style_dropdown = gr.Dropdown(
                                 choices=style_choices_init,
                                 value=style_default_init,
@@ -2688,6 +2763,16 @@ with gr.Blocks(title="Image Studio") as app:
     )
     style_send_btn.click(send_to_color, style_out_img, outputs=[in_img, main_tabs])
     style_save_btn.click(save_stylize, [style_out_img, style_dropdown], style_save_info)
+    style_sample_gallery.select(
+        _pick_style_sample,
+        outputs=[style_in_img, style_status],
+    )
+    # 手动上传只改状态文案：不生成、不动风格/模式/补充描述
+    style_in_img.upload(
+        lambda: "✅ 已上传图片；选个风格，点「🎨 开始生成」。",
+        outputs=[style_status],
+    )
+    style_in_img.clear(lambda: "", outputs=[style_status])
 
     # —— 我的风格创作（新增自定义风格 → 下拉自动刷新 + 选上）——
     def _refresh_style_dropdown(keep_name: str | None = None) -> gr.update:
