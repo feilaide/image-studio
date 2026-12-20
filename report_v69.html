@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>v69 · 来源徽标与快速定位</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6;
+    --ink:#2E3A44; --ink2:#7A8794; --accent:#3E8CC9; --accent-soft:#EAF3FA;
+    --warn:#8A5A1F; --warn-soft:#FBF2E2;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 72px;}
+  header{border-bottom:1px solid var(--line);padding-bottom:30px;margin-bottom:36px;}
+  .kicker{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.12em;color:var(--ink2);text-transform:uppercase;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;}
+  h1{font-family:"Noto Serif SC","Songti SC",serif;font-weight:900;font-size:40px;line-height:1.25;margin:16px 0 12px;letter-spacing:-.01em;}
+  .sub{color:var(--ink2);font-size:15px;max-width:800px;margin:0;}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--ink2);}
+  .chip b{color:var(--ink);font-weight:600;}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:26px 0 8px;}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 24px;}
+  .stat .num{font-family:"Noto Serif SC",serif;font-size:36px;font-weight:900;line-height:1;letter-spacing:-.02em;}
+  .stat .num small{font-size:14px;color:var(--ink2);font-weight:500;margin-left:5px;}
+  .stat .label{font-size:13px;color:var(--ink2);margin-top:8px;}
+  section{margin-top:44px;}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px;}
+  .sec-no{font-family:"Noto Serif SC",serif;font-size:14px;color:var(--accent);font-weight:700;letter-spacing:.08em;}
+  h2{font-family:"Noto Serif SC",serif;font-size:24px;margin:0;font-weight:700;}
+  .lead{color:var(--ink2);font-size:14.5px;margin:0 0 18px;}
+  figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;overflow:hidden;}
+  figure img{display:block;width:100%;height:auto;border-radius:10px;}
+  figcaption{font-size:12.5px;color:var(--ink2);padding:10px 6px 2px;}
+  .notes{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px;}
+  .note{background:var(--inner);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:13.5px;color:var(--ink2);}
+  .note b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px;font-size:14px;}
+  .callout{margin-top:16px;background:var(--warn-soft);border:1px solid #EBD7B7;border-radius:14px;padding:16px 18px;font-size:14px;color:var(--warn);}
+  .callout b{color:#644014;}
+  ul.clean{margin:12px 0 0;padding-left:18px;color:var(--ink2);font-size:14px;}
+  ul.clean li{margin:6px 0;}
+  ul.clean b{color:var(--ink);}
+  .footer{margin-top:48px;padding-top:20px;border-top:1px solid var(--line);color:var(--ink2);font-size:12.5px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+  @media (max-width:760px){.wrap{padding:36px 18px 56px;}h1{font-size:30px;}.grid,.notes{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker"><span class="dot"></span>Image Studio · 阶段报告</div>
+    <h1>v69：来源收进标题行，14 条元素能一键定位</h1>
+    <p class="sub">来源不再单独占正文一块，改成标题行右侧的小胶囊；元素库顶部多了「输入元素名，回车定位」：精确优先，其次唯一包含匹配，重名多匹配只提示不跳转。</p>
+    <div class="meta">
+      <span class="chip">版本 <b>v69</b></span>
+      <span class="chip">提交 <b>7751f6d</b></span>
+      <span class="chip">回归 <b>406 用例 / 405 通过</b></span>
+      <span class="chip">真实元素库 <b>13 条不变</b></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stat">
+      <div class="num">40<small> px</small></div>
+      <div class="label">详情标题行高度；来源胶囊 340×37，编辑/删除按钮仍在右侧可视区。</div>
+    </div>
+    <div class="stat">
+      <div class="num">−139<small> px</small></div>
+      <div class="label">详情内容高度比 v68 少 139px：来源块原来单独占 127px。</div>
+    </div>
+    <div class="stat">
+      <div class="num">12<small> 条</small></div>
+      <div class="label">新增测试：精确定位、唯一包含、大小写、多匹配、空输入、角色守卫。</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">01</span><h2>来源徽标：从正文底部搬到标题行</h2></div>
+    <p class="lead">详情标题行现在是：返回总览 + 元素名 + 来源胶囊 + 编辑 + 删除。来源顶边 128px，比大图顶边 170px 高；标题行 40px，没有把按钮挤出去。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/GmlibphmRoiAd7xDkoLc45E1nwb" alt="v69 来源徽标在详情标题行">
+      <figcaption>新元素「来源徽标验收」：标题行右侧「来源：梗指南」胶囊；正文只剩大图 + 说明。</figcaption>
+    </figure>
+    <div class="notes">
+      <div class="note"><b>高度确实收了</b>详情内容 692px（v68 同口径 826px）；大图仍 520px，说明紧跟图下。</div>
+      <div class="note"><b>长来源省略</b>80+ 字来源在 340px 胶囊里单行省略，标题行仍 40px，编辑/删除按钮位置不变。</div>
+    </div>
+    <div class="callout"><b>小尾巴：</b>胶囊目前是固定上限 340px，短来源（如「梗指南」）右侧会留出一段空白，看起来像一条偏宽的标签。功能没问题，下一单把宽度改成随文案自适应。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">02</span><h2>快速定位：输入名字，直接打开详情</h2></div>
+    <p class="lead">总览和详情都能用。精确名字优先；没有精确命中时按大小写不敏感子串匹配；只有一个结果才跳，多个只列名字。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/WnD4bJroTo75txxyWv7cBXfLnGe" alt="v69 精确/唯一匹配定位">
+      <figcaption>输入「乌萨奇」回车：状态「🔍 已定位：乌萨奇」，网格收起、详情打开；输入「宿傩」也能落到「两面宿傩」。</figcaption>
+    </figure>
+    <div class="notes">
+      <div class="note"><b>精确 / 唯一包含 / 大小写</b>「乌萨奇」「宿傩」「KSKBL」都能命中；「KSKBL」落到「康神开播了（kskbl）」。</div>
+      <div class="note"><b>详情内再定位</b>从乌萨奇直接切到两面宿傩，来源同步变「未记录」，不会叠两层详情。</div>
+    </div>
+    <figure style="margin-top:14px;">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/SjhkbtVlXoEYkMxTLxIctQ1jnKg" alt="v69 多匹配提示">
+      <figcaption>输入「卡」：状态「⚠️ 找到 2 个匹配：卡皮巴拉、吉伊卡哇」，网格保持可见，不强行跳。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>0 匹配 / 空输入</b>：「⚠️ 未找到元素：不存在XYZ」「⚠️ 请输入元素名」，都不切视图。</li>
+      <li><b>角色</b>：能定位到角色详情；编辑/删除仍由 v67 守卫拒绝，不会误改元素。</li>
+      <li><b>定位后操作</b>：编辑面板能正常打开，删除仍走两步确认；索引指向当前项。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">03</span><h2>长来源与回归</h2></div>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ory3bjU8MounECx64JPcYvIonJd" alt="v69 长来源省略">
+      <figcaption>长来源保存后：胶囊仍 340px 单行，末尾省略号；标题行高度、按钮位置不变。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>回归</b>406 用例 / 405 通过 / 1 已知 error（`test_style_lab_mock` 缺 pytest）。</li>
+      <li><b>真实库</b>13 条、`.db.json` 哈希 `c20bcfec…` 前后一致；导入/编辑都在 `.tmp_v69_elements` 副本。</li>
+      <li><b>提交</b>`7751f6d` 已推送 main；`data/` 运行态文件未入库。</li>
+    </ul>
+  </section>
+
+  <div class="footer">
+    <span>Image Studio · 阶段 Q / v69</span>
+    <span>2026-12-10 · 独立验收</span>
+  </div>
+</div>
+</body>
+</html>

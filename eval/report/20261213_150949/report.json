@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-12-13T15:09:52",
+  "mock": true,
+  "run_id": "20261213_150949_d5aded",
+  "summary": {
+    "total": 12,
+    "ok": 11,
+    "failed": 0,
+    "skipped": 1
+  },
+  "cases": [
+    {
+      "id": "portrait_watercolor",
+      "title": "人像 · 水彩",
+      "status": "ok",
+      "seconds": 0.13,
+      "output": "eval/outputs/20261213_150949_d5aded/portrait_watercolor.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_face_change",
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "corgi_oil",
+      "title": "宠物 · 古典油画",
+      "status": "ok",
+      "seconds": 0.06,
+      "output": "eval/outputs/20261213_150949_d5aded/corgi_oil.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "lake_cinematic",
+      "title": "风景 · 电影感",
+      "status": "ok",
+      "seconds": 0.09,
+      "output": "eval/outputs/20261213_150949_d5aded/lake_cinematic.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "keep_composition",
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "gwen_cyberpunk",
+      "title": "角色 · 赛博朋克",
+      "status": "ok",
+      "seconds": 0.17,
+      "output": "eval/outputs/20261213_150949_d5aded/gwen_cyberpunk.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_face_change",
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "capybara_watercolor",
+      "title": "卡皮巴拉 · 水彩",
+      "status": "ok",
+      "seconds": 0.12,
+      "output": "eval/outputs/20261213_150949_d5aded/capybara_watercolor.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "tavi_anime",
+      "title": "塔菲 · 日系动漫",
+      "status": "ok",
+      "seconds": 0.22,
+      "output": "eval/outputs/20261213_150949_d5aded/tavi_anime.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_face_change",
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "usagi_pixar",
+      "title": "乌萨奇 · 3D皮克斯",
+      "status": "ok",
+      "seconds": 0.21,
+      "output": "eval/outputs/20261213_150949_d5aded/usagi_pixar.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "panda_lowres",
+      "title": "熊猫头 · 低分辨率",
+      "status": "ok",
+      "seconds": 0.14,
+      "output": "eval/outputs/20261213_150949_d5aded/panda_lowres.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "sukuna_gongbi",
+      "title": "两面宿傩 · 国风工笔",
+      "status": "ok",
+      "seconds": 0.2,
+      "output": "eval/outputs/20261213_150949_d5aded/sukuna_gongbi.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "dafeishu_oil",
+      "title": "大飞鼠 · 竖长图",
+      "status": "ok",
+      "seconds": 0.11,
+      "output": "eval/outputs/20261213_150949_d5aded/dafeishu_oil.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "keep_composition"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "poster_no_text",
+      "title": "带字海报 · 电影感",
+      "status": "ok",
+      "seconds": 0.22,
+      "output": "eval/outputs/20261213_150949_d5aded/poster_no_text.jpg",
+      "size": "768×768",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "no_text"
+      ],
+      "error": "",
+      "reason": ""
+    },
+    {
+      "id": "multi_element_compose",
+      "title": "多元素合成 · 水彩",
+      "status": "skipped",
+      "seconds": 0.0,
+      "output": "",
+      "size": "",
+      "cost_cny": 0.0,
+      "hard_requirements": [
+        "element_complete"
+      ],
+      "error": "",
+      "reason": "能力未实现（planned）"
+    }
+  ]
+}

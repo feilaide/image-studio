@@ -1,0 +1,2296 @@
+"""创作 Agent 面板（纯 UI 模块）：表单 → Brief → 计划卡 / 状态文案。
+
+边界：
+- 不依赖 app.py，可在任意 gr.Blocks() 里构建；
+- 不启动服务、不直接出网，出图全部经 AgentRuntime；
+- AgentRuntime 含 threading.Lock，不能进 gr.State，只存 session_id 字符串。
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+import gradio as gr
+
+from agent import hotspot as hotspot_mod
+from agent import chat as chat_mod
+from agent import director
+from agent import moderation, policy
+from agent.brief import BriefError, parse_brief, validate_brief
+from agent.contracts import Brief, Plan, Step
+from agent.planner import PlannerError
+from agent.runtime import AgentRuntime
+from modules import style_lab
+
+
+class AgentUIError(ValueError):
+    """面板输入校验失败，消息为中文人话。"""
+
+
+HARD_OPTIONS = {
+    "不改脸": "no_face_change",
+    "不加字": "no_text",
+    "保持构图": "keep_composition",
+    "不出现多手多脚": "no_extra_limbs",
+}
+
+STATUS_LABELS = {
+    "done": "完成",
+    "failed": "失败",
+    "paused": "已暂停",
+    "cancelled": "已取消",
+    "running": "进行中",
+}
+
+PLAN_HINT = "先选场景传图，再点生成计划"
+
+# A4-1：Agent 两栏（左对话、右表单）。由 app.py 拼进 CUSTOM_CSS
+# A4-2：对话为主（6:4）
+# A4-3：对话层视觉重构 —— 三段式（header 56 / 对话流 flex / 输入行 auto），表单改右侧抽屉
+# A4-4：左侧「创作记忆」栏（232px，窄屏隐藏）+ 上传框回形针 + 发送钮阴影收敛
+AGENT_CSS = """
+#agent_row{flex:1 1 auto!important;min-height:0!important;display:flex!important;gap:0!important;
+  padding:0!important;flex-wrap:nowrap!important}
+#agent_row > div{min-width:0}
+/* A4-4：左侧「创作记忆」栏：固定 232px，只在出图后写一条 */
+/* A4-7：左侧栏底改浅面，边距收紧；栏底一行浅色说明（伪元素，不新增组件） */
+#agent_side{flex:0 0 232px!important;width:232px!important;min-width:232px!important;
+  max-width:232px!important;height:100%!important;background:#f6fafd!important;
+  border-right:1px solid #eaf2f9!important;padding:14px 12px 12px!important;
+  display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;
+  gap:10px!important;overflow:hidden!important}
+#agent_side::after{content:"成品保存在 outputs/";margin-top:auto;padding:6px 4px 0;
+  font-size:11px;color:#a8bccd}
+/* A4-7：＋ 新对话改成白底描边按钮，不再是渐变实心块 */
+#agent_new{width:100%!important;height:38px!important;min-height:38px!important;
+  border-radius:10px!important;background:#fff!important;color:#2f6f9e!important;
+  border:1px solid #d7e7f5!important;font-size:13px!important;font-weight:600!important;
+  padding:0!important;box-shadow:0 1px 2px rgba(31,78,121,.05)!important}
+#agent_new:hover{background:#edf6fd!important;border-color:#b6d5ee!important}
+.agent_side_title p{margin:10px 0 0!important;font-size:11px!important;font-weight:600!important;
+  color:#8ba4b8!important;letter-spacing:.08em}
+.agent_side_hint p{margin:0!important;font-size:12px!important;color:#a3b6c7!important;
+  line-height:1.5}
+/* A4-5：记忆改成 88×88 两列缩略图墙（Gallery），栏内滚动、不撑高整层 */
+/* 图墙最高 3 行（272 = 88*3 + 4*2）：超 6 条栏内滚动，不撑高整层 */
+#agent_memory{background:transparent!important;border:none!important;box-shadow:none!important;
+  padding:0!important;display:flex!important;flex-direction:column!important;
+  flex-wrap:nowrap!important;gap:0!important;overflow:hidden!important;
+  flex:0 0 auto!important;min-height:0!important;width:180px!important;
+  max-width:180px!important;height:auto!important;max-height:272px!important}
+/* 180px = 88*2 + 4：让 Gradio 自带的两列布局正好落成 88 宽、4px 缝 */
+#agent_memory .grid-wrap{flex:0 0 auto!important;min-height:0!important;
+  overflow-y:auto!important;padding:0!important;width:180px!important;
+  max-height:272px!important;
+  scrollbar-width:thin;scrollbar-color:#d6e6f4 transparent}
+#agent_memory .grid-wrap::-webkit-scrollbar{width:6px}
+#agent_memory .grid-wrap::-webkit-scrollbar-thumb{background:#d6e6f4;border-radius:3px}
+/* Gradio 自带的 masonry 用 --grid-cols 推列宽（实测 100+8 缝），这里钉成 88 + 4 缝 */
+/* A4-7：图墙整体在 232 栏里居中，卡片圆角 10 → 12 */
+#agent_memory .grid-container{grid-template-columns:repeat(2,88px)!important;
+  grid-auto-rows:88px!important;grid-template-rows:repeat(3,88px)!important;
+  gap:4px!important;justify-content:center!important;width:180px!important}
+#agent_memory .gallery-item{width:88px!important;height:88px!important;margin:0!important}
+#agent_memory .thumbnail-item{width:88px!important;height:88px!important;min-width:0!important;
+  border-radius:12px!important;overflow:hidden!important;border:1px solid #e6eff8!important;
+  background:#fff!important;box-shadow:0 1px 2px rgba(31,78,121,.06)!important;
+  transition:transform .12s,box-shadow .12s;padding:0!important;margin:0!important}
+#agent_memory .thumbnail-item:hover{transform:translateY(-1px);
+  box-shadow:0 6px 16px rgba(31,78,121,.18)!important;border-color:#cfe3f4!important}
+#agent_memory .thumbnail-item img{object-fit:cover!important;width:100%!important;
+  height:100%!important;border-radius:11px!important}
+/* 缩略图上的 caption 叠字 + 空态的上传块都不该出现 */
+#agent_memory .caption-label,#agent_memory .caption-container,#agent_memory figcaption
+  {display:none!important}
+#agent_memory .upload-wrapper{display:none!important}
+#agent_memory .thumbnail-item.selected,#agent_memory .thumbnail-item:focus-visible{
+  border-color:#3E8CC9!important;box-shadow:0 0 0 2px rgba(62,140,201,.18)!important}
+#agent_memory .icon-button-wrapper{display:none!important}
+@media (max-width:900px){#agent_side{display:none!important}}
+#agent_chat_col{flex:1 1 auto!important;min-width:0!important;height:100%!important;display:flex!important;
+  flex-direction:column!important;flex-wrap:nowrap!important;background:transparent!important;
+  border:none!important;box-shadow:none!important;padding:0!important;position:relative!important}
+/* A4-7：空白页 = 问候 + 建议 + 居中输入卡片，整组在对话列里垂直居中（像新对话页） */
+#agent_empty{position:absolute!important;left:0!important;right:0!important;top:0!important;
+  padding:56px 24px 8px!important;text-align:center;z-index:5;pointer-events:none!important;
+  background:transparent!important;border:none!important;box-shadow:none!important}
+#agent_chat_col:has(#agent_empty){justify-content:center!important}
+#agent_chat_col:has(#agent_empty) #agent_chat_log{display:none!important}
+#agent_chat_col:has(#agent_empty) #agent_actions{display:none!important}
+#agent_chat_col:has(#agent_empty) #agent_empty{flex:0 0 auto!important;width:100%!important;
+  position:static!important;padding:0 24px!important;text-align:center}
+.ag-empty-icon{width:56px;height:56px;border-radius:18px;margin:0 auto;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;font-size:26px;
+  box-shadow:0 12px 28px rgba(62,140,201,.28)}
+.ag-empty-t{font-size:26px;font-weight:600;color:#1f3a52;letter-spacing:-.01em;margin-top:18px}
+.ag-empty-s{font-size:14px;color:#6d8598;margin-top:8px}
+#agent_chips{justify-content:center!important;gap:10px!important;margin-top:20px!important;
+  flex-wrap:wrap!important;pointer-events:auto!important}
+#agent_chips > button{flex:0 0 auto!important;width:auto!important;min-width:0!important;
+  max-width:none!important;background:#f4f9fd!important;border:1px solid #e2eef8!important;
+  color:#35709c!important;border-radius:999px!important;font-size:13px!important;
+  padding:8px 15px!important;box-shadow:none!important;white-space:nowrap!important;
+  transition:background .15s,border-color .15s}
+#agent_chips > button:hover{background:#e8f3fc!important;border-color:#b9d7ee!important;
+  color:#2f6f9e!important}
+/* 对话流：flex 撑满，滚动交给 bubble-wrap */
+#agent_chat_log{flex:1 1 auto!important;min-height:0!important;display:flex!important;
+  flex-direction:column!important;background:transparent!important;border:none!important;
+  box-shadow:none!important;padding:0!important;overflow:hidden!important}
+#agent_chat_log .wrapper{height:100%!important;min-height:0!important;display:flex!important;
+  flex-direction:column!important}
+#agent_chat_log .bubble-wrap{height:100%!important;overflow-y:auto!important;padding:8px 0!important}
+#agent_chat_log .message-row{padding:6px 28px!important;gap:14px!important;margin:8px 0!important;
+  background:transparent!important;border:none!important;box-shadow:none!important}
+#agent_chat_log .message.user{background:#e8f2fb!important;color:#1f3a52!important;
+  border:none!important;border-radius:16px 16px 4px 16px!important;padding:10px 14px!important;
+  box-shadow:none!important;max-width:100%!important}
+#agent_chat_log .message.bot{background:transparent!important;color:#24384a!important;
+  border:none!important;border-radius:0!important;padding:6px 0!important;
+  box-shadow:none!important;max-width:100%!important;line-height:1.75!important}
+/* A4-4-fix：成品图不再被关进 735 宽的米色空盒 —— 容器跟图走，外层 ≤360 */
+#agent_chat_log .image-container{width:auto!important;max-width:360px!important;
+  height:auto!important;background:transparent!important;border:none!important;
+  box-shadow:none!important;padding:0!important;margin:0!important}
+#agent_chat_log .image-container > button{width:auto!important;max-width:360px!important;
+  height:auto!important;padding:0!important;background:transparent!important;
+  border:none!important;box-shadow:none!important;display:inline-block!important}
+#agent_chat_log .image-frame{width:auto!important;height:auto!important;
+  max-width:340px!important;background:transparent!important;border:none!important;
+  padding:0!important;display:inline-block!important}
+#agent_chat_log img{max-height:340px!important;max-width:340px!important;
+  width:auto!important;height:auto!important;object-fit:contain!important;
+  border-radius:10px!important;display:block!important}
+#agent_chat_log .message:has(img){background:transparent!important;width:auto!important;
+  max-width:360px!important;padding:0!important;border:none!important;box-shadow:none!important}
+#agent_chat_log [data-testid="bot"]:has(img){background:transparent!important;
+  width:auto!important;max-width:360px!important;padding:0!important}
+#agent_chat_log .message .md,#agent_chat_log .message .prose{font-size:15px!important;
+  line-height:1.75!important}
+/* 复制/重试按钮：平时隐身，悬停才淡出来；Chatbot 右上角工具条整条隐藏 */
+#agent_chat_log .message-buttons{opacity:0!important;transition:opacity .15s}
+#agent_chat_log .message-row:hover .message-buttons{opacity:.55!important}
+#agent_chat_log .top-panel{display:none!important}
+/* 执行 / 微调两个按钮：主按钮渐变胶囊，次按钮白底蓝边胶囊 */
+#agent_actions{flex:0 0 auto!important;gap:10px!important;padding:0 20px 8px!important;
+  margin:0!important;flex-wrap:nowrap!important}
+#agent_actions button{flex:0 0 auto!important;font-size:13px!important;padding:8px 16px!important;
+  border-radius:999px!important;min-width:0!important;width:auto!important}
+#agent_actions button.primary{background:linear-gradient(135deg,#3E8CC9,#43A8BE)!important;
+  color:#fff!important;border:none!important;
+  box-shadow:0 4px 12px rgba(62,140,201,.20)!important}
+#agent_actions button:not(.primary){background:#fff!important;color:#2f6f9e!important;
+  border:1px solid #d7e7f5!important;box-shadow:0 1px 2px rgba(31,78,121,.05)!important}
+#agent_actions button:not(.primary):hover{background:#edf6fd!important;
+  border-color:#b6d5ee!important}
+/* A4-7：输入卡片 —— 对话态贴底，空白态 660 居中（见上面的 :has 规则） */
+#agent_composer{flex:0 0 auto!important;display:flex!important;align-items:flex-end!important;
+  gap:8px!important;flex-wrap:nowrap!important;padding:6px 8px!important;background:#fff!important;
+  border:1px solid #dbe9f5!important;border-radius:16px!important;
+  width:auto!important;max-width:none!important;margin:6px 20px 16px!important;
+  box-shadow:0 6px 20px rgba(31,78,121,.06)!important;
+  transition:border-color .15s, box-shadow .15s}
+#agent_composer:focus-within{border-color:#7fb9e3!important;
+  box-shadow:0 0 0 3px rgba(62,140,201,.12),0 6px 20px rgba(31,78,121,.06)!important}
+#agent_chat_col:has(#agent_empty) #agent_composer{
+  width:min(660px, 92%)!important;margin:22px auto 0!important;padding:6px 8px!important}
+#chat_file{flex:0 0 36px!important;width:36px!important;min-width:36px!important;
+  max-width:36px!important;height:36px!important;min-height:36px!important;
+  max-height:36px!important;border-radius:10px!important;
+  background:#f2f8fd!important;border:1px solid #e2ecf6!important;overflow:hidden!important;
+  position:relative!important}
+/* A4-4：Gradio 的 upload 文案被裁掉只剩空白方块，叠一个回形针图标顶上 */
+#chat_file::after{content:"📎";position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;font-size:15px;line-height:1;color:#5b8db8;pointer-events:none;
+  z-index:2}
+#chat_file:has(img)::after{display:none}
+#chat_file .image-container{width:100%!important;height:36px!important;padding:0!important}
+#chat_file .image-frame{width:100%!important;height:100%!important;padding:0!important;
+  border:none!important;background:transparent!important}
+#chat_file .image-container,#chat_file .upload-container{background:#f2f8fd!important;
+  border-color:#d7e6f3!important;border-radius:9px!important}
+#chat_file .upload-container{width:34px!important;height:34px!important}
+/* A4-4-fix：38px 里只放一张铺满的图；✕ 缩到 14px 半透明贴右上，全屏按钮直接藏掉 */
+#chat_file img{width:100%!important;height:100%!important;object-fit:cover!important;
+  border-radius:9px!important;display:block!important}
+#chat_file .icon-button[aria-label="Fullscreen"]{display:none!important}
+#chat_file .icon-button[aria-label="Remove Image"]{width:14px!important;height:14px!important;
+  min-width:14px!important;min-height:14px!important;max-width:14px!important;
+  max-height:14px!important;padding:0!important;border-radius:50%!important;
+  background:rgba(255,255,255,.85)!important;border:none!important;box-shadow:none!important;
+  position:absolute!important;top:2px!important;right:2px!important;z-index:3!important;
+  display:flex!important;align-items:center!important;justify-content:center!important;
+  opacity:.65}
+#chat_file .icon-button[aria-label="Remove Image"] svg{width:8px!important;height:8px!important}
+#chat_file:hover .icon-button[aria-label="Remove Image"]{opacity:1}
+#chat_file .file-name,#chat_file .file-size,#chat_file .upload-text{display:none!important}
+#chat_file svg{width:16px!important;height:16px!important}
+#agent_chat_in{flex:1 1 auto!important;min-width:0!important;max-width:none!important;
+  width:auto!important;border:none!important;box-shadow:none!important;
+  background:transparent!important}
+#agent_chat_in textarea{font-size:15px!important;line-height:1.6!important;color:#1f3a52!important;
+  padding:9px 4px!important;border:none!important;background:transparent!important;
+  box-shadow:none!important;resize:none!important}
+#agent_chat_in textarea::placeholder{color:#a3b6c7}
+#agent_chat_in .wrap,#agent_chat_in label{border:none!important;box-shadow:none!important;
+  background:transparent!important}
+/* A4-7：发送钮 36 圆 + 上箭头（用 ::after，不再用 ➤ 字符） */
+#agent_send{flex:0 0 36px!important;width:36px!important;min-width:36px!important;
+  max-width:36px!important;height:36px!important;min-height:36px!important;
+  max-height:36px!important;padding:0!important;border-radius:50%!important;
+  font-size:0!important;color:#fff!important;
+  background:linear-gradient(135deg,#3E8CC9,#43A8BE)!important;
+  box-shadow:0 2px 6px rgba(62,140,201,.18)!important}
+#agent_send::after{content:"↑";font-size:16px;font-weight:700;color:#fff;line-height:1}
+#agent_send:hover{box-shadow:0 4px 12px rgba(62,140,201,.26)!important}
+#agent_send:disabled{opacity:.4;box-shadow:none!important}
+"""
+
+SCENE_STYLE = "风格化"
+SCENE_COMPOSE = "多元素合成"
+SCENE_COLOR = "智能调色"
+SCENE_MEME = "梗图"
+SCENE_ELEMENT = "元素风格化"
+# (显示名, 值)：显示名压到 4 字内，值保持原样给 scene_updates / SCENARIO_ALIASES 用
+SCENE_CHOICES = [
+    (SCENE_STYLE, SCENE_STYLE),
+    ("合成", SCENE_COMPOSE),
+    ("调色", SCENE_COLOR),
+    (SCENE_MEME, SCENE_MEME),
+    ("元素", SCENE_ELEMENT),
+]
+COMPOSE_STYLE_CHOICE = ("不指定（按描述）", "")
+
+SCENARIO_ALIASES = {
+    "风格化": "style",
+    "style": "style",
+    "多元素合成": "compose",
+    "compose": "compose",
+    "智能调色": "color",
+    "color": "color",
+    "梗图": "meme",
+    "meme": "meme",
+    "元素风格化": "element",
+    "element": "element",
+}
+
+
+def scene_updates(scene, choices, default_style):
+    """切换场景时返回 7 个 gr.update，顺序固定：
+
+    input_image, compose_files, compose_hint,
+    style_dropdown, mode_radio, max_images_slider, goal_box
+    """
+    kind = SCENARIO_ALIASES.get(str(scene or "").strip())
+    if kind is None:
+        raise gr.Error(f"不认识的场景：{scene}")
+
+    if kind == "compose":
+        return (
+            gr.update(label="① 上传原图（风格化）", visible=False),
+            gr.update(
+                label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）",
+                visible=True,
+            ),
+            gr.update(
+                value="参考图顺序：第 1 张当主角，其余当场景/元素；当前单方案只出 1 张。",
+                visible=True,
+            ),
+            gr.update(
+                label="② 风格（可留空）",
+                choices=[COMPOSE_STYLE_CHOICE] + list(choices),
+                value="",
+                visible=True,
+            ),
+            gr.update(visible=False),
+            gr.update(value=1, interactive=False),
+            gr.update(
+                label="一句话描述（必填：合成什么）",
+                placeholder="把主角和卡皮巴拉合成到雨夜街头，电影感",
+            ),
+        )
+    if kind == "color":
+        return (
+            gr.update(label="① 上传原图（调色）", visible=True),
+            gr.update(label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）", visible=False),
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(visible=False),
+            gr.update(value=1, interactive=False),
+            gr.update(
+                label="一句话描述（可选，调色方向）",
+                placeholder="调暖一点，暗角重一些，略微提亮",
+            ),
+        )
+    if kind == "meme":
+        return (
+            gr.update(label="① 上传原图（风格化）", visible=False),
+            gr.update(label="① 参考图（1–2 张：主角 → 梗元素）", visible=True),
+            gr.update(
+                value="第 1 张当主角，第 2 张当梗元素；最多 2 张。",
+                visible=True,
+            ),
+            gr.update(choices=list(choices), value=default_style),
+            gr.update(visible=False),
+            gr.update(value=2, interactive=True),
+            gr.update(
+                label="一句话描述（必填：梗图主题/主角）",
+                placeholder="做一张主角在雨夜街头抱猫的梗图",
+            ),
+        )
+    if kind == "element":
+        return (
+            gr.update(label="① 上传元素图（单个主体）", visible=True),
+            gr.update(label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）", visible=False),
+            gr.update(visible=False),
+            gr.update(
+                label="② 风格（换画风）",
+                choices=list(choices),
+                value=default_style,
+                visible=True,
+            ),
+            gr.update(visible=False),
+            gr.update(value=1, interactive=False),
+            gr.update(
+                label="一句话描述（可选：元素补充）",
+                placeholder="保留造型，背景干净一点",
+            ),
+        )
+    return (
+        gr.update(label="① 上传原图（风格化）", visible=True),
+        gr.update(label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）", visible=False),
+        gr.update(visible=False),
+        gr.update(
+            label="② 风格（必选）",
+            choices=list(choices),
+            value=default_style,
+            visible=True,
+        ),
+        gr.update(visible=True),
+        gr.update(value=2, interactive=True),
+        gr.update(
+            label="一句话描述（可选）",
+            placeholder="把这张图改成水彩，暖色胶片、低饱和",
+        ),
+    )
+
+
+def _on_scene_change(scene, choices, default_style, auto_goal="", goal_text=""):
+    """切场景：更新控件可见性；若描述框里是上次自动填入的内容，清空它。
+
+    只有描述与「自动填入值」完全一致才清；用户改过一个字就保留。
+    返回 8 个值：input_image, compose_files, compose_hint, style_dropdown,
+    mode_radio, max_images_slider, goal_box, auto_goal。
+    """
+    updates = scene_updates(scene, choices, default_style)
+    goal_now = str(goal_text or "").strip()
+    auto_now = str(auto_goal or "").strip()
+    should_clear = bool(goal_now) and goal_now == auto_now
+
+    goal_update = updates[6]
+    if should_clear:
+        # 清空时保留该场景的标签与默认提示语，避免描述框变空白
+        cleared = dict(goal_update)
+        cleared["value"] = ""
+        goal_update = gr.update(**cleared)
+    return (
+        updates[0],
+        updates[1],
+        updates[2],
+        updates[3],
+        updates[4],
+        updates[5],
+        goal_update,
+        gr.update(value="" if should_clear else str(auto_goal or "")),
+    )
+
+
+# session_id → AgentRuntime；runtime 不可 deepcopy，只能放模块级
+_RUNTIMES: dict[str, AgentRuntime] = {}
+MAX_RUNTIMES = 50
+
+
+# ----------------------------------------------------------------------
+# 表单 → Brief
+# ----------------------------------------------------------------------
+
+
+def _style_names() -> list[str]:
+    try:
+        return [item.get("name", "") for item in style_lab.list_styles() if item.get("name")]
+    except Exception:
+        return []
+
+
+def build_brief_from_form(
+    *,
+    goal: str,
+    style: str,
+    mode: str,
+    hard_labels: list[str],
+    extra: str,
+    max_images: int,
+    input_path: str | None = None,
+    input_paths: list[str] | None = None,
+    scenario: str = SCENE_STYLE,
+    style_names: list[str] | None = None,
+    hotspot_id: str | None = None,
+) -> Brief:
+    """把面板表单转成校验过的 Brief（style / compose / color / meme 四种场景）。"""
+    kind = SCENARIO_ALIASES.get(str(scenario or "").strip())
+    if kind is None:
+        raise AgentUIError(f"不认识的场景：{scenario}")
+
+    candidate = None
+    if hotspot_id:
+        candidate = hotspot_mod.get_candidate(str(hotspot_id))
+        if candidate is None:
+            raise AgentUIError(f"热点不存在或已被过滤：{hotspot_id}")
+
+    goal_text = str(goal or "").strip()
+    style_text = str(style or "").strip()
+
+    # 只在用户没写的时候用热点补，不覆盖用户原话；调色不吃 goal/style
+    if candidate is not None:
+        if not goal_text and kind != "color":
+            goal_text = hotspot_mod.to_goal(candidate)
+        if not style_text and kind != "color":
+            candidate_style = str(candidate.get("style") or "").strip()
+            if candidate_style and (style_names is None or candidate_style in style_names):
+                style_text = candidate_style
+
+    if kind == "style":
+        if not input_path:
+            raise AgentUIError("请先上传一张原图")
+        inputs = [str(input_path)]
+        if not goal_text and not style_text:
+            raise AgentUIError("请选择风格或写一句描述")
+        text = goal_text or f"把这张图改成{style_text}"
+    elif kind == "color":
+        if not input_path:
+            raise AgentUIError("请先上传一张原图")
+        inputs = [str(input_path)]
+        if not goal_text:
+            goal_text = "做一次轻修"
+        text = goal_text
+    elif kind == "element":
+        if not input_path:
+            raise AgentUIError("请先上传一张元素图")
+        inputs = [str(input_path)]
+        if not goal_text:
+            goal_text = "保持造型，换成所选风格"
+        text = goal_text
+    elif kind == "meme":
+        inputs = [str(item) for item in (input_paths or []) if str(item).strip()]
+        if not inputs and input_path:
+            inputs = [str(input_path)]
+        if not (1 <= len(inputs) <= 2):
+            raise AgentUIError(f"梗图需要 1–2 张参考图，当前 {len(inputs)} 张")
+        if not goal_text:
+            raise AgentUIError("请写一句梗图主题")
+        text = goal_text
+    else:
+        inputs = [str(item) for item in (input_paths or []) if str(item).strip()]
+        if not inputs and input_path:
+            inputs = [str(input_path)]
+        if not (1 <= len(inputs) <= 3):
+            raise AgentUIError(f"多元素合成需要 1–3 张参考图，当前 {len(inputs)} 张")
+        if not goal_text:
+            raise AgentUIError("请用一句话描述要合成什么")
+        text = goal_text
+
+    brief = parse_brief(text, inputs=inputs, style_names=style_names)
+
+    brief.scenario = kind
+    if kind == "color":
+        brief.style = ""
+        brief.style_hint = ""
+    else:
+        brief.style = style_text or brief.style
+        brief.style_hint = brief.style
+
+    if kind in ("color", "element"):
+        brief.mode = "轻量"
+    else:
+        if mode not in ("轻量", "彻底"):
+            raise AgentUIError(f"未知的强度：{mode}")
+        brief.mode = mode
+
+    requirements: list[str] = []
+    for label in hard_labels or []:
+        value = HARD_OPTIONS.get(str(label))
+        if value and value not in requirements:
+            requirements.append(value)
+    brief.hard_requirements = requirements
+
+    extra_raw = str(extra or "").strip()
+    if not extra_raw and candidate is not None:
+        extra_raw = str(candidate.get("meme_point") or "").strip()
+    extra_text = (extra_raw or goal_text or text).strip()
+
+    if kind in ("compose", "meme"):
+        prompt_text = (
+            "；".join([goal_text, extra_text])
+            if extra_text and extra_text != goal_text
+            else goal_text
+        )
+        if kind == "meme":
+            try:
+                count = int(max_images)
+            except (TypeError, ValueError):
+                raise AgentUIError("最多生成张数必须是 1–2 的整数") from None
+            if count not in (1, 2):
+                raise AgentUIError(f"梗图一次只能生成 1–2 张，当前 {count} 张")
+            brief.max_images = count
+        else:
+            # A2-1 单方案只出 1 张
+            brief.max_images = 1
+        brief.extra = {
+            "raw": goal_text,
+            "extra_text": extra_text,
+            "compose_prompt": prompt_text,
+        }
+    elif kind in ("color", "element"):
+        brief.max_images = 1
+        brief.extra = {"raw": goal_text, "extra_text": extra_text}
+    else:
+        try:
+            brief.max_images = int(max_images)
+        except (TypeError, ValueError):
+            raise AgentUIError("最多生成张数必须是 1–4 的整数") from None
+        brief.extra = {"raw": goal_text or text, "extra_text": extra_text}
+
+    brief.hotspot = candidate or {}
+    return validate_brief(brief)
+
+
+# ----------------------------------------------------------------------
+# 文案
+# ----------------------------------------------------------------------
+
+
+_TIER_RANK = {"unreliable": 0, "beta": 1, "ok": 2}
+
+
+def style_warning(style: str, has_input: bool) -> str:
+    """按 policy 的 reliability 给风格弱点提醒；无风险返回空串。"""
+    name = str(style or "").strip()
+    if not name:
+        return ""
+
+    tiers = []
+    for spec in policy.MODELS.values():
+        if str(getattr(spec, "kind", "")) != "image":
+            continue
+        reliability = getattr(spec, "reliability", {}) or {}
+        tier = reliability.get(name)
+        if tier:
+            tiers.append(tier)
+
+    if not tiers:
+        return ""
+
+    # 取最弱档位：任一模型不稳就提醒，避免用户被最强模型的口碑误导
+    worst = min(tiers, key=lambda item: _TIER_RANK.get(item, 3))
+    if worst == "unreliable":
+        if not has_input:
+            return ""
+        return f"⚠ 「{name}」对参考图人像不稳（模型已知弱点），建议改用水彩 / 古典油画"
+    if worst == "beta":
+        return f"「{name}」效果偏波动，出图后建议看一眼评审结果"
+    return ""
+
+
+def format_plan(card: dict) -> str:
+    """计划卡 Markdown。"""
+    steps = card.get("steps") or []
+    lines = [f"**计划**：{card.get('summary', '')}", ""]
+    for index, step in enumerate(steps, start=1):
+        detail = step.get("detail") or ""
+        lines.append(f"{index}. {step.get('title', '')}（{detail}）")
+    lines.append("")
+
+    estimate = card.get("estimate") or {}
+    latency = estimate.get("latency_s") or (0, 0)
+    low, high = int(latency[0]), int(latency[1])
+    lines.append(
+        f"**预估**：{int(estimate.get('images', 0))} 张 / "
+        f"¥{float(estimate.get('cost_cny', 0.0)):.2f} / {low}–{high} 秒"
+    )
+    budget = card.get("budget") or {}
+    lines.append(
+        f"**预算**：最多 {int(budget.get('max_images', 0))} 张 / "
+        f"¥{float(budget.get('max_cost_cny', 0.0)):.2f} / "
+        f"{int(budget.get('max_seconds', 0))} 秒"
+    )
+    warning = style_warning(card.get("style", ""), bool(card.get("has_input")))
+    if warning:
+        lines.append("")
+        lines.append(warning)
+    return "\n".join(lines)
+
+
+def _produced_label(summary: dict) -> str:
+    """统一“出了几张”的口径：本地 PIL 处理也算 1 张，不写“生成 0 张”。"""
+    images = int(summary.get("images_used") or 0)
+    if images > 0:
+        return f"生成 {images} 张"
+    if str(summary.get("status") or "") == "done" and summary.get("final"):
+        return "本地处理 1 张"
+    return "生成 0 张"
+
+
+FAILURE_RULES = (
+    (("预算", "Budget"), "预算不够", "超过本次张数/金额/时长上限", ["减少张数", "换轻量"]),
+    (
+        ("超时", "timeout", "429", "5xx", "连接"),
+        "服务没响应",
+        "模型服务超时或限流",
+        ["稍后重试", "先用演练模式"],
+    ),
+    (("没有输入图",), "少了参考图", "没上传图或上传失败", ["上传 1 张图"]),
+)
+
+HARD_FAILURE_RULES = (
+    (("no_face_change",), "脸变了", "轻量模式下模型改了五官", ["勾上「不改脸」", "换轻量"]),
+    (("no_text",), "出现文字", "模型在画面里加了字", ["勾上「不加字」"]),
+    (("no_extra_limbs",), "多手多脚", "姿态被改坏", ["换「彻底」再试"]),
+)
+
+
+def explain_failure(summary: dict) -> tuple[str, str, list[str]]:
+    """返回 (标题, 原因, 建议动作)。不读网络，只看 summary。"""
+    summary = dict(summary or {})
+    error = str(summary.get("error") or "")
+    verdict = summary.get("verdict") or {}
+    hard_fails = [str(item) for item in (verdict.get("hard_fails") or [])]
+    mock_note = "（演练模式未做画面评审）" if verdict.get("method") == "mock" else ""
+
+    for keys, title, reason, cues in FAILURE_RULES:
+        if any(key in error for key in keys):
+            return title, reason, list(cues)
+
+    for keys, title, reason, cues in HARD_FAILURE_RULES:
+        if any(key in hard_fails for key in keys):
+            return title, reason + mock_note, list(cues)
+
+    return "没过评审", "画面和描述差距大" + mock_note, ["换一个风格", "降为 1 张"]
+
+
+def format_summary(summary: dict) -> str:
+    """状态卡片 Markdown：只描述，不拼图片。"""
+    status = str(summary.get("status") or "")
+    label = STATUS_LABELS.get(status, status or "未知")
+    images = int(summary.get("images_used") or 0)
+    attempts = summary.get("attempts") or []
+    verdict = summary.get("verdict") or {}
+
+    lines: list[str] = []
+    if status == "done":
+        parts = [f"**{label}**", _produced_label(summary)]
+        passed = [row for row in attempts if row.get("passed")]
+        if passed:
+            row = passed[-1]
+            score = row.get("score")
+            if score is None:
+                parts.append(f"第 {row.get('attempt')} 次通过")
+            else:
+                parts.append(f"第 {row.get('attempt')} 次通过（{score} 分）")
+        final_name = Path(str(summary.get("final"))).name if summary.get("final") else ""
+        if final_name:
+            parts.append(f"成品：{final_name}")
+        line = " · ".join(parts)
+        if verdict.get("method") == "mock" or summary.get("mock"):
+            line += "（演练模式：未做画面评审）"
+        lines.append(line)
+    elif status == "failed":
+        title, reason, cues = explain_failure(summary)
+        lines.append(f"**未通过** · {title}：{reason}")
+        if cues:
+            lines.append(f"> 建议：{'、'.join(cues)}")
+        lines.append(f"已生成 {images} 张")
+    else:
+        lines.append(f"**{label}** · 已生成 {images} 张")
+
+    if summary.get("error"):
+        lines.append(f"> 错误：{summary['error']}")
+    return "\n".join(lines)
+
+
+def format_meta(summary: dict) -> str:
+    """一行运行信息。"""
+    mode = "演练" if summary.get("mock") else "真实"
+    tail = " · 提示词 AI 改写" if summary.get("prompt_source") == "llm" else " · 提示词 规则模板"
+    return (
+        f"{summary.get('run_id', '')} · {_produced_label(summary)} · "
+        f"¥{float(summary.get('cost_used_cny') or 0.0):.2f} · "
+        f"用时 {float(summary.get('seconds') or 0.0):.1f} 秒 · {mode}"
+    ) + tail
+
+
+def gallery_paths(summary: dict) -> list[str]:
+    """每次尝试的图片路径，只保留真实存在的文件。"""
+    paths: list[str] = []
+    for row in summary.get("attempts") or []:
+        image = str(row.get("image") or "")
+        if image and Path(image).is_file():
+            paths.append(image)
+    return paths
+
+
+# ----------------------------------------------------------------------
+# 会话表
+# ----------------------------------------------------------------------
+
+
+def remember_runtime(session_id: str, runtime: AgentRuntime) -> None:
+    """登记 runtime；超过上限按插入顺序淘汰最旧的。"""
+    _RUNTIMES[str(session_id)] = runtime
+    while len(_RUNTIMES) > MAX_RUNTIMES:
+        _RUNTIMES.pop(next(iter(_RUNTIMES)), None)
+
+
+def runtime_for_session(session_id: str) -> AgentRuntime | None:
+    return _RUNTIMES.get(str(session_id or ""))
+
+
+# ----------------------------------------------------------------------
+# 事件回调
+# ----------------------------------------------------------------------
+
+
+def hotspot_choices(limit: int = 20) -> list[tuple[str, str]]:
+    """[(label, id), ...]，只取安全候选；空库返回 []。"""
+    try:
+        items = hotspot_mod.load_candidates(limit=limit)
+    except Exception:
+        return []
+    return [(hotspot_mod.label(item), item["id"]) for item in items if item.get("id")]
+
+
+def _hotspot_values(
+    hotspot_id,
+    direction_label,
+    goal,
+    style,
+    extra,
+    *,
+    overwrite: bool = False,
+):
+    """返回 (goal, style, extra, hint)；找不到热点抛 AgentUIError。
+
+    overwrite=False 用“起稿按钮”语义（只补空字段）；
+    overwrite=True 用“切换方向”语义（显式重写 goal / extra）。
+    """
+    if not hotspot_id:
+        raise AgentUIError("请先选择一个热点")
+
+    candidate = hotspot_mod.get_candidate(str(hotspot_id))
+    if candidate is None:
+        raise AgentUIError("热点不存在或已被过滤")
+
+    directions = hotspot_mod.suggest_directions(candidate)
+    if not directions:
+        raise AgentUIError("这个热点没有可用的创作方向")
+
+    chosen = directions[0]
+    if direction_label:
+        for item in directions:
+            if item["label"] == direction_label:
+                chosen = item
+                break
+
+    goal_text = str(goal or "").strip()
+    style_text = str(style or "").strip()
+    extra_text = str(extra or "").strip()
+
+    if overwrite or not goal_text:
+        goal_text = chosen["goal"]
+    if overwrite or not extra_text:
+        extra_text = chosen["extra"]
+
+    if not style_text:
+        candidate_style = str(candidate.get("style") or "").strip()
+        if candidate_style and candidate_style in _style_names():
+            style_text = candidate_style
+
+    event = str(candidate.get("event") or "当下热点")[:40]
+    hint = f"热点：{event}｜方向：{chosen['label']}"
+    return goal_text, style_text, extra_text, hint
+
+
+def _on_hotspot_apply(hotspot_id, goal, style, extra):
+    try:
+        goal_text, style_text, extra_text, hint = _hotspot_values(
+            hotspot_id, None, goal, style, extra
+        )
+        candidate = hotspot_mod.get_candidate(str(hotspot_id))
+        directions = hotspot_mod.suggest_directions(candidate)
+    except AgentUIError as exc:
+        raise gr.Error(str(exc)) from None
+
+    labels = [item["label"] for item in directions]
+    # 只有真的替用户填了描述才记进 auto_goal；用户原话被保留时不记，避免切场景误清
+    auto_value = goal_text if goal_text != str(goal or "").strip() else ""
+    return (
+        gr.update(choices=labels, value=(labels[0] if labels else None), visible=bool(labels)),
+        goal_text,
+        style_text,
+        extra_text,
+        hint,
+        auto_value,
+    )
+
+
+def _on_direction_change(hotspot_id, direction_label, goal, style, extra):
+    try:
+        goal_text, _, extra_text, hint = _hotspot_values(
+            hotspot_id, direction_label, goal, style, extra, overwrite=True
+        )
+    except AgentUIError as exc:
+        raise gr.Error(str(exc)) from None
+    return goal_text, extra_text, hint
+
+
+EXAMPLE_GOAL = "把这张图改成 3D 皮克斯风格，保留人物特征，画面干净"
+
+# A5-1：三条体验脚本 —— 文案 / 内置示例图 / 开场白（点一下自动走完整次）
+GUIDED_SCRIPTS = (
+    {
+        "text": "做一张水彩头像",
+        "sample": "style_sample_portrait.jpg",
+        "intro": "🎬 体验脚本 · 风格化：已经帮你放好示例原图，按「水彩」轻量出图，全程自动走一遍。",
+    },
+    {
+        "text": "来张梗图",
+        "sample": "style_sample_corgi.jpg",
+        "intro": "🎬 体验脚本 · 梗图：已经帮你放好示例图（柯基），用热梗库配一版梗图。",
+    },
+    {
+        "text": "把这张图调成电影感",
+        "sample": "style_sample_lake.jpg",
+        "intro": "🎬 体验脚本 · 电影感：已经帮你放好示例风景图，按「电影感」风格轻量渲染。",
+    },
+)
+
+
+def load_example() -> tuple:
+    """返回 9 个 update：场景 + 6 个场景控件 + goal + auto_goal。"""
+    choices, default_style = _style_choices()
+    updates = scene_updates(SCENE_STYLE, choices, default_style)
+    sample = Path(__file__).resolve().parent.parent / "assets" / "samples" / "style_sample_portrait.jpg"
+    # goal 同步带上「风格化」场景的标签 / 提示语（场景是程序化改的，不会再触发切场景事件）
+    goal_update = dict(updates[6])
+    goal_update["value"] = EXAMPLE_GOAL
+    return (
+        gr.update(value=SCENE_STYLE),
+        gr.update(value=str(sample), visible=True, label="① 上传原图（风格化）"),
+        updates[1],
+        updates[2],
+        updates[3],
+        updates[4],
+        updates[5],
+        gr.update(**goal_update),
+        gr.update(value=EXAMPLE_GOAL),
+    )
+
+
+COPILOT_SCENARIOS = {
+    "style": SCENE_STYLE,
+    "compose": SCENE_COMPOSE,
+    "color": SCENE_COLOR,
+    "meme": SCENE_MEME,
+    "element": SCENE_ELEMENT,
+}
+
+
+def compose_goal_from_answers(kind: str, style: str, subject: str, default_style: str) -> dict:
+    """三问 → {scenario, style, goal}；subject 为空时用“这张图”。"""
+    key = str(kind or "").strip()
+    scenario = COPILOT_SCENARIOS.get(key)
+    if scenario is None:
+        raise AgentUIError(f"不认识的起稿类型：{kind}")
+
+    body = str(subject or "").strip() or "这张图"
+    style_text = str(style or "").strip()
+    if style_text not in _style_names():
+        style_text = str(default_style or "").strip()
+
+    if key == "style":
+        goal = f"把{body}改成{style_text}风格，保留原有特征，画面干净"
+    elif key == "compose":
+        goal = f"把{body}合成到一张图里，{style_text}风格，主体清晰"
+    elif key == "color":
+        goal = f"把{body}做一次轻修：提亮一点、暗角轻一些"
+        style_text = ""
+    elif key == "meme":
+        goal = f"做一张{body}的梗图，{style_text}风格，主角突出"
+    else:
+        goal = f"把{body}换成{style_text}画风，保留造型，背景干净"
+
+    return {"scenario": scenario, "style": style_text, "goal": goal}
+
+
+def _on_copilot(kind, style, subject, choices, default_style):
+    try:
+        data = compose_goal_from_answers(kind, style, subject, default_style)
+    except AgentUIError as exc:
+        raise gr.Error(str(exc)) from None
+
+    updates = scene_updates(data["scenario"], choices, default_style)
+    style_update = dict(updates[3])
+    target_style = str(data.get("style") or "").strip()
+    valid_values = {str(item[1]) for item in choices if isinstance(item, (tuple, list))}
+    valid_values |= {str(item) for item in choices if isinstance(item, str)}
+    if target_style and target_style in valid_values:
+        style_update["value"] = target_style
+    # 目标风格为空或不在候选里：不覆盖 value，沿用 scene_updates 的返回值
+    goal_update = dict(updates[6])
+    goal_update["value"] = data["goal"]
+    return (
+        gr.update(value=data["scenario"]),
+        updates[0],
+        updates[1],
+        updates[2],
+        style_update,
+        updates[4],
+        updates[5],
+        gr.update(**goal_update),
+        data["goal"],  # auto_goal：三问起稿写进去的描述
+    )
+
+
+def _on_downgrade(session_id):  # noqa: ARG001 - 只为对齐 click 的输入，不重跑、不动 session
+    """一键降级：只改控件，不触发运行。"""
+    return (
+        gr.update(value="轻量"),
+        gr.update(value=1),
+        "已改成轻量 + 1 张，请再点「生成计划」",
+    )
+
+
+def _on_plan(
+    scene,
+    input_path,
+    compose_paths,
+    style,
+    mode,
+    hard_labels,
+    goal,
+    extra,
+    max_images,
+    mock_flag,
+    hotspot_id=None,
+):
+    try:
+        if isinstance(compose_paths, str):
+            compose_paths = [compose_paths]
+        brief = build_brief_from_form(
+            goal=goal,
+            style=style,
+            mode=mode,
+            hard_labels=list(hard_labels or []),
+            extra=extra,
+            max_images=max_images,
+            scenario=scene,
+            input_path=input_path,
+            input_paths=compose_paths,
+            style_names=_style_names(),
+            hotspot_id=hotspot_id,
+        )
+        runtime = AgentRuntime(mock=bool(mock_flag))
+        card = runtime.prepare(brief)
+    except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
+        raise gr.Error(str(exc)) from None
+
+    session_id = uuid.uuid4().hex
+    remember_runtime(session_id, runtime)
+    return (
+        session_id,
+        format_plan(card),
+        "计划已生成，点「开始创作」",
+        [],
+        None,
+        None,
+        "",
+    )
+
+
+def _on_run(session_id):
+    runtime = runtime_for_session(session_id)
+    if runtime is None:
+        raise gr.Error("请先生成计划")
+    try:
+        summary = runtime.run()
+    except Exception as exc:  # 运行时异常交给 UI 显示
+        raise gr.Error(str(exc)) from None
+
+    paths = gallery_paths(summary)
+    final = summary.get("final") or None
+    compare = summary.get("compare") or None
+    failed = str(summary.get("status") or "") == "failed"
+    return (
+        format_summary(summary),
+        gr.update(value=paths, visible=bool(paths)),
+        gr.update(value=final, visible=bool(final)),
+        gr.update(value=compare, visible=bool(compare)),
+        format_meta(summary),
+        gr.update(visible=failed),
+    )
+
+
+def _on_reset(session_id):
+    _RUNTIMES.pop(str(session_id or ""), None)
+    return (
+        "",
+        "",
+        "",
+        gr.update(value=[], visible=False),
+        gr.update(value=None, visible=False),
+        gr.update(value=None, visible=False),
+        "",
+    )
+
+
+SCENARIO_TO_SCENE = {
+    "style": SCENE_STYLE,
+    "compose": SCENE_COMPOSE,
+    "color": SCENE_COLOR,
+    "meme": SCENE_MEME,
+    "element": SCENE_ELEMENT,
+}
+HARD_VALUES = {value: label for label, value in HARD_OPTIONS.items()}
+
+
+def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
+    """Intent → Brief（对话出图走这条，不经过表单）。"""
+    kind = intent.scenario or "style"
+    style = intent.style
+    if kind in ("style", "element") and not style:
+        names = _style_names()
+        style = names[0] if names else ""
+    goal = intent.goal or "把这张图做成作品"
+    return Brief(
+        goal=goal,
+        scenario=kind,
+        style=style,
+        style_hint=style,
+        mode="轻量" if kind in ("color", "element") else intent.mode,
+        hard_requirements=list(intent.hards),
+        inputs=[str(image_path)],
+        max_images=1 if kind in ("compose", "color", "element") else 2,
+        extra={"raw": goal, "extra_text": goal, "compose_prompt": goal},
+    )
+
+
+def _form_updates(intent: director.Intent):
+    """Intent → 右侧「创作草稿」5 个控件（场景/风格/强度/硬要求/描述）。"""
+    scene = SCENARIO_TO_SCENE.get(intent.scenario)
+    labels = [HARD_VALUES[value] for value in intent.hards if value in HARD_VALUES]
+    return (
+        gr.update(value=scene) if scene else gr.update(),
+        gr.update(value=intent.style) if intent.style else gr.update(),
+        gr.update(value=intent.mode),
+        gr.update(value=labels) if labels else gr.update(),
+        gr.update(value=intent.goal) if intent.goal else gr.update(),
+    )
+
+
+NO_FORM = (gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+
+
+def _chat_history(history) -> list[dict]:
+    return [dict(item) for item in (history or []) if isinstance(item, dict)]
+
+
+# ----------------------------------------------------------------------
+# A4-6：连续创作 —— 出图之后还能用嘴接着改
+# ----------------------------------------------------------------------
+
+GO_LABEL = "▶ 就按这个做"
+GO_AGAIN_LABEL = "▶ 按这个重出"
+
+# 「改什么」决定「拿哪张当参考图」：
+# - 调色是确定性的像素运算（PIL），在成品上叠不会累积糊，所以参考图用上一张成品，可以连着调；
+# - 风格/合成/梗图/元素都要过模型重绘，在成品上反复渲染会越描越糊，所以永远回原图。
+COLOR_LABELS = {
+    "temperature": "色温",
+    "brightness": "亮度",
+    "contrast": "对比",
+    "saturation": "饱和度",
+    "sharpness": "锐化",
+    "vignette": "暗角",
+}
+COLOR_FALSE_FRIENDS = ("特别", "区别", "类别", "分别", "告别", "个别")
+# 顺序有意义：先认「暗角」，别让「暗」把亮度规则抢走
+_COLOR_DELTA_RULES = (
+    ("temperature", ("偏暖", "暖"), 15),
+    ("temperature", ("偏冷", "蓝调", "冷"), -15),
+    ("vignette", ("暗角", "氛围"), 20),
+    ("brightness", ("提亮", "亮"), 12),
+    ("brightness", ("压暗", "暗"), -12),
+    ("contrast", ("通透", "对比"), 10),
+    ("saturation", ("低饱和", "降饱和", "淡", "灰"), -12),
+    ("saturation", ("高饱和", "鲜艳", "饱和"), 12),
+    ("sharpness", ("锐", "清晰"), 10),
+)
+TWEAK_STYLE_VERBS = ("换成", "改成", "换个", "换一种", "换一下", "改用")
+TWEAK_MODE_WORDS = ("彻底", "狠一点", "重一点", "大改")
+TWEAK_LIGHT_WORDS = ("轻量", "轻一点")
+CREATE_WORDS = ("画", "做", "生成", "来一张", "弄一张")
+
+# 出图后的最后一句：按场景给 2–3 个真能走的下一步（不复述参数）
+NEXT_STEPS = {
+    "style": "做好了这个风格不满意？可以直接说「再暖一点」「换成赛博朋克」「彻底一点」，我接着改。",
+    "color": "调好了。还想动就说「再亮一点」「饱和度低一些」，我在这张上继续。",
+    "meme": "做好了。想换梗或换文字直接说，我重排一版。",
+    "compose": "做好了。想换主角、换场景直接说，我重排一版。",
+    "element": "做好了。想换元素风格直接说，我在这张上继续。",
+}
+
+
+def _color_deltas(text: str) -> dict:
+    """把「再暖一点 / 亮一点，别太黄」翻成整数增量；没认出任何一项就返回空。"""
+    remaining = str(text or "")
+    deltas: dict[str, int] = {}
+
+    for key, words, value in _COLOR_DELTA_RULES:
+        if key in deltas:
+            continue
+        for word in words:
+            if word not in remaining:
+                continue
+            idx = remaining.find(word)
+            # 只看同一分句内的否定（「别太黄」「不要那么亮」），命中就跳过这一次出现
+            clause = re.split(r"[，,。；;：:！!？?\s]", remaining[:idx])[-1]
+            for friend in COLOR_FALSE_FRIENDS:
+                clause = clause.replace(friend, "")
+            remaining = remaining.replace(word, " ", 1)
+            if any(neg in clause for neg in ("不", "别", "勿", "没")):
+                continue
+            deltas[key] = value
+            break
+
+    if "黄" in remaining:
+        # 「别太黄」= 往冷里拉一点，不动其他参数
+        deltas["temperature"] = deltas.get("temperature", 0) - 6
+    return deltas
+
+
+def _tweak_intent(text: str, prev: dict):
+    """短句接话识别：换风格 / 调色 / 改强度；拿不准返回 None（交给 create/ask）。
+
+    演练模式不出网，director 的规则表里没有 tweak，这里补一层纯规则识别。
+    """
+    raw = str(text or "").strip()
+    if not raw or len(raw) > 30:
+        return None
+
+    data = prev if isinstance(prev, dict) else {}
+    prev_intent = dict(data.get("intent") or {})
+    # state 顶层记着「上一版实际开工用的风格/强度」：调色那轮 intent 里没有风格，
+    # 光看 intent 会丢掉「水彩」，后续「换成赛博朋克」就写不出 水彩 → 赛博朋克
+    prev_style = str(data.get("style") or prev_intent.get("style") or "")
+    prev_mode = str(data.get("mode") or prev_intent.get("mode") or "轻量")
+
+    mode = prev_mode
+    if any(word in raw for word in TWEAK_MODE_WORDS):
+        mode = "彻底"
+    elif any(word in raw for word in TWEAK_LIGHT_WORDS):
+        mode = "轻量"
+
+    # 换风格：必须有「换成/改成/换个」这类动词 + 一个真实存在的风格名
+    new_style = director.detect_style(raw)
+    if new_style and any(word in raw for word in TWEAK_STYLE_VERBS):
+        return director.Intent(
+            action="tweak",
+            scenario="style",
+            style=new_style,
+            mode=mode,
+            goal=raw,
+        )
+
+    # 调色：带具体调节词才算；「来一张暖色的」这种新建需求不抢
+    if _color_deltas(raw) and not any(word in raw for word in CREATE_WORDS):
+        return director.Intent(
+            action="tweak",
+            scenario="color",
+            mode="轻量",
+            goal=raw,
+        )
+
+    # 改强度：只有上一版有风格时才有意义（调色是本地处理，没有强度）
+    if mode != prev_mode and prev_style:
+        return director.Intent(
+            action="tweak",
+            scenario="style",
+            style=prev_style,
+            mode=mode,
+            goal=raw,
+        )
+    return None
+
+
+def _tweak_color_card(runtime: AgentRuntime, brief: Brief, deltas: dict) -> dict:
+    """调色：按连续改算出的细调数值排计划。
+
+    不改 planner：它的规则是整档 ±25/±20，接不上「+15」这种一句一调的细活。
+    这里复用同一套 color.adjust 参数契约，自己组 3 步计划（调色 → 检查 → 保存）。
+    """
+    params = {key: 0 for key in COLOR_LABELS}
+    params.update(deltas)
+    detail = "｜".join(
+        f"{COLOR_LABELS[key]} {value:+d}" for key, value in deltas.items()
+    )
+    plan_obj = Plan(
+        steps=[
+            Step(
+                id="color",
+                kind="color.adjust",
+                title=f"调色「{brief.goal[:20]}」",
+                detail=detail,
+                params={"inputs": list(brief.inputs), "params": params},
+            ),
+            Step(
+                id="critic",
+                kind="critic",
+                title="检查硬要求",
+                detail="常规检查",
+                params={"hard_requirements": []},
+            ),
+            Step(
+                id="deliver",
+                kind="deliver",
+                title="保存成品",
+                detail="写入 outputs/",
+                params={"output_dir": "outputs"},
+            ),
+        ]
+    )
+    return runtime.prepare(brief, plan=plan_obj)
+
+
+def _tweak_no_prev(say: str, past: list[dict], user_bubble: dict, snapshot: dict, intent):
+    """还没出过图：只把改后的参数回填表单，不排计划。"""
+    past = past + [user_bubble, {"role": "assistant", "content": say}]
+    return (
+        past,
+        "",
+        gr.update(visible=False),
+        gr.update(visible=True),
+        {"intent": snapshot},
+        gr.update(visible=False),
+    ) + _form_updates(intent)
+
+
+def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, past, user_bubble):
+    """连续改：有上一张成品就直接排新计划，没有就只回填表单（老路径）。"""
+    data = dict(prev or {})
+    snapshot = tweaked.to_dict()
+    prev_intent = dict(data.get("intent") or {})
+    prev_style = str(data.get("style") or prev_intent.get("style") or "")
+    prev_mode = str(data.get("mode") or prev_intent.get("mode") or "轻量")
+    prev_result = str(data.get("result") or "")
+    prev_image = str(data.get("image") or "") or str(chat_image_path or "")
+
+    has_result = bool(prev_result) and Path(prev_result).is_file()
+    # 调色用成品（可叠）；其余场景用原图（防糊）
+    scenario = tweaked.scenario or "style"
+    use_result = scenario == "color"
+    base = prev_result if use_result else prev_image
+    has_base = bool(base) and Path(base).is_file()
+
+    if not has_result or not has_base:
+        if has_result and not has_base:
+            say = "原图找不到了，我先按你说的把参数改好；重新上传原图再点「生成计划」就能接着做。"
+        else:
+            say = tweaked.say or "已按你说的改好参数，点「⚙」里的「生成计划」就能接着做。"
+        return _tweak_no_prev(say, past, user_bubble, snapshot, tweaked)
+
+    deltas = _color_deltas(text) if use_result else {}
+    if use_result and not deltas:
+        deltas = {"temperature": 10, "contrast": 5}
+
+    try:
+        brief = _brief_from_intent(tweaked, str(base))
+        runtime = AgentRuntime(mock=bool(mock_flag))
+        card = (
+            _tweak_color_card(runtime, brief, deltas)
+            if use_result
+            else runtime.prepare(brief)
+        )
+    except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
+        past += [
+            user_bubble,
+            {
+                "role": "assistant",
+                "content": f"这句我还差点信息：{exc}\n换个说法，或者点右上角 ⚙ 直接在参数里填也行。",
+            },
+        ]
+        return (
+            past,
+            "",
+            gr.update(visible=False),
+            gr.update(visible=False),
+            {},
+            gr.update(visible=False),
+        ) + NO_FORM
+
+    session_id = uuid.uuid4().hex
+    remember_runtime(session_id, runtime)
+    plan_text = format_plan(card)
+    cost = float((card.get("estimate") or {}).get("cost_cny") or 0.0)
+
+    if use_result:
+        detail = "、".join(
+            f"{COLOR_LABELS[key]} {value:+d}" for key, value in deltas.items()
+        )
+        explain = (
+            f"{detail}，叠在上一张成品上"
+            "（调色是确定性的，可以连着叠），本地处理不花钱。"
+        )
+    else:
+        moves = []
+        if brief.style and brief.style != prev_style:
+            moves.append(f"风格从 {prev_style or '上一版'} → {brief.style}")
+        if brief.mode != prev_mode:
+            moves.append(f"强度从 {prev_mode} → {brief.mode}")
+        tail = "，细节更足、慢一些" if brief.mode != prev_mode else ""
+        explain = (
+            f"{'；'.join(moves) or '按你说的再出一版'}；"
+            f"用原图重新渲染（在成品上反复风格化会糊）{tail}，预算 ¥{cost:.2f}。"
+        )
+
+    past = past + [
+        user_bubble,
+        {
+            "role": "assistant",
+            "content": f"{explain}\n\n我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。",
+        },
+    ]
+    state = {
+        "intent": snapshot,
+        "session": session_id,
+        # 原图始终保留：下一轮换风格还要回原图
+        "image": prev_image,
+        "plan": plan_text,
+        # 上一张成品：下一轮调色继续往上叠
+        "result": prev_result,
+        # 上一版实际开工的风格/强度：调色轮 intent 里没有风格，靠这两项续上
+        "style": brief.style or prev_style,
+        "mode": brief.mode,
+    }
+    return (
+        past,
+        "",
+        gr.update(visible=True, value=GO_AGAIN_LABEL),
+        gr.update(visible=False),
+        state,
+        gr.update(visible=False),
+    ) + _form_updates(tweaked)
+
+
+def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
+    """对话区：解析意图 → 决定回话/出计划/回填表单（A4-2 六分支）。
+
+    返回 11 个值：chatbot, chat_in, chat_go, chat_tune, chat_state, chat_empty,
+    scenario_radio, style_dropdown, mode_radio, hard_group, goal_box。
+    mock 勾着就只走规则、不出网；create 有图时只排计划，点确认才出图。
+    """
+    text = str(message or "").strip()
+    past = _chat_history(history)
+    state = dict(pending or {})
+    if not text:
+        return (past, "", gr.update(), gr.update(), state, gr.update()) + NO_FORM
+
+    intent = director.parse_intent(
+        text, past, has_input=bool(chat_image_path), mock=bool(mock_flag)
+    )
+    snapshot = intent.to_dict()
+    user_bubble = {"role": "user", "content": text}
+
+    # A4-6：短句接话（「再暖一点」「换成赛博朋克」「彻底一点」）→ 连续创作
+    tweaked = _tweak_intent(text, state)
+    if tweaked is not None:
+        return _tweak_reply(
+            text, tweaked, state, chat_image_path, mock_flag, past, user_bubble
+        )
+
+    # ① 只问功能：回一句话，不动表单、不执行
+    if intent.action == "ask":
+        answer = chat_mod.reply(text, past, scene=str(scene or ""), mock=bool(mock_flag))
+        past += [user_bubble, {"role": "assistant", "content": answer}]
+        return (
+            past,
+            "",
+            gr.update(visible=False),
+            gr.update(visible=False),
+            {},
+            gr.update(visible=False),
+        ) + NO_FORM
+
+    # ② create 但缺参考图：先要图，不排计划
+    if intent.action == "create" and intent.missing:
+        say = intent.say or director.SAY_NEED_IMAGE
+        past += [
+            user_bubble,
+            {
+                "role": "assistant",
+                "content": say + "\n\n（点输入框左边的 📎 选一张参考图，再发一次就行。）",
+            },
+        ]
+        return (
+            past,
+            "",
+            gr.update(visible=False),
+            gr.update(visible=False),
+            {"intent": snapshot},
+            gr.update(visible=False),
+        ) + NO_FORM
+
+    # ③ create 且有图：直接出计划，等确认
+    if intent.action == "create":
+        try:
+            brief = _brief_from_intent(intent, str(chat_image_path))
+            runtime = AgentRuntime(mock=bool(mock_flag))
+            card = runtime.prepare(brief)
+        except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
+            past += [
+                user_bubble,
+                {
+                    "role": "assistant",
+                    "content": f"这句我还差点信息：{exc}\n换个说法，或者点右上角 ⚙ 直接在参数里填也行。",
+                },
+            ]
+            return (
+                past,
+                "",
+                gr.update(visible=False),
+                gr.update(visible=False),
+                {},
+                gr.update(visible=False),
+            ) + NO_FORM
+
+        session_id = uuid.uuid4().hex
+        remember_runtime(session_id, runtime)
+        plan_text = format_plan(card)
+        past += [
+            user_bubble,
+            {"role": "assistant", "content": f"我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。"},
+        ]
+        state = {
+            "intent": snapshot,
+            "session": session_id,
+            "image": str(chat_image_path),
+            "plan": plan_text,
+            # A4-6：记住这一版的风格/强度，连续改时用来写「水彩 → 赛博朋克」
+            "style": intent.style,
+            "mode": intent.mode,
+        }
+        return (
+            past,
+            "",
+            gr.update(visible=True, value=GO_LABEL),
+            gr.update(visible=False),
+            state,
+            gr.update(visible=False),
+        ) + _form_updates(intent)
+
+    # ④ tweak：非演练模式下 LLM 直接判成 tweak 的，走同一条连续改路径
+    return _tweak_reply(
+        text, intent, state, chat_image_path, mock_flag, past, user_bubble
+    )
+
+
+def _on_go(history, pending):
+    """点「▶ 就按这个做 / ▶ 按这个重出」：跑完整个闭环，成品直接进气泡。"""
+    past = _chat_history(history)
+    state = dict(pending or {})
+    # A4-6：按钮文案一跑完就复原，别让「重出」串到下一轮
+    back_to_first = gr.update(visible=False, value=GO_LABEL)
+    runtime = runtime_for_session(str(state.get("session") or ""))
+    if runtime is None:
+        past.append({"role": "assistant", "content": "计划已过期，再说一次需求就行。"})
+        return past, back_to_first, gr.update(visible=False), state
+
+    try:
+        summary = runtime.run()
+    except Exception as exc:  # 运行异常交给对话显示，不抛到 Gradio
+        past.append({"role": "assistant", "content": f"这次没做成：{exc}"})
+        return past, back_to_first, gr.update(visible=False), state
+
+    attempts = summary.get("attempts") or []
+    image = str(attempts[-1].get("image") or "") if attempts else ""
+    image = image or str(summary.get("final") or "")
+    past.append({"role": "assistant", "content": format_summary(summary)})
+    if image and Path(image).is_file():
+        past.append(
+            {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
+        )
+        # A4-6：最后一句换成按场景的「还能怎么改」，只给真能走的下一步
+        scenario = str((state.get("intent") or {}).get("scenario") or "style")
+        past.append(
+            {"role": "assistant", "content": NEXT_STEPS.get(scenario, NEXT_STEPS["style"])}
+        )
+    state = dict(state)
+    state["result"] = image
+    return past, back_to_first, gr.update(visible=True), state
+
+
+def _on_tune(pending):
+    """点「🎛 去细节区微调」：把这次的参数回填到右侧表单。"""
+    snapshot = dict((pending or {}).get("intent") or {})
+    intent = director.Intent(
+        action=str(snapshot.get("action") or "create"),
+        scenario=str(snapshot.get("scenario") or ""),
+        style=str(snapshot.get("style") or ""),
+        mode=str(snapshot.get("mode") or "轻量"),
+        hards=tuple(snapshot.get("hards") or ()),
+        goal=str(snapshot.get("goal") or ""),
+    )
+    return _form_updates(intent)
+
+
+# ----------------------------------------------------------------------
+# A4-4：创作记忆（只记路径与文字，不存图片二进制）
+# ----------------------------------------------------------------------
+
+MEMORY_LIMIT = 12
+MEMORY_GOAL_CHARS = 12
+MEMORY_LABEL_CHARS = 24
+MEMORY_CAPTION_CHARS = 10
+MEMORY_HINT_EMPTY = "还没有作品，先做一个。"
+
+
+def _message_text(content) -> str:
+    """Gradio 6 的 Chatbot 会把内容回传成 [{type:text, text:…}]，这里统一压回纯文本。"""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        ]
+        return "".join(parts).strip()
+    return ""
+
+
+def _memory_record(intent, image, messages) -> dict:
+    """一条创作记忆：场景 + 风格 + 描述前 12 字做标签，其余留作回填。"""
+    data = intent if isinstance(intent, dict) else {}
+    scenario = str(data.get("scenario") or "style").strip() or "style"
+    style = str(data.get("style") or "").strip()
+    goal = " ".join(str(data.get("goal") or "").split())
+    prefix = style or SCENARIO_TO_SCENE.get(scenario) or scenario
+    tail = goal[:MEMORY_GOAL_CHARS] or "作品"
+    now = datetime.now()
+
+    kept = []
+    for item in messages or []:
+        if not isinstance(item, dict):
+            continue
+        text = _message_text(item.get("content"))
+        if text:
+            kept.append({"role": str(item.get("role") or "user"), "content": text})
+
+    return {
+        "id": now.strftime("%Y%m%d_%H%M%S"),
+        "label": f"{prefix} · {tail}"[:MEMORY_LABEL_CHARS],
+        "ts": int(now.timestamp()),
+        "scenario": scenario,
+        "style": style,
+        "mode": str(data.get("mode") or "轻量"),
+        "hards": [str(item) for item in (data.get("hards") or [])],
+        "goal": goal,
+        "image": str(image or ""),
+        "messages": kept,
+    }
+
+
+def _memory_push(memory, record=None) -> list:
+    """最新的排最前，最多留 MEMORY_LIMIT 条（超出丢尾部）。"""
+    items = [item for item in (memory or []) if isinstance(item, dict)]
+    if record:
+        items = [record] + items
+    return items[:MEMORY_LIMIT]
+
+
+def _memory_choices(memory) -> list[str]:
+    return [
+        str(item.get("label"))
+        for item in (memory or [])
+        if isinstance(item, dict) and item.get("label")
+    ]
+
+
+def _memory_caption(record) -> str:
+    """缩略图的悬停文案：「风格 · 描述前 10 字」。"""
+    data = record if isinstance(record, dict) else {}
+    style = str(data.get("style") or "").strip()
+    goal = " ".join(str(data.get("goal") or "").split())
+    prefix = style or SCENARIO_TO_SCENE.get(str(data.get("scenario") or ""), "") or "作品"
+    tail = goal[:MEMORY_CAPTION_CHARS]
+    return f"{prefix} · {tail}" if tail else prefix
+
+
+def _memory_records(memory) -> list[dict]:
+    """能上墙的记忆：结构合法且图片文件还在（顺序与 Gallery 一一对应）。"""
+    records = []
+    for item in memory or []:
+        if not isinstance(item, dict):
+            continue
+        image = str(item.get("image") or "")
+        if image and Path(image).is_file():
+            records.append(item)
+    return records
+
+
+def _memory_items(memory) -> list[tuple[str, str]]:
+    """Gallery 的 value：[(图片路径, 悬停文案), ...]。"""
+    return [(str(item.get("image")), _memory_caption(item)) for item in _memory_records(memory)]
+
+
+def _memory_title(items) -> str:
+    """侧栏标题：有作品时带条数（键集合不变，标题靠 Gallery 的 change 事件回写）。"""
+    count = len(items or [])
+    return f"创作记忆 · {count}" if count else "创作记忆"
+
+
+def _memory_bootstrap(memory):
+    """页面加载：把 localStorage 里的记忆灌进图墙，空态提示按条数显隐。"""
+    items = _memory_items(memory)
+    return (
+        gr.update(value=items),
+        gr.update(visible=not items),
+    )
+
+
+def _on_go_with_memory(history, pending, memory):
+    """「▶ 就按这个做」：先跑原来的 _on_go，成功出图后追加一条创作记忆。
+
+    返回 7 个值：chatbot, chat_go, chat_tune, chat_state, 记忆库, 图墙, 空态提示。
+    """
+    past = _chat_history(history)
+    out = _on_go(history, pending)
+    state = dict(out[3] or {})
+    record = None
+    if state.get("result"):
+        record = _memory_record(dict(state.get("intent") or {}), state.get("result"), past[-2:])
+    memory_now = _memory_push(memory, record)
+    items = _memory_items(memory_now)
+    return out + (
+        memory_now,
+        gr.update(value=items),
+        gr.update(visible=not items),
+    )
+
+
+# A5-1：三条体验脚本 —— 文案 / 内置示例图 / 开场白（点一下自动走完整次）
+def _guided_sample(name: str) -> Path:
+    """示例图路径：和 load_example 用同一套 assets/samples 口径。"""
+    return Path(__file__).resolve().parent.parent / "assets" / "samples" / name
+
+
+def _bind_guided(index: int):
+    """把 chip 下标钉进回调（事件只传 5 个输入值，下标不能混在里面）。"""
+
+    def run(history, scene, mock_flag, pending, memory):
+        return _on_guided(index, history, scene, mock_flag, pending, memory)
+
+    return run
+
+
+def _on_guided(index, history, scene, mock_flag, pending, memory):
+    """A5-1 体验脚本：放示例图 → 开场白 → _on_chat 出计划 → _on_go_with_memory 直接出图。
+
+    返回 16 个值：chat_file, chat_in, chatbot, chat_go, chat_tune, chat_state, chat_empty,
+    scenario_radio, style_dropdown, mode_radio, hard_group, goal_box,
+    memory_store, memory_list, memory_hint, memory_title。
+    """
+    if not isinstance(index, int) or not 0 <= index < len(GUIDED_SCRIPTS):
+        index = 0
+    script = GUIDED_SCRIPTS[index]
+    sample = _guided_sample(script["sample"])
+    past = _chat_history(history)
+    intro = {"role": "assistant", "content": script["intro"]}
+
+    # 兜底一：示例图缺失 —— 不动输入框、不排计划，只说明怎么继续
+    if not sample.is_file():
+        past += [
+            intro,
+            {
+                "role": "assistant",
+                "content": (
+                    f"示例图缺失：assets/samples/{script['sample']}，"
+                    "请先检查 assets/samples/ 或直接在输入框左边 📎 上传一张。"
+                ),
+            },
+        ]
+        return (
+            gr.update(),
+            "",
+            past,
+            gr.update(),
+            gr.update(),
+            dict(pending or {}),
+            gr.update(visible=False),
+        ) + NO_FORM + (gr.update(), gr.update(), gr.update(), gr.update())
+
+    chat = _on_chat(script["text"], past + [intro], scene, mock_flag, str(sample), pending)
+
+    # 兜底二：计划没排出来（缺信息/被拦）—— 不再执行，把 _on_chat 的结果原样铺出去
+    if not (chat[4] or {}).get("session"):
+        return (
+            gr.update(value=str(sample), visible=True),
+            chat[1],
+            chat[0],
+            chat[2],
+            chat[3],
+            chat[4],
+            chat[5],
+            chat[6],
+            chat[7],
+            chat[8],
+            chat[9],
+            chat[10],
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
+
+    go = _on_go_with_memory(chat[0], chat[4], memory)
+    return (
+        gr.update(value=str(sample), visible=True),
+        chat[1],
+        go[0],
+        go[1],
+        go[2],
+        go[3],
+        chat[5],
+        chat[6],
+        chat[7],
+        chat[8],
+        chat[9],
+        chat[10],
+        go[4],
+        go[5],
+        go[6],
+        gr.update(value=_memory_title(_memory_items(go[4]))),
+    )
+
+
+def _on_new_chat():
+    """「＋ 新对话」：清空对话与待办状态，空状态回来；不动记忆。"""
+    return (
+        [],
+        {},
+        gr.update(visible=True),
+        gr.update(visible=False),
+        gr.update(visible=False),
+        "",
+    )
+
+
+def _restore_from_record(record) -> tuple:
+    """把一条记忆还原成「对话 + 表单」：不重跑、不写记忆。
+
+    返回 9 个值：chatbot, chat_empty, chat_tune, chat_go + 5 个表单回填。
+    """
+    data = record if isinstance(record, dict) else {}
+    messages = [
+        {"role": str(item.get("role") or "assistant"), "content": str(item.get("content") or "")}
+        for item in (data.get("messages") or [])
+        if isinstance(item, dict) and str(item.get("content") or "").strip()
+    ]
+    image = str(data.get("image") or "")
+    if image and Path(image).is_file():
+        messages.append({"role": "assistant", "content": [{"type": "image", "path": image}]})
+
+    intent = director.Intent(
+        action="create",
+        scenario=str(data.get("scenario") or "style"),
+        style=str(data.get("style") or ""),
+        mode=str(data.get("mode") or "轻量"),
+        hards=tuple(data.get("hards") or ()),
+        goal=str(data.get("goal") or ""),
+    )
+    return (
+        messages,
+        gr.update(visible=False),
+        gr.update(visible=True),
+        gr.update(visible=False),
+    ) + _form_updates(intent)
+
+
+def _on_pick_memory(evt: gr.SelectData, memory):
+    """点第 N 张缩略图：按下标取同一条记忆，交给 _restore_from_record 还原。"""
+    records = _memory_records(memory)
+    index = getattr(evt, "index", None)
+    if isinstance(index, (list, tuple)):
+        index = index[0] if index else -1
+    if not isinstance(index, int) or not 0 <= index < len(records):
+        return (gr.update(),) * 9
+    return _restore_from_record(records[index])
+
+
+# ----------------------------------------------------------------------
+# 面板
+# ----------------------------------------------------------------------
+
+
+def _style_choices() -> tuple[list[tuple[str, str]], str]:
+    try:
+        items = style_lab.list_styles()
+    except Exception:
+        items = []
+    choices = [(style_lab.indented_name(item), item.get("name", "")) for item in items]
+    choices = [pair for pair in choices if pair[1]]
+    return choices, (choices[0][1] if choices else "")
+
+
+def build_agent_tab(memory_store=None) -> dict:
+    """在 gr.Blocks() 上下文内构建面板，返回固定键的组件字典。
+
+    memory_store 可由外层传入（放在对话层外面，页面加载时才能被 hydration）；
+    不传则自己建一个，单测里可直接构建。
+    """
+    choices, default_style = _style_choices()
+    # 风格库为空时 default_style 是空串，直接塞进 Dropdown 会触发“空串不在 choices”告警
+    initial_style = default_style if choices else None
+    hot_choices = hotspot_choices()
+
+    # A4-1：外层两栏 —— 左对话、右原有表单（原内容顺序未动）
+    # A4-2：对话为主（6:4）
+    # A4-3：左列改成「空状态 → 对话流 → 输入行」，右列改默认关闭的抽屉
+    # A4-4：最左侧加「创作记忆」栏（232px，窄屏隐藏）
+    with gr.Row(elem_id="agent_row"):
+        with gr.Column(scale=0, min_width=232, elem_id="agent_side"):
+            new_chat_btn = gr.Button("＋ 新对话", elem_id="agent_new", variant="primary")
+            memory_title = gr.Markdown("创作记忆", elem_classes=["agent_side_title"])
+            # A4-5：Radio → Gallery（两列 88×88 缩略图墙，点击不弹大图）
+            memory_list = gr.Gallery(
+                value=[],
+                columns=2,
+                rows=3,
+                height="auto",
+                object_fit="cover",
+                allow_preview=False,
+                buttons=[],
+                show_label=False,
+                elem_id="agent_memory",
+            )
+            memory_hint = gr.Markdown(MEMORY_HINT_EMPTY, elem_classes=["agent_side_hint"])
+
+        with gr.Column(scale=6, min_width=300, elem_id="agent_chat_col"):
+            with gr.Column(visible=True, elem_id="agent_empty") as chat_empty:
+                gr.Markdown(
+                    "<div class='ag-empty'>"
+                    "<div class='ag-empty-icon'>✦</div>"
+                    "<div class='ag-empty-t'>今天想创作点什么？</div>"
+                    "<div class='ag-empty-s'>我是你的创作助手 —— 说说你的想法，我来挑场景、调参数、把图做出来。</div>"
+                    "</div>"
+                )
+                with gr.Row(elem_id="agent_chips", elem_classes=["ag-chips"]):
+                    chip1 = gr.Button("做一张水彩头像", elem_classes=["ag-chip"], size="sm")
+                    chip2 = gr.Button("来张梗图", elem_classes=["ag-chip"], size="sm")
+                    chip3 = gr.Button("把这张图调成电影感", elem_classes=["ag-chip"], size="sm")
+            chatbot = gr.Chatbot(label="对话", show_label=False, elem_id="agent_chat_log")
+            with gr.Row(elem_id="agent_actions"):
+                chat_go = gr.Button("▶ 就按这个做", variant="primary", visible=False, scale=0)
+                chat_tune = gr.Button(
+                    "🎛 去细节区微调", variant="secondary", visible=False, scale=0
+                )
+            with gr.Row(elem_id="agent_composer"):
+                chat_file = gr.Image(
+                    type="filepath",
+                    show_label=False,
+                    height=36,
+                    width=36,
+                    sources=["upload"],
+                    elem_id="chat_file",
+                )
+                chat_in = gr.Textbox(
+                    placeholder="描述你想做的图，或问问功能怎么用…",
+                    lines=1,
+                    max_lines=4,
+                    show_label=False,
+                    container=False,
+                    elem_id="agent_chat_in",
+                )
+                chat_send = gr.Button("➤", variant="primary", elem_id="agent_send")
+            chat_state = gr.State({})
+
+        with gr.Column(scale=4, min_width=340, visible=False, elem_id="agent_params") as agent_params_col:
+            with gr.Row(elem_id="agent_params_head"):
+                gr.Markdown("#### 创作草稿", scale=1)
+                chat_clear = gr.Button(
+                    "清空对话", size="sm", variant="secondary", scale=0, elem_id="agent_clear"
+                )
+                params_close = gr.Button(
+                    "✕", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_params_close"
+                )
+            with gr.Row(elem_id="agent_params_body"):
+                with gr.Column(scale=4):
+                    with gr.Row():
+                        gr.Markdown("**三步出图** · 选场景传图 → 生成计划 → 开始创作")
+                        example_btn = gr.Button("载入示例", size="sm", variant="secondary", scale=0)
+                    scenario_radio = gr.Radio(SCENE_CHOICES, value=SCENE_STYLE, label="① 场景")
+                    input_image = gr.Image(type="filepath", label="① 上传原图（风格化）")
+                    compose_files = gr.File(
+                        file_count="multiple",
+                        file_types=["image"],
+                        type="filepath",
+                        label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）",
+                        visible=False,
+                    )
+                    compose_hint = gr.Markdown(
+                        "参考图顺序：第 1 张当主角，其余当场景/元素；当前单方案只出 1 张。",
+                        visible=False,
+                    )
+                    style_dropdown = gr.Dropdown(
+                        choices=choices,
+                        value=initial_style,
+                        label="② 风格（必选）",
+                    )
+                    mode_radio = gr.Radio(["轻量", "彻底"], value="轻量", label="② 强度")
+                    hard_group = gr.CheckboxGroup(
+                        list(HARD_OPTIONS),
+                        value=["不改脸", "不加字"],
+                        label="③ 硬要求",
+                    )
+                    with gr.Accordion("不知道怎么写？回答 3 个问题", open=False):
+                        q_kind = gr.Radio(
+                            [
+                                ("给整张图换画风", "style"),
+                                ("把多个元素合成一张", "compose"),
+                                ("只调色 / 调光", "color"),
+                                ("做一张梗图", "meme"),
+                                ("给单个角色换画风", "element"),
+                            ],
+                            value="style",
+                            label="① 你想做什么",
+                        )
+                        q_style = gr.Dropdown(choices=choices, value=initial_style, label="② 想要什么感觉")
+                        q_subject = gr.Textbox(
+                            label="③ 画面里最重要的是什么",
+                            placeholder="比如：一只柯基、雨夜街头",
+                        )
+                        q_btn = gr.Button("帮我写一句")
+                    hotspot_dropdown = gr.Dropdown(
+                        choices=hot_choices,
+                        value=None,
+                        label="热点（可选，本地缓存，已过滤）",
+                        interactive=bool(hot_choices),
+                    )
+                    hotspot_apply_btn = gr.Button(
+                        "用热点起稿",
+                        variant="secondary",
+                        interactive=bool(hot_choices),
+                    )
+                    direction_radio = gr.Radio(
+                        choices=[],
+                        value=None,
+                        label="创作方向（选热点后生成）",
+                        visible=False,
+                    )
+                    hotspot_hint = gr.Markdown("没合适的就跳过，直接写描述。")
+                    goal_box = gr.Textbox(
+                        label="一句话描述",
+                        placeholder="把这张图改成水彩，暖色胶片、低饱和",
+                    )
+                    extra_box = gr.Textbox(
+                        label="补充一句",
+                        placeholder="比如：不要背景文字、脸别变",
+                    )
+                    max_images_slider = gr.Slider(1, 3, value=2, step=1, label="最多生成几张")
+                    mock_check = gr.Checkbox(
+                        value=True,
+                        label="演练模式（不花钱、不出网）",
+                    )
+                    with gr.Row():
+                        plan_btn = gr.Button("生成计划", variant="primary", scale=2)
+                        run_btn = gr.Button("开始创作", variant="secondary", scale=2)
+                    with gr.Row():
+                        downgrade_btn = gr.Button("按建议重来（轻量 + 1 张）", scale=0, visible=False)
+                        reset_btn = gr.Button("重置", scale=0)
+
+                with gr.Column(scale=7):
+                    plan_md = gr.Markdown("")
+                    status_md = gr.Markdown("")
+                    with gr.Accordion("每次尝试（默认收起）", open=False):
+                        gallery = gr.Gallery(label="每次尝试", columns=3, height=180, visible=False)
+                    final_image = gr.Image(
+                        type="filepath", label="成品", interactive=False, visible=False, height=420
+                    )
+                    compare_image = gr.Image(
+                        type="filepath",
+                        label="原图 / 成品对照",
+                        interactive=False,
+                        visible=False,
+                        height=360,
+                    )
+                    meta_md = gr.Markdown("")
+                    with gr.Accordion("使用说明 · 名词解释", open=False):
+                        gr.Markdown(
+                            "- **轻量 / 彻底**：轻量只重绘风格、保留构图；彻底允许改姿势和背景，失败率更高。\n"
+                            "- **硬要求**：勾了就写进 prompt 的硬约束，评审会拿它判“不合格”。\n"
+                            "- **演练模式**：勾着不花钱、不出网，只走流程；取消才真调模型。\n"
+                            "- **第 1 次通过**：第一次生成就过评审，不需要重跑。\n"
+                            "- **预算**：一次运行最多几张图、多少钱、多少秒，超了直接停。"
+                        )
+
+    session_state = gr.State("")
+    # 记录「由按钮自动填入」的描述，切场景时判断该不该清空（State 不可见，不算控件）
+    auto_goal = gr.State("")
+    # A4-4：创作记忆存浏览器本地（只存路径与文字，不存图片二进制）
+    agent_memory_store = (
+        memory_store
+        if memory_store is not None
+        else gr.BrowserState([], storage_key="studio_agent_memory_v1")
+    )
+
+    example_btn.click(
+        load_example,
+        inputs=None,
+        outputs=[
+            scenario_radio,
+            input_image,
+            compose_files,
+            compose_hint,
+            style_dropdown,
+            mode_radio,
+            max_images_slider,
+            goal_box,
+            auto_goal,
+        ],
+    )
+
+    q_btn.click(
+        lambda kind, style, subject: _on_copilot(kind, style, subject, choices, default_style),
+        inputs=[q_kind, q_style, q_subject],
+        outputs=[
+            scenario_radio,
+            input_image,
+            compose_files,
+            compose_hint,
+            style_dropdown,
+            mode_radio,
+            max_images_slider,
+            goal_box,
+            auto_goal,
+        ],
+    )
+
+    # 用 .input（仅用户操作触发）而不是 .change：
+    # 「载入示例」「三问起稿」也会程序化改场景，.change 会在同一轮把刚填好的描述立刻清掉
+    scenario_radio.input(
+        lambda scene, auto_goal_value, goal_text: _on_scene_change(
+            scene, choices, default_style, auto_goal_value, goal_text
+        ),
+        inputs=[scenario_radio, auto_goal, goal_box],
+        outputs=[
+            input_image,
+            compose_files,
+            compose_hint,
+            style_dropdown,
+            mode_radio,
+            max_images_slider,
+            goal_box,
+            auto_goal,
+        ],
+    )
+
+    plan_btn.click(
+        _on_plan,
+        inputs=[
+            scenario_radio,
+            input_image,
+            compose_files,
+            style_dropdown,
+            mode_radio,
+            hard_group,
+            goal_box,
+            extra_box,
+            max_images_slider,
+            mock_check,
+            hotspot_dropdown,
+        ],
+        outputs=[session_state, plan_md, status_md, gallery, final_image, compare_image, meta_md],
+    )
+    hotspot_apply_btn.click(
+        _on_hotspot_apply,
+        inputs=[hotspot_dropdown, goal_box, style_dropdown, extra_box],
+        outputs=[direction_radio, goal_box, style_dropdown, extra_box, hotspot_hint, auto_goal],
+    )
+    direction_radio.change(
+        _on_direction_change,
+        inputs=[hotspot_dropdown, direction_radio, goal_box, style_dropdown, extra_box],
+        outputs=[goal_box, extra_box, hotspot_hint],
+    )
+    downgrade_btn.click(
+        _on_downgrade,
+        inputs=[session_state],
+        outputs=[mode_radio, max_images_slider, status_md],
+    )
+    run_btn.click(
+        _on_run,
+        inputs=[session_state],
+        outputs=[status_md, gallery, final_image, compare_image, meta_md, downgrade_btn],
+    )
+    reset_btn.click(
+        _on_reset,
+        inputs=[session_state],
+        outputs=[session_state, plan_md, status_md, gallery, final_image, compare_image, meta_md],
+    )
+    # A4-1 对话区：发送 / 回车提交；A4-2：确认执行 + 去微调；A4-3：欢迎 chip 直接发
+    _chat_inputs = [chat_in, chatbot, scenario_radio, mock_check, chat_file, chat_state]
+    _chat_outputs = [
+        chatbot,
+        chat_in,
+        chat_go,
+        chat_tune,
+        chat_state,
+        chat_empty,
+        scenario_radio,
+        style_dropdown,
+        mode_radio,
+        hard_group,
+        goal_box,
+    ]
+    chat_send.click(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs)
+    chat_in.submit(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs)
+    # A5-1：体验脚本——点 chip 自动放示例图 + 自动确认执行，一次走完整条链
+    _guided_outputs = [
+        chat_file,
+        chat_in,
+        chatbot,
+        chat_go,
+        chat_tune,
+        chat_state,
+        chat_empty,
+        scenario_radio,
+        style_dropdown,
+        mode_radio,
+        hard_group,
+        goal_box,
+        agent_memory_store,
+        memory_list,
+        memory_hint,
+        memory_title,
+    ]
+    for _idx, _chip in enumerate((chip1, chip2, chip3)):
+        _chip.click(
+            _bind_guided(_idx),
+            inputs=[chatbot, scenario_radio, mock_check, chat_state, agent_memory_store],
+            outputs=_guided_outputs,
+        )
+    chat_clear.click(
+        lambda: ([], "", gr.update(visible=True)),
+        outputs=[chatbot, chat_in, chat_empty],
+    )
+    params_close.click(lambda: gr.update(visible=False), outputs=[agent_params_col])
+    # A4-5：标题条数跟着图墙走（不往返回字典里加键，标题由图墙自己回写）
+    # .change 覆盖「刷新回填」，.then 补上「第一次出图」（首个 change 拿不到新值）
+    chat_go.click(
+        _on_go_with_memory,
+        inputs=[chatbot, chat_state, agent_memory_store],
+        outputs=[
+            chatbot,
+            chat_go,
+            chat_tune,
+            chat_state,
+            agent_memory_store,
+            memory_list,
+            memory_hint,
+        ],
+    ).then(
+        lambda items: gr.update(value=_memory_title(items)),
+        inputs=[memory_list],
+        outputs=[memory_title],
+    )
+    chat_tune.click(
+        _on_tune,
+        inputs=[chat_state],
+        outputs=[scenario_radio, style_dropdown, mode_radio, hard_group, goal_box],
+    )
+    # A4-4：新对话 + 记忆列表（用 .input，程序化改 choices 不会误触还原）
+    new_chat_btn.click(
+        _on_new_chat,
+        inputs=None,
+        outputs=[chatbot, chat_state, chat_empty, chat_go, chat_tune, chat_in],
+    ).then(lambda: gr.update(value=[]), outputs=[memory_list])
+    memory_list.select(
+        _on_pick_memory,
+        inputs=[agent_memory_store],
+        outputs=[
+            chatbot,
+            chat_empty,
+            chat_tune,
+            chat_go,
+            scenario_radio,
+            style_dropdown,
+            mode_radio,
+            hard_group,
+            goal_box,
+        ],
+    )
+
+    # A4-5：标题条数跟着图墙走（不往返回字典里加键，标题由 Gallery 的 change 回写）
+    memory_list.change(
+        lambda items: gr.update(value=_memory_title(items)),
+        inputs=[memory_list],
+        outputs=[memory_title],
+    )
+
+    return {
+        "chat_empty": chat_empty,
+        "chip1": chip1,
+        "chip2": chip2,
+        "chip3": chip3,
+        "params": agent_params_col,
+        "params_close": params_close,
+        "chatbot": chatbot,
+        "chat_in": chat_in,
+        "chat_send": chat_send,
+        "chat_clear": chat_clear,
+        "chat_state": chat_state,
+        "chat_file": chat_file,
+        "chat_go": chat_go,
+        "chat_tune": chat_tune,
+        # A4-4：左侧「创作记忆」栏
+        "new_chat": new_chat_btn,
+        "memory_list": memory_list,
+        "memory_hint": memory_hint,
+        "memory_store": agent_memory_store,
+        "scene": scenario_radio,
+        "input": input_image,
+        "compose_files": compose_files,
+        "style": style_dropdown,
+        "mode": mode_radio,
+        "hard": hard_group,
+        "hotspot": hotspot_dropdown,
+        "hotspot_apply": hotspot_apply_btn,
+        "direction": direction_radio,
+        "hotspot_hint": hotspot_hint,
+        "goal": goal_box,
+        "extra": extra_box,
+        "max_images": max_images_slider,
+        "mock": mock_check,
+        "plan_btn": plan_btn,
+        "run_btn": run_btn,
+        "reset_btn": reset_btn,
+        "session": session_state,
+        "auto_goal": auto_goal,
+        "plan": plan_md,
+        "status": status_md,
+        "gallery": gallery,
+        "final": final_image,
+        "compare": compare_image,
+        "meta": meta_md,
+    }

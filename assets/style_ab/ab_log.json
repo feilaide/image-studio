@@ -1,0 +1,28 @@
+{
+  "input": "D:\\项目\\image-studio\\elements\\格温.png",
+  "extra": "换一个姿势，保留角色身份和青蛙元素",
+  "results": [
+    {
+      "style": "国风工笔",
+      "ok": true,
+      "seconds": 34.19,
+      "size": [
+        2208,
+        1728
+      ],
+      "path": "D:\\项目\\image-studio\\assets\\style_ab\\gwen_国风工笔.jpg",
+      "refs": 2
+    },
+    {
+      "style": "电影感",
+      "ok": true,
+      "seconds": 31.48,
+      "size": [
+        2848,
+        1600
+      ],
+      "path": "D:\\项目\\image-studio\\assets\\style_ab\\gwen_电影感.jpg",
+      "refs": 2
+    }
+  ]
+}

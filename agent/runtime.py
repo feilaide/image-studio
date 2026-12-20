@@ -1,0 +1,656 @@
+"""单任务运行时：把 Brief → Plan → 生成 → 评审 → 重试 → 成品 串成一条闭环。
+
+边界：
+- 不接 UI；不直接出网，全部经 modules.gateway；
+- 重试只在 style.transfer handler 内部发生，执行器 max_retries=0；
+- runs_root / outputs_dir 可注入，测试不污染真实 runs/ 与 outputs/。
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from PIL import Image
+
+from agent import critic, hotspot as hotspot_mod, moderation, planner, promptsmith, tools
+from agent.brief import brief_summary, validate_brief
+from agent.contracts import SCENARIOS, Brief, Plan, Step, StepResult
+from agent.executor import Executor
+from agent.runs import RunStore
+from modules import color_adjust, gateway, style_lab
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+
+class AgentRuntime:
+    """一次单任务运行：持有 brief / plan / executor，对外给计划卡与 summary。"""
+
+    def __init__(
+        self,
+        *,
+        runs_root: Path | None = None,
+        outputs_dir: Path | None = None,
+        mock: bool | None = None,
+        reviewer=None,
+    ):
+        self.runs_root = Path(runs_root) if runs_root is not None else None
+        self.outputs_dir = Path(outputs_dir) if outputs_dir is not None else BASE_DIR / "outputs"
+        self.mock = mock
+        self.reviewer = reviewer
+
+        self.brief: Brief | None = None
+        self.plan: Plan | None = None
+        self.executor: Executor | None = None
+        self.run_ctx: gateway.RunContext | None = None
+        self.store: RunStore | None = None
+        # 失败步骤的产物不会写进 state.artifacts，这里留一份给 summary 用
+        self._attempts: list[dict] = []
+        self._verdict = None
+        self._image = ""
+        self._prompt_source = "rule"
+
+    # ------------------------------------------------------------------
+    # 生命周期
+    # ------------------------------------------------------------------
+
+    @property
+    def run_id(self) -> str:
+        return self.run_ctx.run_id if self.run_ctx is not None else ""
+
+    def prepare(self, brief: Brief, *, plan: Plan | None = None) -> dict:
+        """校验 brief、排计划、建运行、装执行器，返回计划卡。"""
+        validate_brief(brief)
+        try:
+            moderation.check_brief(brief)
+        except moderation.ModerationError:
+            moderation.log_block("brief", len(brief.goal or ""))
+            raise
+        plan_obj = plan if plan is not None else planner.plan(brief)
+
+        run = gateway.new_run(
+            brief.goal,
+            max_images=brief.max_images,
+            max_cost_cny=brief.budget_cny,
+            max_seconds=brief.max_seconds,
+            mock=self.mock,
+            runs_root=self.runs_root,
+        )
+        store = RunStore(run.dir.parent)
+
+        state = {
+            "schema_version": 1,
+            "run_id": run.run_id,
+            "goal": run.goal,
+            "brief": brief.to_dict(),
+            "plan": {"steps": []},
+            "status": "pending",
+            "cursor": 0,
+            "budget": run.budget.snapshot(),
+            "mock": run.mock,
+            "artifacts": {},
+            "error": "",
+        }
+        store.save(state)
+
+        handlers = {
+            "style.transfer": self._handle_style,
+            "style.element": self._handle_element,
+            "workshop.compose": self._handle_compose,
+            "color.adjust": self._handle_color,
+            "meme.generate": self._handle_meme,
+            "critic": self._handle_critic,
+            "deliver": self._handle_deliver,
+        }
+        # max_retries=0：重试由 style handler 内部管理，执行器不再整段重跑
+        executor = Executor(run, store, handlers, max_retries=0, state=state)
+
+        self.brief = brief
+        self.plan = plan_obj
+        self.executor = executor
+        self.run_ctx = run
+        self.store = store
+        self._attempts = []
+        self._verdict = None
+        self._image = ""
+        self._prompt_source = "rule"
+        return self.plan_card()
+
+    def plan_card(self) -> dict:
+        """给 UI 的计划卡。"""
+        if self.brief is None or self.plan is None or self.run_ctx is None:
+            raise RuntimeError("还没有准备计划：请先 prepare(brief)")
+        return {
+            "run_id": self.run_ctx.run_id,
+            "goal": self.brief.goal,
+            "style": self.brief.style,
+            "has_input": bool(self.brief.inputs),
+            "summary": brief_summary(self.brief),
+            "steps": [
+                {
+                    "id": step.id,
+                    "title": step.title,
+                    "detail": step.detail,
+                    "status": step.status,
+                }
+                for step in self.plan.steps
+            ],
+            "estimate": planner.estimate(self.plan),
+            "budget": {
+                "max_images": int(self.brief.max_images),
+                "max_cost_cny": float(self.brief.budget_cny),
+                "max_seconds": int(self.brief.max_seconds),
+            },
+            "mock": bool(self.run_ctx.mock),
+        }
+
+    def run(self, brief: Brief | None = None) -> dict:
+        """跑完整闭环，返回 summary。"""
+        if brief is not None:
+            self.prepare(brief)
+        elif self.executor is None:
+            raise RuntimeError("还没有准备计划：请先 prepare(brief) 或 run(brief)")
+        state = self.executor.run(self.plan)
+        return self.summary(state)
+
+    def status(self) -> dict:
+        return self.summary()
+
+    def pause(self) -> dict:
+        self._require_executor()
+        return self.summary(self.executor.pause())
+
+    def resume(self) -> dict:
+        self._require_executor()
+        return self.summary(self.executor.resume())
+
+    def cancel(self) -> dict:
+        self._require_executor()
+        return self.summary(self.executor.cancel())
+
+    def _require_executor(self) -> None:
+        if self.executor is None:
+            raise RuntimeError("还没有准备计划：请先 prepare(brief)")
+
+    # ------------------------------------------------------------------
+    # summary
+    # ------------------------------------------------------------------
+
+    def summary(self, state: dict | None = None) -> dict:
+        """统一展示结构；state 为空时读执行器快照。"""
+        if state is None:
+            state = self.executor.status() if self.executor is not None else {}
+
+        brief_dict = state.get("brief") or {}
+        brief = self.brief if self.brief is not None else (Brief.from_dict(brief_dict) if brief_dict else None)
+
+        steps = [
+            {
+                "id": step.id,
+                "kind": step.kind,
+                "title": step.title,
+                "status": step.status,
+                "note": step.note,
+                "seconds": float(step.seconds or 0),
+                "error": step.error,
+            }
+            for step in Plan.from_dict(state.get("plan")).steps
+        ]
+        artifacts = state.get("artifacts") or {}
+        budget = state.get("budget") or {}
+        # 失败的 style 步不会把产物写进 state.artifacts，回退到运行时里留的那份
+        attempts = artifacts.get("attempts") or self._attempts
+        verdict = artifacts.get("verdict") or (self._verdict.to_dict() if self._verdict else {})
+
+        prompt_source = str(getattr(self, "_prompt_source", "rule") or "rule")
+        attempt_rows = []
+        for row in attempts:
+            item = dict(row)
+            item.setdefault("prompt_source", prompt_source)
+            attempt_rows.append(item)
+
+        return {
+            "run_id": state.get("run_id", self.run_id),
+            "status": state.get("status", "pending"),
+            "goal": state.get("goal", brief.goal if brief is not None else ""),
+            "summary": brief_summary(brief) if brief is not None else "",
+            "steps": steps,
+            "final": str(artifacts.get("final") or ""),
+            "compare": str(artifacts.get("compare") or ""),
+            "verdict": dict(verdict),
+            "attempts": attempt_rows,
+            "images_used": int(budget.get("images_used", 0) or 0),
+            "cost_used_cny": round(float(budget.get("cost_used_cny", 0.0) or 0.0), 4),
+            "seconds": round(sum(item["seconds"] for item in steps), 2),
+            "error": state.get("error", ""),
+            "mock": bool(state.get("mock", False)),
+            "prompt_source": prompt_source,
+        }
+
+    # ------------------------------------------------------------------
+    # handlers
+    # ------------------------------------------------------------------
+
+    def _handle_style(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """生成 + 评审 + 重试，全部在一步内完成。"""
+        params = step.params or {}
+        brief = self.brief
+        style = str(params.get("style") or (brief.style if brief else ""))
+        mode = str(params.get("mode") or (brief.mode if brief else "轻量"))
+        extra = str(params.get("extra") or "")
+        inputs = params.get("inputs") or (brief.inputs if brief else [])
+        rows: list[dict] = []
+
+        # 用户原话在前，热点块在后；无热点时 extra 不变
+        hotspot_block = hotspot_mod.to_prompt_block(
+            params.get("hotspot") or (brief.hotspot if brief else {}),
+            max_chars=100,
+        )
+        if hotspot_block:
+            extra = (extra + "；" + hotspot_block)[:220]
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+        if not inputs:
+            return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
+
+        try:
+            source = Image.open(inputs[0]).convert("RGB")
+            style_prompt = style_lab.get_style_prompt(style)
+            refs = tools.style_refs(style, 2)
+        except Exception as exc:
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+        # 五段编译成正式 prompt；编译失败/为空时回退到原风格提示词
+        compiled = promptsmith.compile_prompt(ctx, brief, style_prompt=style_prompt)
+        prompt = compiled.to_prompt() or style_prompt
+        self._prompt_source = compiled.source
+
+        max_attempts = max(1, min(3, int(brief.max_images), int(ctx.budget.remaining_images())))
+        verdict = None
+        path = None
+
+        try:
+            for attempt in range(1, max_attempts + 1):
+                img = gateway.stylize(
+                    ctx, source, prompt, extra=extra, mode=mode, style_refs=refs
+                )
+                path = self.store.artifact_path(ctx.run_id, f"attempt_{attempt}")
+                img.convert("RGB").save(path, quality=95)
+
+                verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+                rows.append(
+                    {
+                        "attempt": attempt,
+                        "image": str(path),
+                        "passed": bool(verdict.passed),
+                        "score": verdict.score,
+                        "hard_fails": list(verdict.hard_fails),
+                        "method": verdict.method,
+                    }
+                )
+                # 失败步骤的产物不会进 state.artifacts，这里留一份给 summary
+                self._attempts = rows
+                self._verdict = verdict
+                self._image = str(path)
+
+                if verdict.passed:
+                    return StepResult(
+                        note=f"第 {attempt} 次通过（{verdict.method}）",
+                        data={
+                            "image": str(path),
+                            "verdict": verdict.to_dict(),
+                            "attempts": rows,
+                        },
+                    )
+
+                if critic.should_retry(verdict, images_left=ctx.budget.remaining_images()):
+                    # 追加建议，不覆盖用户原话
+                    extra = (extra + "；" + critic.retry_note(verdict))[:120]
+                    continue
+
+                return StepResult(
+                    ok=False,
+                    note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+                    data={
+                        "image": str(path),
+                        "verdict": verdict.to_dict(),
+                        "attempts": rows,
+                    },
+                )
+        except Exception as exc:
+            # 含 BudgetExceeded：不抛到执行器外面
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+        data = {"attempts": rows}
+        if path is not None:
+            data["image"] = str(path)
+        if verdict is not None:
+            data["verdict"] = verdict.to_dict()
+        return StepResult(ok=False, note="达到最大尝试次数仍未通过", data=data)
+
+    def _handle_compose(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """工坊合成（单方案）：一次生成、一次评审，不重试。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        try:
+            body = str(params.get("prompt") or brief.goal).strip()
+            inputs = params.get("inputs") or brief.inputs
+            style = str(params.get("style") or brief.style or "")
+            size = str(params.get("size") or brief.output_size or "2K")
+
+            style_prompt = ""
+            if style:
+                try:
+                    style_prompt = style_lab.get_style_prompt(style) or ""
+                except Exception:
+                    style_prompt = ""
+
+            compiled = promptsmith.compile_prompt(ctx, brief, extra=body, style_prompt=style_prompt)
+            prompt = compiled.to_prompt()
+            self._prompt_source = compiled.source
+            if not prompt:  # 兜底：编译为空时用原字符串模板
+                prompt = body + (f"\n整体风格：{style}" if style else "")
+
+            if not inputs:
+                return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
+
+            refs = [Image.open(str(item)).convert("RGB") for item in inputs]
+            image = gateway.generate(ctx, prompt, refs=refs, size=size, task="workshop.compose")
+            path = self.store.artifact_path(ctx.run_id, "compose")
+            image.convert("RGB").save(path, quality=95)
+
+            verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+            rows.append(
+                {
+                    "attempt": 1,
+                    "image": str(path),
+                    "passed": bool(verdict.passed),
+                    "score": verdict.score,
+                    "hard_fails": list(verdict.hard_fails),
+                    "method": verdict.method,
+                }
+            )
+            self._attempts = rows
+            self._verdict = verdict
+            self._image = str(path)
+
+            if verdict.passed:
+                return StepResult(
+                    note=f"合成完成（{verdict.method}）",
+                    data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+                )
+            return StepResult(
+                ok=False,
+                note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+                data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+            )
+        except Exception as exc:
+            # 含 BudgetExceeded：不抛到执行器外面
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+    def _handle_element(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """元素风格化：单张参考图重绘成指定画风，不承诺透明底。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        inputs = params.get("inputs") or brief.inputs
+        if not inputs:
+            return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
+
+        style = str(params.get("style") or brief.style or "").strip()
+        if not style:
+            try:
+                items = style_lab.list_styles()
+                style = str(items[0].get("name") or "") if items else ""
+            except Exception:
+                style = ""
+        if not style:
+            style = "3D皮克斯"
+
+        style_prompt = ""
+        try:
+            style_prompt = style_lab.get_style_prompt(style) or ""
+        except Exception:
+            style_prompt = ""
+
+        size = str(params.get("size") or brief.output_size or "1K")
+        extra_text = str(params.get("extra") or (brief.extra or {}).get("extra_text") or "").strip()
+
+        compiled = promptsmith.compile_prompt(ctx, brief, extra=extra_text, style_prompt=style_prompt)
+        prompt = compiled.to_prompt()
+        self._prompt_source = compiled.source
+        if not prompt:  # 兜底：编译为空时用原字符串模板
+            prompt = (
+                f"把参考图里的元素/角色重绘为「{style}」风格：\n"
+                "- 保留原有造型、配色和辨识特征，不要换主体、不要增加多余角色；\n"
+                "- 只画一个主体，干净浅色背景，不需要文字；\n"
+                f"- 风格要求：{style_prompt[:300]}"
+            )
+
+        try:
+            refs = [Image.open(str(inputs[0])).convert("RGB")]
+            image = gateway.generate(ctx, prompt, refs=refs, size=size, task="style.element")
+            path = self.store.artifact_path(ctx.run_id, "element")
+            image.convert("RGB").save(path, quality=95)
+
+            verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+            rows.append(
+                {
+                    "attempt": 1,
+                    "image": str(path),
+                    "passed": bool(verdict.passed),
+                    "score": verdict.score,
+                    "hard_fails": list(verdict.hard_fails),
+                    "method": verdict.method,
+                }
+            )
+            self._attempts = rows
+            self._verdict = verdict
+            self._image = str(path)
+
+            data = {
+                "image": str(path),
+                "verdict": verdict.to_dict(),
+                "attempts": rows,
+                "style": style,
+            }
+            if verdict.passed:
+                return StepResult(note=f"元素换风格完成（{verdict.method}）", data=data)
+            return StepResult(
+                ok=False,
+                note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+                data=data,
+            )
+        except Exception as exc:
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+    def _handle_color(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """本地 PIL 调色：0 API、0 成本、images_used 不变。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        inputs = params.get("inputs") or brief.inputs
+        if not inputs:
+            return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
+
+        try:
+            source = Image.open(str(inputs[0])).convert("RGB")
+            adjustments = params.get("params") or {}
+            image = color_adjust.adjust(source, **adjustments)
+            path = self.store.artifact_path(ctx.run_id, "color")
+            image.convert("RGB").save(path, quality=95)
+        except Exception as exc:
+            return StepResult(ok=False, note=f"调色失败：{exc}", data={"attempts": rows})
+
+        verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+        rows.append(
+            {
+                "attempt": 1,
+                "image": str(path),
+                "passed": bool(verdict.passed),
+                "score": verdict.score,
+                "hard_fails": list(verdict.hard_fails),
+                "method": verdict.method,
+            }
+        )
+        self._attempts = rows
+        self._verdict = verdict
+        self._image = str(path)
+
+        if verdict.passed:
+            return StepResult(
+                note=f"调色完成（{verdict.method}）",
+                data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+            )
+        return StepResult(
+            ok=False,
+            note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+            data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+        )
+
+    def _handle_meme(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """梗图：1–2 张参考图，meme_single 拼 prompt，走 meme.generate 任务。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        inputs = params.get("inputs") or brief.inputs
+        if not inputs:
+            return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
+
+        extra_text = str((brief.extra or {}).get("extra_text") or "")
+        size = str(params.get("size") or brief.output_size or "2K")
+
+        style = str(brief.style or "").strip()
+        style_prompt = ""
+        if style:
+            try:
+                style_prompt = style_lab.get_style_prompt(style) or ""
+            except Exception:
+                style_prompt = ""
+
+        compiled = promptsmith.compile_prompt(ctx, brief, extra=extra_text, style_prompt=style_prompt)
+        prompt = compiled.to_prompt()
+        self._prompt_source = compiled.source
+        if not prompt:  # 兜底：编译为空时用原字符串模板
+            prompt = brief.goal + (f"\n补充：{extra_text}" if extra_text else "")
+
+        try:
+            refs = [Image.open(str(item)).convert("RGB") for item in inputs[:2]]
+            image = gateway.generate(ctx, prompt, refs=refs, size=size, task="meme.generate")
+            path = self.store.artifact_path(ctx.run_id, "meme")
+            image.convert("RGB").save(path, quality=95)
+
+            verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+            rows.append(
+                {
+                    "attempt": 1,
+                    "image": str(path),
+                    "passed": bool(verdict.passed),
+                    "score": verdict.score,
+                    "hard_fails": list(verdict.hard_fails),
+                    "method": verdict.method,
+                }
+            )
+            self._attempts = rows
+            self._verdict = verdict
+            self._image = str(path)
+
+            if verdict.passed:
+                return StepResult(
+                    note=f"梗图完成（{verdict.method}）",
+                    data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+                )
+            return StepResult(
+                ok=False,
+                note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+                data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+            )
+        except Exception as exc:
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+    def _handle_critic(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """记录评审结论，不再调用模型。"""
+        payload = artifacts.get("verdict")
+        if not isinstance(payload, dict) or not payload:
+            return StepResult(ok=False, note="缺少评审记录")
+
+        verdict = critic.CriticVerdict.from_dict(payload)
+        if verdict.passed:
+            if verdict.score is not None:
+                note = f"评审通过（{verdict.score} 分）"
+            else:
+                note = "本地体检通过（未做画面评审）"
+            return StepResult(
+                note=note,
+                data={"reviewed": verdict.method in ("vlm", "injected")},
+            )
+
+        labels = critic.hard_fail_labels(verdict)
+        return StepResult(ok=False, note="评审未通过：" + ("、".join(labels) or "未达通过线"))
+
+    def _handle_deliver(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """成品落 outputs/，并尽量生成原图/成品对照。"""
+        image_path = artifacts.get("image")
+        if not image_path or not Path(str(image_path)).is_file():
+            return StepResult(ok=False, note="没有可保存的成品")
+
+        self._require_executor()
+        brief = self.brief
+        if brief is not None:
+            label = brief.style or SCENARIOS.get(brief.scenario, "") or "作品"
+        else:
+            label = "作品"
+        safe_style = re.sub(r'[\\/:*?"<>|\s]+', "_", label).strip("_") or "作品"
+
+        try:
+            self.outputs_dir.mkdir(parents=True, exist_ok=True)
+            final = self.outputs_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
+            image = Image.open(str(image_path)).convert("RGB")
+            image.save(final, quality=95)
+        except Exception as exc:
+            return StepResult(ok=False, note=f"成品保存失败：{exc}")
+
+        note = f"已保存：{final.name}"
+        compare = ""
+        try:
+            source = None
+            if brief is not None and brief.inputs:
+                source = Image.open(brief.inputs[0]).convert("RGB")
+            if source is not None:
+                compare_path = self.store.artifact_path(ctx.run_id, "compare")
+                tools.save_compare(
+                    source,
+                    image,
+                    compare_path,
+                    title="Image Studio · Agent",
+                    left="原图",
+                    right=label,
+                )
+                compare = str(compare_path)
+        except Exception as exc:
+            # 对照图失败不阻断成品
+            note += f"（对照图生成失败：{exc}）"
+
+        return StepResult(
+            note=note,
+            data={"final": str(final), "compare": compare, "image": str(image_path)},
+        )

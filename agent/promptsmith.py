@@ -1,0 +1,263 @@
+"""Prompt 编译器：把一句话 brief 拆成五段，按模型已知缺陷补禁令。
+
+边界：
+- `rule_compile` 纯函数、不联网；
+- 只有非 mock 且注入/可用对话模型时才调 LLM，失败一律静默回退规则编译；
+- 编译失败绝不冒泡（不能因为优化 prompt 把出图搞挂）。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+_ROLE_PREFIX = re.compile(r"^主角是[「\"'（(]?")
+_ROLE_BREAKS = ("，", ",", "。", "；", ";", "：", ":", "…", "\n")
+_QUOTES = ("「", "」", "\"", "'", "“", "”", "‘", "’")
+
+SECTION_TAGS = ("主体", "画风", "构图", "光线", "禁止")
+
+SYSTEM_PROMPT = (
+    "你是提示词工程师。只输出一个 JSON 对象，不要解释、不要代码块。"
+    "字段固定为 subject、style_detail、composition、lighting、negative，值都是中文字符串。"
+)
+
+_REQUIRED_KEYS = ("subject", "style_detail", "composition", "lighting", "negative")
+
+
+@dataclass(frozen=True)
+class CompiledPrompt:
+    subject: str
+    style_detail: str
+    composition: str
+    lighting: str
+    negative: str
+    source: str          # "llm" | "rule"
+    notes: str = ""
+
+    def to_prompt(self) -> str:
+        """五段拼成一段中文 prompt，段间用换行。"""
+        lines = [
+            f"【主体】{self.subject}",
+            f"【画风】{self.style_detail}",
+            f"【构图】{self.composition}",
+            f"【光线】{self.lighting}",
+            f"【禁止】{self.negative}",
+        ]
+        return "\n".join(line for line in lines if line.strip())
+
+
+# ----------------------------------------------------------------------
+# 规则编译
+# ----------------------------------------------------------------------
+
+
+def _clean_role(raw, limit: int = 24) -> str:
+    """热点 role 常是整句，只取一个可读主语短语，避免套嵌。"""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = _ROLE_PREFIX.sub("", text).strip()
+    for mark in _QUOTES:
+        text = text.replace(mark, "")
+    text = text.strip("（()） ")
+    for sep in _ROLE_BREAKS:
+        if sep in text:
+            text = text.split(sep, 1)[0]
+    return text[:limit].strip()
+
+
+def _meme_role(brief) -> str:
+    subject = str(getattr(brief, "subject", "") or "").strip()
+    if subject:
+        return _clean_role(subject)
+    hotspot = getattr(brief, "hotspot", {}) or {}
+    return _clean_role(hotspot.get("role") or "")
+
+
+def _style_detail(style: str, style_prompt: str, scenario: str) -> str:
+    base = style or ("写实动漫风" if scenario == "meme" else "按描述")
+    prompt = str(style_prompt or "").strip()
+    if prompt:
+        return f"{base}；{prompt[:200]}"
+    return base
+
+
+def _subject(brief, scenario: str) -> str:
+    if scenario == "style":
+        return "保留原图人物/主体的五官、发型与姿态，只改画风"
+    if scenario == "element":
+        return "保留原有造型、配色和辨识特征，只画一个主体"
+    if scenario == "meme":
+        role = _meme_role(brief)
+        return f"主角是{role}" if role else "主角"
+    if scenario == "compose":
+        return "第 1 张为主角，其余为场景/元素"
+    return "按用户描述生成画面"
+
+
+def _composition(scenario: str) -> str:
+    return {
+        "style": "保持原图构图",
+        "element": "单个主体居中，干净浅色背景",
+        "meme": "主体突出，允许夸张表情与动作",
+        "compose": "多元素自然融合，不堆砌",
+    }.get(scenario, "按用户描述构图")
+
+
+def _lighting(scenario: str) -> str:
+    return {
+        "style": "与原图一致",
+        "element": "柔和均匀",
+        "meme": "明亮",
+        "compose": "与场景一致",
+    }.get(scenario, "自然光")
+
+
+def _negative(scenario: str) -> str:
+    base = "不要任何文字、水印、字幕、logo；不要多余人物；不要变形的手脚"
+    if scenario == "element":
+        return base + "；不要背景残留"
+    if scenario == "meme":
+        return base + "；不要真实品牌 logo"
+    return base
+
+
+def rule_compile(brief, *, extra="", style_prompt="") -> CompiledPrompt:
+    """纯函数：按 brief 字段拆五段（不联网、不抛异常）。"""
+    scenario = str(getattr(brief, "scenario", "") or "").strip()
+    style = str(getattr(brief, "style", "") or "").strip()
+    inputs = list(getattr(brief, "inputs", []) or [])
+    hards = list(getattr(brief, "hard_requirements", []) or [])
+    hotspot = getattr(brief, "hotspot", {}) or {}
+
+    subject = _subject(brief, scenario)
+    style_detail = _style_detail(style, style_prompt, scenario)
+    composition = _composition(scenario)
+    lighting = _lighting(scenario)
+    negative = _negative(scenario)
+
+    # 六条补充规则：硬要求 / 国风工笔缺陷规避 / 热点
+    if "no_face_change" in hards:
+        negative += "；不要改变五官"
+    if "no_text" in hards:
+        negative += "；不要出现文字"
+    if "keep_composition" in hards:
+        composition += "；保持原构图"
+    if "no_extra_limbs" in hards:
+        negative += "；不要多手多脚"
+    if style == "国风工笔" and inputs:
+        style_detail += "；工笔只用于背景与装饰，人脸保持写实"
+
+    event = str(hotspot.get("event") or "").strip() if isinstance(hotspot, dict) else ""
+    if event:
+        composition += "；热点背景：" + event[:30]
+
+    extra_text = str(extra or "").strip()
+    if extra_text:
+        composition += "；补充：" + extra_text[:400]
+
+    return CompiledPrompt(
+        subject=subject,
+        style_detail=style_detail,
+        composition=composition,
+        lighting=lighting,
+        negative=negative,
+        source="rule",
+    )
+
+
+# ----------------------------------------------------------------------
+# LLM 编译（失败静默回退）
+# ----------------------------------------------------------------------
+
+
+def _user_prompt(brief, extra: str, style_prompt: str) -> str:
+    scenario = str(getattr(brief, "scenario", "") or "")
+    goal = str(getattr(brief, "goal", "") or "")
+    style = str(getattr(brief, "style", "") or "")
+    inputs = list(getattr(brief, "inputs", []) or [])
+    hards = list(getattr(brief, "hard_requirements", []) or [])
+    hotspot = getattr(brief, "hotspot", {}) or {}
+    event = str(hotspot.get("event") or "") if isinstance(hotspot, dict) else ""
+
+    lines = [
+        f"场景：{scenario}",
+        f"用户描述：{goal}",
+        f"风格：{style or '未指定'}",
+        f"风格提示词：{str(style_prompt or '')[:200]}",
+        f"参考图张数：{len(inputs)}",
+        f"硬要求：{'、'.join(hards) if hards else '无'}",
+    ]
+    if extra:
+        lines.append(f"补充：{str(extra)[:400]}")
+    if event:
+        lines.append(f"热点事件：{event[:30]}")
+    lines.append("请只输出 JSON：subject / style_detail / composition / lighting / negative。")
+    return "\n".join(lines)
+
+
+def _parse_json(text: str):
+    cleaned = str(text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z]*\n?", "", cleaned)
+        cleaned = re.sub(r"\n?```$", "", cleaned).strip()
+    try:
+        data = json.loads(cleaned)
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ask_llm(run, brief, extra: str, style_prompt: str, chat_fn):
+    user = _user_prompt(brief, extra, style_prompt)
+    if chat_fn is not None:
+        text = chat_fn(SYSTEM_PROMPT, user)
+    else:
+        from modules import gateway  # 延迟导入，避免与 runtime 循环
+
+        text = gateway.chat(run, SYSTEM_PROMPT, user, task="plan.text")
+
+    if not text:
+        return None
+    text = str(text).strip()
+    if text.startswith("【MOCK】"):
+        return None
+
+    data = _parse_json(text)
+    if data is None:
+        return None
+
+    fields = {}
+    for key in _REQUIRED_KEYS:
+        value = str(data.get(key) or "").strip()
+        if not value:
+            return None
+        fields[key] = value
+    return CompiledPrompt(source="llm", **fields)
+
+
+def compile_prompt(run, brief, *, extra="", style_prompt="", chat_fn=None) -> CompiledPrompt:
+    """先试 LLM，任何失败/异常都静默回退 rule_compile。"""
+    try:
+        if run is not None and getattr(run, "mock", False):
+            return rule_compile(brief, extra=extra, style_prompt=style_prompt)
+        compiled = _ask_llm(run, brief, extra, style_prompt, chat_fn)
+        if compiled is not None:
+            return compiled
+    except Exception:
+        # 编译失败绝不冒泡
+        pass
+
+    try:
+        return rule_compile(brief, extra=extra, style_prompt=style_prompt)
+    except Exception:
+        return CompiledPrompt(
+            subject="按用户描述生成画面",
+            style_detail="按描述",
+            composition="自然构图",
+            lighting="自然光",
+            negative="不要文字、水印",
+            source="rule",
+        )

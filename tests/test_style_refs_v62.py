@@ -58,9 +58,9 @@ class TestStyleRefsV62(unittest.TestCase):
         refs = [Image.new("RGB", (16, 16), "red"), Image.new("RGB", (16, 16), "blue")]
         p = self._run(refs)
         self.assertEqual(len(p["image"]), 3)
-        self.assertIn("另附 2 张同风格样图", p["prompt"])
+        self.assertIn("另附 2 张同风格质感参考图", p["prompt"])
         self.assertIn("只提取其色彩方案", p["prompt"])
-        self.assertIn("不得把样图中的具体人物、建筑、文字、构图照搬进结果", p["prompt"])
+        self.assertIn("不得把其中的具体人物、动物、花鸟、建筑、文字或构图照搬进结果", p["prompt"])
 
     def test_no_refs_prompt_identical(self):
         expected = st.PROMPT_TEMPLATE_LIGHT.format(style="水彩", extra="")
@@ -73,13 +73,13 @@ class TestStyleRefsV62(unittest.TestCase):
         refs = [Path("Z:/definitely/missing.jpg"), Image.new("RGB", (16, 16), "green")]
         p = self._run(refs)
         self.assertEqual(len(p["image"]), 2)
-        self.assertIn("另附 1 张同风格样图", p["prompt"])
+        self.assertIn("另附 1 张同风格质感参考图", p["prompt"])
 
     def test_third_ref_ignored(self):
         refs = [Image.new("RGB", (8, 8), c) for c in ("red", "green", "blue")]
         p = self._run(refs)
         self.assertEqual(len(p["image"]), 3)
-        self.assertIn("另附 2 张同风格样图", p["prompt"])
+        self.assertIn("另附 2 张同风格质感参考图", p["prompt"])
 
     def test_get_style_refs_helper(self):
         with tempfile.TemporaryDirectory() as d:

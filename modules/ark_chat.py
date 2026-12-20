@@ -19,10 +19,15 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 ARK_API_KEY = os.getenv("ARK_API_KEY")
+# 对话/规划专用 key（可与生图 key 不同账号或不同权限；没配就复用 ARK_API_KEY）
+ARK_CHAT_API_KEY = os.getenv("ARK_CHAT_API_KEY")
 ARK_BASE_URL = os.getenv("ARK_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3").rstrip("/")
 ARK_EP_VISION = os.getenv("ARK_EP_VISION")
+# 可选：配了就用「思考模型」做对话/规划（thinking: enabled）；没配退回 ARK_EP_VISION
+ARK_EP_CHAT_THINK = os.getenv("ARK_EP_CHAT_THINK")
 
 REQUEST_TIMEOUT = 30
+THINK_TIMEOUT = 90     # 带思考的模型慢，单独给足时间
 
 
 def call_ark_chat(
@@ -31,26 +36,38 @@ def call_ark_chat(
     *,
     extra_user_content: list[Any] | None = None,
     timeout: int = REQUEST_TIMEOUT,
+    think: bool = False,
 ) -> str | None:
     """调方舟 chat/completions。返回 content 字符串，失败返回 None（不抛异常）。
 
     extra_user_content 可用于多模态：传 [{"type": "image_url", "image_url": {"url": "data:..."}}] 等。
+    - 配了 ARK_EP_CHAT_THINK（对话模型）就默认走它，不再用 VISION；
+    - think=True 才开思考（慢但推理强），默认关（实测 2 秒内）；
+    - 没配对话模型时退回 ARK_EP_VISION，行为与旧版一致。
     """
     if not ARK_API_KEY or not ARK_EP_VISION:
         return None
+    use_chat = bool(ARK_EP_CHAT_THINK)
+    use_think = bool(think and use_chat)
+    if use_chat:
+        key = ARK_CHAT_API_KEY or ARK_API_KEY
+        if use_think:
+            timeout = max(timeout, THINK_TIMEOUT)
+    else:
+        key = ARK_API_KEY
     try:
         user_msg: Any = user_prompt
         if extra_user_content:
             user_msg = [{"type": "text", "text": user_prompt}] + extra_user_content
         payload = {
-            "model": ARK_EP_VISION,
+            "model": ARK_EP_CHAT_THINK if use_chat else ARK_EP_VISION,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_msg},
             ],
-            "thinking": {"type": "disabled"},
+            "thinking": {"type": "enabled" if use_think else "disabled"},
         }
-        headers = {"Authorization": f"Bearer {ARK_API_KEY}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         resp = requests.post(f"{ARK_BASE_URL}/chat/completions",
                              json=payload, headers=headers, timeout=timeout)
         if resp.status_code != 200:

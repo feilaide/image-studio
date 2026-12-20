@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Studio · 把一次生成，变成一条可复用的流程</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@500;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --paper:#F4EFE6; --paper2:#EDE6D9; --card:#FBF8F1;
+    --ink:#17262E; --ink2:#5F6E73; --night:#102A33; --night2:#0B2027;
+    --accent:#2F7FA8; --accent2:#8FC5D8; --gold:#D3A052; --line:#D9D0C0;
+    --good:#2F7D62; --warn:#8A5A1F;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.8;-webkit-font-smoothing:antialiased;}
+  ::selection{background:var(--accent2);color:var(--night);}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px;}
+  .topnav{position:sticky;top:0;z-index:30;background:rgba(244,239,230,.88);backdrop-filter:blur(14px);border-bottom:1px solid rgba(217,208,192,.7);}
+  .nav-inner{max-width:1120px;margin:0 auto;padding:14px 28px;display:flex;align-items:center;justify-content:space-between;gap:18px;}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:700;letter-spacing:.02em;font-size:14px;}
+  .brand .mark{width:28px;height:28px;border-radius:8px;background:var(--night);color:#F8E9C9;display:inline-flex;align-items:center;justify-content:center;font-family:"Noto Serif SC",serif;font-size:12px;letter-spacing:.05em;}
+  .navlinks{display:flex;gap:22px;}
+  .navlinks a{color:var(--ink2);text-decoration:none;font-size:13px;}
+  .navlinks a:hover{color:var(--ink);}
+  .print-btn{border:1px solid var(--line);background:transparent;color:var(--ink2);border-radius:999px;padding:7px 13px;font-family:inherit;font-size:12.5px;cursor:pointer;}
+  .print-btn:hover{border-color:var(--ink2);color:var(--ink);}
+  .hero{background:var(--night);color:#F6EEDC;padding:74px 0 0;position:relative;overflow:hidden;}
+  .hero::before{content:"";position:absolute;inset:0;background:
+    radial-gradient(circle at 80% 10%,rgba(143,197,216,.16),transparent 34%),
+    radial-gradient(circle at 12% 80%,rgba(211,160,82,.12),transparent 32%),
+    linear-gradient(rgba(246,238,220,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(246,238,220,.035) 1px,transparent 1px);
+    background-size:auto,auto,64px 64px,64px 64px;pointer-events:none;}
+  .hero .wrap{position:relative;z-index:1;}
+  .hero-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:48px;align-items:center;}
+  .eyebrow{display:flex;align-items:center;gap:10px;font-size:11.5px;letter-spacing:.18em;color:#B9CDD2;text-transform:uppercase;}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--gold);display:inline-block;}
+  h1{font-family:"Noto Serif SC","Songti SC",serif;font-weight:900;font-size:48px;line-height:1.18;letter-spacing:-.035em;margin:20px 0 20px;color:#FBF4E4;}
+  h1 em{font-style:normal;color:#9BCBDA;}
+  .lede{font-size:15.5px;color:#C9D6D9;max-width:560px;margin:0;line-height:1.85;}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;}
+  .tags span{border:1px solid rgba(246,238,220,.2);border-radius:999px;padding:5px 11px;font-size:11.5px;color:#D8E1DF;}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:999px;padding:11px 18px;font-size:13px;font-weight:600;border:1px solid transparent;}
+  .btn.primary{background:var(--gold);color:#1A2528;}
+  .btn.primary:hover{background:#E0B167;}
+  .btn.ghost{border-color:rgba(246,238,220,.28);color:#F2E8D4;}
+  .btn.ghost:hover{border-color:#F2E8D4;}
+  .hero-shot{margin:0;background:#0A1D23;border:1px solid rgba(246,238,220,.16);border-radius:16px;padding:10px;box-shadow:0 30px 80px rgba(0,0,0,.35);transform:rotate(1.2deg);}
+  .browser{display:flex;gap:5px;align-items:center;padding:2px 2px 9px;}
+  .browser i{width:7px;height:7px;border-radius:50%;background:#4D646A;display:inline-block;}
+  .browser i:nth-child(2){background:#6B7E81;}
+  .browser i:nth-child(3){background:#8B9A98;}
+  .hero-shot img{display:block;width:100%;height:auto;border-radius:9px;}
+  .hero-shot figcaption{font-size:11.5px;color:#AFC2C5;padding:10px 4px 2px;line-height:1.6;}
+  .hero-stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid rgba(246,238,220,.14);margin-top:54px;}
+  .hero-stats div{padding:22px 0 24px;border-right:1px solid rgba(246,238,220,.14);}
+  .hero-stats div:last-child{border-right:0;}
+  .hero-stats b{display:block;font-family:"Noto Serif SC",serif;font-size:28px;line-height:1.2;color:#FBF4E4;font-weight:700;}
+  .hero-stats span{display:block;font-size:12px;color:#AFC2C5;margin-top:4px;line-height:1.6;}
+  main .wrap{padding-top:12px;padding-bottom:20px;}
+  section{padding:64px 0 10px;scroll-margin-top:76px;}
+  .sec-top{display:flex;align-items:baseline;gap:14px;border-top:1px solid var(--line);padding-top:18px;margin-bottom:12px;}
+  .sec-no{font-family:"Noto Serif SC",serif;font-size:12px;letter-spacing:.12em;color:var(--accent);font-weight:700;}
+  .sec-kicker{font-size:11.5px;letter-spacing:.13em;color:var(--ink2);text-transform:uppercase;}
+  h2{font-family:"Noto Serif SC",serif;font-size:36px;line-height:1.28;font-weight:700;margin:0 0 16px;letter-spacing:-.02em;}
+  h3{font-family:"Noto Serif SC",serif;font-size:20px;line-height:1.4;font-weight:700;margin:0 0 8px;}
+  p{font-size:14.5px;color:var(--ink2);margin:0 0 12px;}
+  .lead{font-size:16px;color:var(--ink2);max-width:820px;line-height:1.9;}
+  .quote{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:0 12px 12px 0;padding:26px 28px;margin:24px 0 0;}
+  .quote p{font-family:"Noto Serif SC",serif;font-size:22px;line-height:1.65;color:var(--ink);margin:0;}
+  .quote span{display:block;margin-top:10px;font-size:12px;color:var(--ink2);}
+  .cols-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px;}
+  .mini{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:19px 19px 17px;}
+  .mini .n{display:block;font-family:"Noto Serif SC",serif;font-size:12px;color:var(--accent);letter-spacing:.08em;margin-bottom:8px;}
+  .mini h3{font-size:17px;margin-bottom:5px;}
+  .mini p{font-size:13px;line-height:1.7;margin:0;}
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin:26px 0 0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--card);}
+  .flow-step{padding:20px 16px 18px;border-right:1px solid var(--line);position:relative;}
+  .flow-step:last-child{border-right:0;}
+  .flow-step .step-no{width:24px;height:24px;border-radius:50%;background:var(--night);color:#F8E9C9;display:inline-flex;align-items:center;justify-content:center;font-family:"Noto Serif SC",serif;font-size:11px;margin-bottom:10px;}
+  .flow-step b{display:block;font-size:13.5px;color:var(--ink);margin-bottom:4px;}
+  .flow-step span.desc{display:block;font-size:11.5px;color:var(--ink2);line-height:1.6;}
+  .figure{margin:22px 0 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px;overflow:hidden;box-shadow:0 10px 30px rgba(23,38,46,.06);}
+  .figure img{display:block;width:100%;height:auto;border-radius:9px;}
+  .figure figcaption{font-size:11.5px;color:var(--ink2);padding:9px 5px 2px;line-height:1.65;}
+  .real-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .real-pair figure{margin:0;background:#F0EADF;border-radius:10px;overflow:hidden;}
+  .real-pair img{display:block;width:100%;height:auto;border-radius:0;}
+  .real-pair figcaption{padding:8px 11px 9px;font-size:11.5px;color:var(--ink2);background:#FBF8F1;}
+  .real-pair b{color:var(--ink);font-weight:600;}
+  .split{display:grid;grid-template-columns:1.05fr .95fr;gap:32px;align-items:start;margin-top:20px;}
+  .decision{display:grid;grid-template-columns:42px 1fr;gap:14px;padding:18px 0;border-top:1px solid var(--line);}
+  .decision:first-of-type{border-top:0;padding-top:0;}
+  .decision .idx{font-family:"Noto Serif SC",serif;font-size:12px;color:var(--accent);letter-spacing:.08em;padding-top:4px;}
+  .decision h3{font-size:18px;margin-bottom:5px;}
+  .decision p{font-size:13.5px;line-height:1.8;margin:0;}
+  .decision b{color:var(--ink);}
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 0;}
+  .metric{background:var(--night);color:#F6EEDC;border-radius:14px;padding:18px 19px;}
+  .metric b{display:block;font-family:"Noto Serif SC",serif;font-size:30px;line-height:1.2;color:#FBF4E4;}
+  .metric span{display:block;font-size:11.5px;color:#B9CDD2;margin-top:5px;line-height:1.65;}
+  .arch{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:22px;}
+  .arch div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 13px;min-height:96px;}
+  .arch b{display:block;font-size:12.5px;color:var(--ink);margin-bottom:5px;}
+  .arch span{display:block;font-size:11px;color:var(--ink2);line-height:1.6;}
+  .timeline{margin-top:22px;border-left:1px solid var(--line);padding-left:20px;}
+  .tl{position:relative;padding:0 0 20px 0;}
+  .tl::before{content:"";position:absolute;left:-25px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--paper);box-shadow:0 0 0 1px var(--accent);}
+  .tl b{display:block;font-size:13.5px;color:var(--ink);}
+  .tl span{display:block;font-size:12.5px;color:var(--ink2);line-height:1.7;}
+  .callout{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-top:18px;font-size:14px;color:var(--ink2);}
+  .callout b{color:var(--ink);}
+  .callout.good{background:#EAF3EE;border-color:#C9DFD4;color:#2D5F4D;}
+  .callout.good b{color:#1E4D3B;}
+  .limits{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:18px;}
+  .limit{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:17px 17px 15px;}
+  .limit b{display:block;font-size:13.5px;color:var(--ink);margin-bottom:4px;}
+  .limit span{display:block;font-size:12.5px;color:var(--ink2);line-height:1.7;}
+  .next-list{margin:16px 0 0;padding-left:20px;color:var(--ink2);font-size:14px;}
+  .next-list li{margin:7px 0;}
+  .next-list b{color:var(--ink);}
+  .closing{margin-top:54px;background:var(--night);color:#F6EEDC;border-radius:18px;padding:34px 34px 30px;position:relative;overflow:hidden;}
+  .closing::after{content:"IS";position:absolute;right:18px;bottom:-30px;font-family:"Noto Serif SC",serif;font-size:160px;line-height:1;color:rgba(246,238,220,.06);font-weight:900;pointer-events:none;}
+  .closing h2{color:#FBF4E4;font-size:30px;max-width:720px;position:relative;z-index:1;}
+  .closing p{color:#B9CDD2;max-width:680px;margin-bottom:18px;position:relative;z-index:1;}
+  .closing .hero-actions{position:relative;z-index:1;margin-top:0;}
+  footer{border-top:1px solid var(--line);margin-top:54px;padding:22px 0 34px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--ink2);font-size:11.5px;}
+  footer b{color:var(--ink);font-weight:600;}
+  @media (max-width:980px){
+    .hero-grid{grid-template-columns:1fr;gap:30px;}
+    .hero{padding-top:50px;}
+    h1{font-size:42px;}
+    .hero-shot{transform:none;max-width:680px;}
+    .flow{grid-template-columns:repeat(2,1fr);}
+    .flow-step{border-bottom:1px solid var(--line);}
+    .flow-step:nth-child(2n){border-right:0;}
+    .flow-step:last-child{grid-column:1 / -1;border-right:0;border-bottom:0;}
+    .split{grid-template-columns:1fr;}
+    .arch{grid-template-columns:repeat(2,1fr);}
+  }
+  @media (max-width:680px){
+    .wrap,.nav-inner{padding-left:18px;padding-right:18px;}
+    .navlinks{display:none;}
+    h1{font-size:34px;}
+    .lede{font-size:14.5px;}
+    .hero-stats{grid-template-columns:1fr;}
+    .hero-stats div{border-right:0;border-bottom:1px solid rgba(246,238,220,.14);padding:16px 0;}
+    .hero-stats div:last-child{border-bottom:0;}
+    section{padding-top:46px;}
+    h2{font-size:28px;}
+    .cols-3,.metrics,.limits{grid-template-columns:1fr;}
+    .quote p{font-size:18px;}
+    .closing{padding:26px 22px;}
+    .closing h2{font-size:24px;}
+  }
+  @media print{
+    @page{margin:14mm;}
+    body{background:#fff;color:#111;}
+    .topnav,.no-print,.hero-actions{display:none!important;}
+    .hero{background:#fff;color:#111;padding:0 0 18px;}
+    .hero::before{display:none;}
+    h1{color:#111;font-size:36px;}
+    h1 em{color:#2F7FA8;}
+    .lede,.eyebrow,.tags span,.hero-shot figcaption{color:#333;}
+    .tags span{border-color:#bbb;}
+    .hero-shot{box-shadow:none;transform:none;border-color:#ccc;background:#fff;}
+    .hero-stats{border-top-color:#ccc;}
+    .hero-stats b{color:#111;}
+    .hero-stats span{color:#555;}
+    .hero-stats div{border-color:#ddd;}
+    .figure,.mini,.limit,.arch div,.callout{box-shadow:none;background:#fff;}
+    section{break-inside:avoid;padding-top:28px;}
+    .closing{background:#fff;color:#111;border:1px solid #ccc;}
+    .closing h2{color:#111;}
+    .closing p{color:#444;}
+    .closing::after{display:none;}
+    footer{color:#555;}
+  }
+</style>
+</head>
+<body>
+
+<nav class="topnav no-print">
+  <div class="nav-inner">
+    <a class="brand" href="#top"><span class="mark">IS</span><span>Image Studio</span></a>
+    <div class="navlinks">
+      <a href="#problem">问题</a>
+      <a href="#insight">判断</a>
+      <a href="#solution">解法</a>
+      <a href="#decisions">关键设计</a>
+      <a href="#system">验证</a>
+      <a href="#limits">试用与边界</a>
+    </div>
+    <button class="print-btn" onclick="window.print()">打印 / 存为 PDF</button>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="dot"></span><span>AI WORKFLOW · PERSONAL PROJECT · 2026</span></div>
+        <h1>把一次生成，<br><em>变成一条可复用的流程</em></h1>
+        <p class="lede">Image Studio 是一个本地 AI 图片工作台。它不追求“再接入一个模型”，而是把「选素材 → 选风格 → 控制重绘 → 对照结果 → 保存或再试」串成一条第一次用也能走完的路。</p>
+        <div class="tags">
+          <span>个人项目</span><span>产品设计</span><span>Gradio / Python</span><span>AI 工作流</span><span>非商业</span>
+        </div>
+        <div class="hero-actions">
+          <a class="btn primary" href="https://episode-acknowledge-paragraph-williams.trycloudflare.com" target="_blank" rel="noopener">在线试用 Demo →</a>
+          <a class="btn ghost" href="#solution">看完整过程</a>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <div class="browser"><i></i><i></i><i></i></div>
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Vo5AbF3QaoJlTJx0AoPcVv2Wn2Z" alt="Image Studio 风格渲染界面">
+        <figcaption>风格渲染：结果图、原图 / 成品对照、状态与保存入口在同一屏。界面截图使用验证输出；真实 Seedream 成图见下方。</figcaption>
+      </figure>
+    </div>
+    <div class="hero-stats">
+      <div><b>3</b><span>主模块：智能调色、风格渲染、创作工坊</span></div>
+      <div><b>484</b><span>回归用例；483 通过，1 条已知 pytest 缺依赖</span></div>
+      <div><b>3</b><span>真实 Seedream 成图验证（smoke + Demo）；界面回归仍用 mock 隔离</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+<div class="wrap">
+
+  <section id="problem">
+    <div class="sec-top"><span class="sec-no">01</span><span class="sec-kicker">Problem</span></div>
+    <h2>AI 出图很快，<br>但第一次用的人会卡在三个地方</h2>
+    <p class="lead">我一开始把它当“工具集合”做：调色、风格、梗图、拼版，每个功能都能跑。但我拿给不熟悉 AI 绘画的人看，问题不在功能数量，而在第一次打开的那几分钟。</p>
+    <div class="cols-3">
+      <article class="mini"><span class="n">卡点 01</span><h3>不知道从哪开始</h3><p>侧栏三个模块平铺，每个都像入口；没有素材的人第一步就停住。</p></article>
+      <article class="mini"><span class="n">卡点 02</span><h3>不知道结果算不算好</h3><p>只看到一张成品，没有原图对照，也没有“风格到底改了什么”的证据。</p></article>
+      <article class="mini"><span class="n">卡点 03</span><h3>下次还得重来</h3><p>生成一次就结束，风格、素材、结果没有形成可复用的路径。</p></article>
+    </div>
+    <div class="quote">
+      <p>“问题不是功能少，而是最短路径不够短，结果不够可证明。”</p>
+      <span>—— 把产品当作用户第一次打开时的连续动作，而不是功能清单</span>
+    </div>
+  </section>
+
+  <section id="insight">
+    <div class="sec-top"><span class="sec-no">02</span><span class="sec-kicker">Insight</span></div>
+    <h2>先缩短路径，<br>再谈更多能力</h2>
+    <p class="lead">我把自问写成一张审计表：10 秒内知道这是干什么的吗？不读文档 3 分钟能出第一张吗？没有素材能开始吗？成品能带走吗？公开给他人会串数据或泄 key 吗？每次只处理一个阻断，不继续堆功能。</p>
+    <div class="cols-3">
+      <article class="mini"><span class="n">原则 01</span><h3>软入口，不强制</h3><p>快速开始只做导航和一句提示；不弹窗、不锁 Tab，用户仍可直接走原路径。</p></article>
+      <article class="mini"><span class="n">原则 02</span><h3>空手也能起步</h3><p>内置三张 AI 示例图，点选只填入上传框，不替用户选风格，也不自动生成。</p></article>
+      <article class="mini"><span class="n">原则 03</span><h3>结果要能证明</h3><p>生成后把原图与成品放在一起；失败、换图或上传新图就收起，不留旧结果误导。</p></article>
+    </div>
+  </section>
+
+  <section id="solution">
+    <div class="sec-top"><span class="sec-no">03</span><span class="sec-kicker">Solution</span></div>
+    <h2>一条最短路径，<br>五个连续动作</h2>
+    <p class="lead">风格渲染是最短的一条：不需要先理解所有模块，也不用先写提示词。用户只需要一张图，然后做四次选择。</p>
+    <div class="flow">
+      <div class="flow-step"><span class="step-no">01</span><b>选一张图</b><span class="desc">上传自己的图，或点一张内置示例。</span></div>
+      <div class="flow-step"><span class="step-no">02</span><b>选风格</b><span class="desc">内置风格与自定义风格，子风格缩进展示。</span></div>
+      <div class="flow-step"><span class="step-no">03</span><b>定重绘档位</b><span class="desc">轻量保姿势和构图，彻底允许改姿势、构图与场景。</span></div>
+      <div class="flow-step"><span class="step-no">04</span><b>看对照</b><span class="desc">原图 / 成品并排，确认改了什么。</span></div>
+      <div class="flow-step"><span class="step-no">05</span><b>保存或再试</b><span class="desc">保存、送回调色，或换风格继续。</span></div>
+    </div>
+    <figure class="figure">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/NZCgbbdKUo9Brtxxalsc9yTTnfd" alt="空手进入时的风格渲染界面">
+      <figcaption>未上传图时：上方是可选的三张示例，下方仍是原来的上传框、风格下拉和重绘档位；示例只负责把第一步的门槛拿掉。</figcaption>
+    </figure>
+    <figure class="figure">
+      <div class="real-pair">
+        <figure>
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/GLFZbmHR7oqZ2gxdnBEcKpKEnMe" alt="AI 示例人像原图">
+          <figcaption><b>输入</b> · AI 示例人像（768×768）</figcaption>
+        </figure>
+        <figure>
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/SkSqbNnMXoZuejxaUgNc4kk6nLe" alt="水彩风格真实输出">
+          <figcaption><b>输出</b> · 水彩 / 轻量（2048×2048）</figcaption>
+        </figure>
+      </div>
+      <figcaption>这不是 mock：D0 阶段一次真实 Seedream 图生图调用，只输入示例人像和“水彩”风格词，无参考图、无额外描述。用它来检查“轻量”是否保住构图与人物识别，而不是只看界面有没有对齐。D3 已把内置参考图换成去主体质感卡，真实五风格对照仍待跑。</figcaption>
+    </figure>
+  </section>
+
+  <section id="decisions">
+    <div class="sec-top"><span class="sec-no">04</span><span class="sec-kicker">Key decisions</span></div>
+    <h2>三个关键设计，<br>都不是“加一个按钮”</h2>
+    <div class="split">
+      <div>
+        <div class="decision">
+          <span class="idx">A</span>
+          <div><h3>示例不是引导，是起步素材</h3><p>三张图只做一件事：让没有素材的人能开始。点选后只写上传框和状态，<b>不触发生成、不覆盖风格选择</b>；用户随时可以拖入自己的图。</p></div>
+        </div>
+        <div class="decision">
+          <span class="idx">B</span>
+          <div><h3>Before / After 是信任，不是装饰</h3><p>成品旁边放原图，才能回答“风格化到底改了什么”。对照区只在状态为 <b>✅</b> 时展开；生成失败、换图或上传新图立即收起，避免旧结果对新图。</p></div>
+        </div>
+        <div class="decision">
+          <span class="idx">C</span>
+          <div><h3>把“证明”做进结果区，而不是另开页面</h3><p>用户不需要离开当前流程去看对比；结果图仍是主视觉，对照卡是下方的第二层证据。宽屏限宽 240px、居中，窄屏仍并排。</p></div>
+        </div>
+      </div>
+      <figure class="figure" style="margin-top:0;">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/DJlEbnAetoR3znxNGGscrIXdnXc" alt="原图 / 成品对照细节">
+        <figcaption>对照区细节：两卡各 240×200，图片 194×194；卡间距 10px，与结果图间距 8px。这张是布局验证截图，真实成图见上一节。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="system">
+    <div class="sec-top"><span class="sec-no">05</span><span class="sec-kicker">Build & verify</span></div>
+    <h2>把“好看”拆成<br>可回归的工程问题</h2>
+    <p class="lead">这不是纯视觉练习。每次改动都要过编译、导入、单元测试和浏览器实测；AI 可以写代码，但不能自己判定通过。</p>
+    <div class="metrics">
+      <div class="metric"><b>484</b><span>回归用例；483 通过，1 条已知 error（缺 pytest，与功能无关）</span></div>
+      <div class="metric"><b>240 / 194</b><span>对照卡宽 / 图片显示边长；244px 总高，右栏净增 251px</span></div>
+      <div class="metric"><b>3</b><span>真实 Seedream 成图验证；其余 UI 验收使用 mock</span></div>
+    </div>
+    <div class="arch">
+      <div><b>Gradio UI</b><span>三模块、步骤条、快速开始、结果区与状态</span></div>
+      <div><b>Domain modules</b><span>调色、风格、梗图、拼版、热点与素材库</span></div>
+      <div><b>Assets & styles</b><span>本地风格库、示例素材、参考图与作品输出</span></div>
+      <div><b>Test harness</b><span>源码断言、mock 请求、浏览器实测与截图</span></div>
+    </div>
+    <div class="timeline">
+      <div class="tl"><b>v73 · 第一眼</b><span>顶部加软入口：风格头像 / 梗图 / 多格海报；只导航，不强制。</span></div>
+      <div class="tl"><b>v74 · 空手开始</b><span>三张 AI 示例图进入上传框下方；点选只填图，不生成。</span></div>
+      <div class="tl"><b>v75 · 结果可证明</b><span>原图 / 成品对照；成功才展开，失败和换图自动收起。</span></div>
+      <div class="tl"><b>D0 · 公开试用</b><span>独立 demo_app：5 个非品牌基础风格、2 次/会话、40 次/天、服务端 key；真实 Seedream 10.7 秒。</span></div>
+      <div class="tl"><b>D1 · 能描述一点</b><span>5 个基础风格之外加“一句话补充”；上传前浏览器压缩（3.1MB 测试图 32.1 → 5.6 秒，同隧道）；反馈不排队；换图后旧结果丢弃。</span></div>
+      <div class="tl"><b>D2 · 画风参考与彻底模式</b><span>Demo 生成时读取内置风格参考图（每风格最多 2 张），状态行标出参考图数量；轻量保留姿势和构图，彻底允许改姿势、构图与场景；轻量下出现姿势/构图词会提示切彻底。真实五风格 A/B 待跑。</span></div>
+      <div class="tl"><b>D3 · 参考图去主体</b><span>把整幅画参考换成每风格 2 张去主体质感卡；优先读 texture_cards，缺失时回退原 refs；5 风格通路与回退测试通过，回归 484。</span></div>
+    </div>
+    <div class="callout"><b>协作方式：</b>我负责产品判断、验收口径与独立复核；Trae 执行代码改动；豆包做回归、浏览器实测和阶段报告。每一轮都留下可复现的证据，而不是“看起来完成了”。</div>
+  </section>
+
+  <section id="limits">
+    <div class="sec-top"><span class="sec-no">06</span><span class="sec-kicker">Live demo & boundaries</span></div>
+    <h2>它已经能被试用，<br>但仍是一个有边界的作品</h2>
+    <p class="lead">现在有一个公开试用入口：只开放「风格渲染」最短路径，5 个非品牌基础风格 + 一句话质感补充，单次会话 2 次、每天 40 次；API key 在服务端，上传图不写入项目目录。它还不是商业产品：运行在作者电脑的临时隧道上，不承诺 SLA，链接打不开时 Case 页仍然完整。</p>
+    <div class="hero-actions" style="margin-top:18px;">
+      <a class="btn primary" href="https://episode-acknowledge-paragraph-williams.trycloudflare.com" target="_blank" rel="noopener">打开在线试用 →</a>
+      <a class="btn ghost" style="border-color:var(--line2);color:var(--ink);" href="#solution">先看它怎么工作</a>
+    </div>
+    <figure class="figure">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/LuWfbnBPYo2FiWx0fOYcz152nDh" alt="在线 Demo 的真实生成结果">
+      <figcaption>在线 Demo 的真实一次：示例人像 → 水彩 / 轻量 → 10.7 秒出图；下方是原图 / 成品对照。截图没有修图。</figcaption>
+    </figure>
+    <div class="limits">
+      <div class="limit"><b>Session 隔离</b><span>每个浏览器会话最多 2 次；刷新会重新计数，这是试用额度，不是账号体系。</span></div>
+      <div class="limit"><b>Key 与额度</b><span>key 只放服务端；全局每天 40 次；前端、日志和页面都不出现 key。</span></div>
+      <div class="limit"><b>上传清理</b><span>上传图只参与当前请求，不写入项目目录；反馈只落选项和文本。</span></div>
+      <div class="limit"><b>素材边界</b><span>只开放 5 个非品牌基础风格；完整版元素库和角色参考不进入公开 Demo。</span></div>
+      <div class="limit"><b>参考图边界</b><span>风格参考图/质感卡只从内置风格库服务端读取，不开放上传；公开 Demo 不暴露风格库素材。</span></div>
+      <div class="limit"><b>描述边界</b><span>补充最多 120 字，品牌 / 作者 / 敏感词会被拒绝；它是风格补充，不是自由提示词，避免把主体改跑。</span></div>
+    </div>
+    <div class="callout good"><b>下一阶段：</b>先用这个入口收 10–20 份真实反馈，再决定是否迁到稳定托管；不急着加账号、付费或更多功能。</div>
+    <ul class="next-list">
+      <li><b>先做真实对照：</b>D3 已把参考图换成去主体质感卡，下一步用同一张角色图跑国风工笔、古典油画、水彩、电影感、赛博朋克五组，检查姿势、身份、串画风与参考图误抄。</li>
+      <li><b>先收反馈：</b>看用户卡在选图、选风格、等待还是结果判断，再改下一轮。</li>
+      <li><b>再稳托管：</b>把临时隧道换成长时间运行的服务，补隐私说明和滥用保护。</li>
+      <li><b>最后封装：</b>本地 exe / 安装说明 / 演示视频，不抢在反馈之前。</li>
+    </ul>
+  </section>
+
+  <section class="closing" id="close">
+    <div class="sec-top" style="border-top-color:rgba(246,238,220,.18);"><span class="sec-no" style="color:#9BCBDA;">07</span><span class="sec-kicker" style="color:#B9CDD2;">Takeaway</span></div>
+    <h2>功能让人说“能做”，<br>路径让人真的做完。</h2>
+    <p>这个项目最大的变化，不是多了几个模型或按钮，而是我开始用“第一次打开的人能不能走完”来删改功能。Case 页是一个可分享的入口；在线体验已经打开一条受限路径，先让它被真实使用，再决定它要不要成为产品。</p>
+    <div class="hero-actions">
+      <a class="btn primary" href="#top">回到开头</a>
+      <button class="btn ghost" onclick="window.print()">打印 / 存为 PDF</button>
+    </div>
+  </section>
+
+  <footer>
+    <span><b>Image Studio</b> · 个人 AI 图片工作台 · 非商业</span>
+    <span>2026 · 产品设计 / Gradio / Python · Case 页 v2</span>
+  </footer>
+
+</div>
+</main>
+</body>
+</html>
+
+
+

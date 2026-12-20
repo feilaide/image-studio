@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>v65 · 元素导入与参考图收口</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6;
+    --ink:#2E3A44; --ink2:#7A8794; --accent:#3E8CC9; --accent-soft:#EAF3FA;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:56px 28px 72px;}
+  header{border-bottom:1px solid var(--line); padding-bottom:30px; margin-bottom:36px;}
+  .kicker{display:flex; align-items:center; gap:10px; font-size:13px; letter-spacing:.12em; color:var(--ink2); text-transform:uppercase;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;}
+  h1{
+    font-family:"Noto Serif SC","Songti SC",serif; font-weight:900;
+    font-size:40px; line-height:1.25; margin:16px 0 12px; letter-spacing:-.01em;
+  }
+  .sub{color:var(--ink2); font-size:15px; max-width:760px; margin:0;}
+  .meta{display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;}
+  .chip{
+    background:var(--card); border:1px solid var(--line); border-radius:999px;
+    padding:6px 14px; font-size:13px; color:var(--ink2);
+  }
+  .chip b{color:var(--ink); font-weight:600;}
+  .grid{display:grid; grid-template-columns:1.1fr .9fr; gap:20px; margin:26px 0 8px;}
+  .stat{
+    background:var(--card); border:1px solid var(--line); border-radius:18px; padding:24px 26px;
+  }
+  .stat .num{font-family:"Noto Serif SC",serif; font-size:38px; font-weight:900; line-height:1; letter-spacing:-.02em;}
+  .stat .num small{font-size:15px; color:var(--ink2); font-weight:500; margin-left:6px;}
+  .stat .label{font-size:13px; color:var(--ink2); margin-top:8px;}
+  section{margin-top:44px;}
+  .sec-head{display:flex; align-items:baseline; gap:12px; margin-bottom:8px;}
+  .sec-no{font-family:"Noto Serif SC",serif; font-size:14px; color:var(--accent); font-weight:700; letter-spacing:.08em;}
+  h2{font-family:"Noto Serif SC",serif; font-size:24px; margin:0; font-weight:700;}
+  .lead{color:var(--ink2); font-size:14.5px; margin:0 0 18px;}
+  figure{margin:0; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:12px; overflow:hidden;}
+  figure img{display:block; width:100%; height:auto; border-radius:10px;}
+  figcaption{font-size:12.5px; color:var(--ink2); padding:10px 6px 2px;}
+  .notes{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:14px;}
+  .note{background:var(--inner); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:13.5px; color:var(--ink2);}
+  .note b{display:block; color:var(--ink); font-weight:600; margin-bottom:4px; font-size:14px;}
+  .callout{
+    margin-top:16px; background:var(--accent-soft); border:1px solid #D3E6F4;
+    border-radius:14px; padding:16px 18px; font-size:14px; color:#2C5F86;
+  }
+  .callout b{color:#1F4C6E;}
+  ul.clean{margin:12px 0 0; padding-left:18px; color:var(--ink2); font-size:14px;}
+  ul.clean li{margin:6px 0;}
+  ul.clean b{color:var(--ink);}
+  .footer{margin-top:48px; padding-top:20px; border-top:1px solid var(--line); color:var(--ink2); font-size:12.5px; display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;}
+  @media (max-width:760px){
+    .wrap{padding:36px 18px 56px;}
+    h1{font-size:30px;}
+    .grid,.notes{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker"><span class="dot"></span>Image Studio · 阶段报告</div>
+    <h1>v65：元素库能自己“进人”了</h1>
+    <p class="sub">这轮把「导入元素」接进界面：选图、写名字与梗说明、保存即入库；同时把上一版偏高的参考图上传区压到 126px。以下全部来自独立复测，不采信 Trae 自测。</p>
+    <div class="meta">
+      <span class="chip">版本 <b>v65</b></span>
+      <span class="chip">提交 <b>dc93cf1</b></span>
+      <span class="chip">回归 <b>358 用例 / 357 通过</b></span>
+      <span class="chip">真实元素库 <b>零改动</b></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stat">
+      <div class="num">13 <small>→ 14</small></div>
+      <div class="label">实测导入一张临时元素后，卡片数从 13 变 14，面板自动收起、输入清空、状态回「✅ 已导入元素」。</div>
+    </div>
+    <div class="stat">
+      <div class="num">126<small>px</small></div>
+      <div class="label">参考图上传区外层高度，内部拖拽区 118px；提示文案完整，按钮未被裁切。</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">01</span><h2>导入面板：图、名字、梗说明</h2></div>
+    <p class="lead">入口在元素库头部「✅ 采用所选」旁。点开后，220px 的图片上传区 + 名字 + 三行梗说明 + 保存/取消，一次填完。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/OgjxbDG1no7HAqxrvLBcB9dGnwg" alt="v65 元素导入面板展开">
+      <figcaption>面板展开：13 张元素卡仍在下方，导入区不遮挡已有内容。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>名字</b>：必填，首尾空格自动去掉；db 里保留用户输入的原名。</li>
+      <li><b>梗说明</b>：可空，最多三行；导入后详情页直接显示。</li>
+      <li><b>保存</b>：成功即刷新网格、索引归零、空态隐藏、面板收起、三个输入全部清空。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">02</span><h2>真导入：13 变 14，详情能打开</h2></div>
+    <p class="lead">用一张 360×240 的蓝底测试图，名字「v65验收临时」；导入后卡片排到首位，点开详情，梗说明与图片都正常。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/S4FlbtkP6osUfLxHUHzceV3cnBg" alt="v65 导入成功后 14 张卡片">
+      <figcaption>导入成功：卡片 13→14，底部状态「✅ 已导入元素：v65验收临时」。</figcaption>
+    </figure>
+    <div class="notes">
+      <div class="note"><b>详情页正常</b>标题「元素：v65验收临时」、梗说明完整，图片 naturalWidth 360、naturalHeight 240。</div>
+      <div class="note"><b>真实库没动</b>整轮 UI 测试跑在临时元素库副本上；真实 <code>elements/.db.json</code> 的 SHA-256 前后一致，仍是 13 条。</div>
+    </div>
+    <figure style="margin-top:14px;">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/HQh1b6kuIo976yxA5JEcGCNcnGd" alt="v65 导入元素详情">
+      <figcaption>点开新卡片：标题、图片、梗说明三件套齐全。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">03</span><h2>四道拦截：空名、同名、无图、坏图</h2></div>
+    <p class="lead">浏览器里实测了前三种，坏图交给单测。拦截时面板不收起，方便改完再存；卡片数始终不变。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Td0IbZ8BUodwblxRZm7c5SljnNb" alt="v65 空名与无图拦截">
+      <figcaption>实测拦截：「请先上传元素图」「名字不能为空」；同名时提示「元素「v65验收临时」已存在」，13/14 张均未增加。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>同名不覆盖</b>：重复保存后卡片仍 14 张，db 不新增，原条目说明不变。</li>
+      <li><b>坏图</b>：单测用不存在路径，返回「❌ 图片无法读取」，不写文件。</li>
+      <li><b>文件名安全</b>：名字带 <code>/ \ : * ? " &lt; &gt; |</code> 时，db 保留原名，磁盘落成 <code>a_b_c.png</code>。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">04</span><h2>参考图上传区：从“顶长页面”到 126px</h2></div>
+    <p class="lead">只收紧高度，不删提示：外层 126px、内部拖拽区 118px，拖拽文案与「添加到当前风格」按钮都还在。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Hj3mbvZVVoknN7xZfzGchPIjnXe" alt="v65 参考图上传区 126px">
+      <figcaption>3D 皮克斯详情：参考图 3 张、上传区 126px，整体不再被上传区拉长。</figcaption>
+    </figure>
+    <div class="callout"><b>一个边界，已排下一单：</b>如果先点进某张元素详情、再点「➕ 导入元素」，导入面板会叠在详情上方，看起来像两页拼在一起。v66 会让导入入口先回总览，再展开面板。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">05</span><h2>回归与落盘</h2></div>
+    <ul class="clean">
+      <li><b>358 用例 / 357 通过 / 1 已知 error</b>：<code>test_style_lab_mock</code> 缺 pytest，按约定不修。</li>
+      <li><b>新增 10 条</b> <code>test_elem_import_v65.py</code>：空名、同名、无图、坏图、斜杠名、超大图缩放、db 写入失败、连续两次保存、取消不写库、UI 接线。</li>
+      <li><b>提交</b> <code>dc93cf1</code> 已推送 main；<code>data/</code> 运行态文件未入库。</li>
+    </ul>
+  </section>
+
+  <div class="footer">
+    <span>Image Studio · 阶段 M / v65</span>
+    <span>2026-12-09 · 独立验收</span>
+  </div>
+</div>
+</body>
+</html>

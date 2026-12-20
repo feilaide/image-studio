@@ -1,0 +1,149 @@
+# Image Studio
+
+本地运行的 AI 图片创作工作台（Python + Gradio 6.32），在三个基础模块之上带一个「全站管家式」的创作 Agent：
+说一句想做什么，它负责查热点、挑风格、排计划、出图，并把成品留在作品库里。
+
+## 功能一览
+
+| 模块 | 能力 |
+|---|---|
+| 智能调色 | 本地算法（亮度/对比度/饱和度/色温/高光/阴影）+ 滤镜预设 + AI 一键调色；不出网、不花钱 |
+| 风格渲染 | Seedream 4.0 图生图，8 个内置风格，轻量 / 彻底两档重绘 |
+| 创作工坊 | 多元素合成（1–3 张参考图）、梗图（参考图 + 可选热点背景）、热点选题清单 |
+
+资产库三块：
+
+- 风格库：8 个内置风格 + 自定义风格；
+- 元素角色库：可复用的角色 / 元素参考图；
+- 作品库：直接扫描 `outputs/`，任何落盘的成品都会出现在这里。
+
+## 创作 Agent（本项目的核心差异）
+
+**形态**：页面底部居中命令条 → 点开浮层对话工作台。
+
+- 左：「创作记忆」88×88 双列缩略图墙（最多 12 条，存浏览器 `localStorage`，点一格还原当时的对话和表单）；
+- 中：对话流，说需求先出计划卡，确认后成品图直接进对话气泡；
+- 右：⚙ 参数抽屉，所有表单参数可手改；
+- 首次进站自动打开对话层，关掉后不再自动弹。
+
+**能做什么**
+
+- 说需求 → 计划卡（场景 / 风格 / 参考图 / 预估张数与金额）→ 确认出图 → 成品进气泡；
+- 「🎛 去细节区微调」把手动表单按刚才的意图填好；
+- 连续创作：出图后直接说「再暖一点」（调色叠在上一张成品上）、「换成赛博朋克」（用原图重渲）、「彻底一点」（轻量→彻底）；
+- 三条体验脚本（水彩头像 / 梗图 / 电影感）：点一下自动放示例图、出计划、出图并记一条记忆；
+- 13 条功能答疑知识库（`agent/kb.py`）：演练模式本地直答；真实模式作为 system prompt 的事实源，答不上就直说；
+- 后端自动创作 CLI（开发者自用）：`py -m agent.auto --count 3` 选题 → 批量出图 → 成品进 `outputs/`；默认演练模式不花钱不出网，`--real` 才真调 Seedream；`--plan-only` 只看选题不落盘；manifest 在 `runs/auto/`。
+
+**模型**
+
+- 对话 / 意图解析：方舟 GLM 5.3（`ARK_EP_CHAT_THINK`，不配则回退 `ARK_EP_VISION`）；
+- 生图：Seedream 4.0，¥0.12/张；
+- 默认演练模式：全程不出网，出占位图。
+
+## 快速开始
+
+环境：Python 3.13（Windows 优先，macOS / Linux 亦可）。
+
+```bash
+# 1. 依赖
+pip install -r requirements.txt
+
+# 2. 配置（复制后填入自己的 key，不要提交 .env）
+copy .env.example .env
+
+# 3. 启动工作台
+py app.py
+# 或双击 启动程序.bat；浏览器打开 http://127.0.0.1:7860
+
+# 4. 后端自动创作（默认演练模式）
+py -m agent.auto --count 3
+py -m agent.auto --count 3 --real --max-cost 1.0
+py -m agent.auto --topics "春樱湖景,赛博雨夜" --style 古典油画 --plan-only
+# 或双击 自动创作.bat
+```
+
+## 配置项（`.env`，只列变量名）
+
+| 变量 | 用途 |
+|---|---|
+| `ARK_API_KEY` | 方舟 API Key（生图 / 视觉） |
+| `ARK_BASE_URL` | 方舟接口地址 |
+| `ARK_EP_VISION` | 视觉理解接入点 |
+| `ARK_EP_SEEDREAM` | Seedream 图生图接入点 |
+| `ARK_EP_CHAT_THINK` | 对话 / 规划接入点（可选） |
+| `ARK_CHAT_API_KEY` | 对话模型 Key（不填则用 `ARK_API_KEY`） |
+| `DASHSCOPE_API_KEY` | 通义千问 Key（备用） |
+| `QWEN_BASE_URL` | 通义接口地址 |
+| `QWEN_IMAGE_MODEL` | 通义生图模型名 |
+| `SILICONFLOW_API_KEY` | 硅基流动 Key（备用） |
+| `ZIMAGE_BASE_URL` | 硅基流动接口地址 |
+| `ZIMAGE_MODEL` | 硅基流动生图模型名 |
+| `AGENT_MAX_IMAGES` | 单次任务最多出图张数 |
+| `AGENT_MAX_COST_CNY` | 单次任务金额上限 |
+| `AGENT_MAX_SECONDS` | 单次任务时长上限 |
+| `IMAGE_STUDIO_MOCK` | 1 = 强制演练模式 |
+
+`.env` 已被 `.gitignore` 忽略，**不要把任何 key 提交到仓库**。
+
+## 项目结构
+
+```
+app.py                 # Gradio 入口（约 4300 行）
+agent/                 # 创作 Agent（19 个文件）：director / chat / kb / brief / planner /
+                       #   runtime / executor / critic / gateway 封装 / promptsmith / policy /
+                       #   hotspot / auto / ui / runs ...
+modules/               # 业务模块（16 个）：stylize / style_lab / gateway / color_adjust /
+                       #   meme / caption / blueprint / trending / ark_chat ...
+tests/                 # 63 个测试文件（unittest，全部离线）
+assets/samples/        # 内置示例图（体验脚本 / 载入示例）
+data/                  # meme_db.json（本地梗库 332 条）+ 敏感词 denylist
+style_library/         # 风格库（_builtin 8 个 + _custom）
+elements/              # 元素角色库
+outputs/               # 成品（作品库扫描目录，已 gitignore）
+runs/                  # 每次运行的状态 / 事件 / 产物（已 gitignore）
+docs/                  # 设计文档
+trae_prompts/          # 开发过程的任务书（按阶段编号）
+```
+
+## 架构一屏
+
+```
+对话 / 表单
+  → director.parse_intent（LLM JSON + 规则兜底）
+  → Brief
+  → planner（计划卡）
+  → AgentRuntime / Executor（步骤状态机，runs/ 落盘可重放）
+  → modules/gateway（唯一出网点：路由 / 预算 / 记账 / mock）
+  → critic（按硬要求评审 + 自动重试）
+  → deliver（成品落 outputs/，自动进作品库）
+```
+
+`mock=True` 时整条链路不出网，出占位图，用于演示与测试。
+
+## 测试
+
+```bash
+# Windows PowerShell
+$env:PYTHONPATH="."; py -m unittest discover -s tests -t tests
+
+# cmd / bash
+set PYTHONPATH=. && py -m unittest discover -s tests -p "test_*.py"
+```
+
+现状：**816 tests**，815 通过 + 1 个既知 error（`test_style_lab_mock` 依赖 `pytest`，本机未装时跳过即可）。
+全部测试离线运行，不调真实 API。
+
+## 已知限制
+
+- Seedream 4.0 的已知弱点：整幅人物「国风工笔」不可靠、海报文字会残留、身份保持一般、「电影感」有波动；
+  Agent 在计划里会提示，评审不合格会在预算内自动重试；
+- 演示 / 测试默认演练模式出占位图；真实出图按张计费（¥0.12/张）；
+- 单机本地工具，无多用户隔离与配额，未做对外部署。
+
+## 文档索引
+
+- `docs/创作Agent方向方案_v2.md`：当前形态（全站管家 + 对话式工作台 + 体验脚本 + 答疑知识库 + 后端自动创作）
+- `docs/创作Agent方向方案_v1.md`：早期方向与地基设计
+- `docs/项目总控.md`：项目总控（架构、阶段、边界）
+- `trae_prompts/`：按阶段编号的任务书（90–94 为 Agent v2 最后几轮）

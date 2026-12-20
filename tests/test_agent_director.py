@@ -1,0 +1,104 @@
+"""A4-2 对话导演测试：规则兜底 + LLM JSON 路径，全部离线。"""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from agent import director
+
+
+class RuleTest(unittest.TestCase):
+    """§4.2 规则兜底（mock=True 时不出网）。"""
+
+    def test_rule_style_scene(self):
+        intent = director.parse_intent("做一张国风工笔的图", mock=True)
+        self.assertEqual(intent.scenario, "style")
+        self.assertEqual(intent.style, "国风工笔")
+        self.assertEqual(intent.action, "create")
+
+    def test_rule_missing_image(self):
+        intent = director.parse_intent("做一张国风工笔的图", has_input=False, mock=True)
+        self.assertIn("参考图", intent.missing)
+        self.assertEqual(intent.action, "create")
+
+    def test_rule_ask(self):
+        intent = director.parse_intent("彻底和轻量有什么区别", mock=True)
+        self.assertEqual(intent.action, "ask")
+        self.assertEqual(intent.scenario, "")
+        self.assertEqual(intent.missing, ())
+
+    def test_rule_hards(self):
+        intent = director.parse_intent("不改脸、不加字，做张水彩", mock=True)
+        self.assertEqual(len(intent.hards), 2)
+        self.assertIn("no_face_change", intent.hards)
+        self.assertIn("no_text", intent.hards)
+        self.assertEqual(intent.style, "水彩")
+
+
+class LLMTest(unittest.TestCase):
+    """§4.1 LLM 路径：合法 JSON 生效，乱码退回规则。"""
+
+    def test_llm_json_path(self):
+        payload = json.dumps(
+            {
+                "action": "create",
+                "scenario": "compose",
+                "style": "水彩",
+                "mode": "彻底",
+                "hards": ["no_text", "别改脸"],
+                "goal": "把主角和猫合成到雨夜街头",
+                "say": "按水彩合成，先看计划。",
+            },
+            ensure_ascii=False,
+        )
+        intent = director.parse_intent(
+            "把主角和猫合成一下",
+            has_input=True,
+            chat_fn=lambda system, user, think=False: payload,
+        )
+        self.assertEqual(intent.action, "create")
+        self.assertEqual(intent.scenario, "compose")
+        self.assertEqual(intent.style, "水彩")
+        self.assertEqual(intent.mode, "彻底")
+        self.assertEqual(intent.hards, ("no_text",))  # 自然语言那条被丢弃
+        self.assertEqual(intent.goal, "把主角和猫合成到雨夜街头")
+        self.assertEqual(intent.say, "按水彩合成，先看计划。")
+
+    def test_llm_bad_json_falls_back(self):
+        intent = director.parse_intent(
+            "做一张水彩",
+            has_input=False,
+            chat_fn=lambda system, user, think=False: "随便说说",
+        )
+        self.assertIn(intent.action, ("ask", "create"))
+        self.assertEqual(intent.style, "水彩")
+        self.assertIn("参考图", intent.missing)
+
+    # A5-2：带风格名的纯问句 → ask，不再回「先给我一张图」
+    def test_rule_style_question_is_ask(self):
+        for text in (
+            "国风工笔能做人像吗",
+            "水彩和赛博朋克哪个好",
+            "水彩怎么用",
+            "彻底和轻量差在哪",
+        ):
+            intent = director.intent_from_rules(text)
+            self.assertEqual(intent.action, "ask", text)
+            self.assertEqual(intent.missing, (), text)
+
+    def test_rule_create_verbs_keep_create(self):
+        cases = {
+            "能不能做一张水彩头像": "水彩",
+            "把这张图调成电影感": "电影感",
+            "做一张水彩头像": "水彩",
+            "来张梗图": "",
+        }
+        for text, style in cases.items():
+            intent = director.intent_from_rules(text)
+            self.assertEqual(intent.action, "create", text)
+            self.assertEqual(intent.style, style, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

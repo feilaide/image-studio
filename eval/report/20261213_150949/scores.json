@@ -1,0 +1,72 @@
+{
+  "report": "eval\\report\\20261213_150949\\report.json",
+  "created_at": "2026-12-13T15:23:53",
+  "summary": {
+    "total": 12,
+    "scored": 0,
+    "passed": 0,
+    "pass_rate": 0.0
+  },
+  "cases": [
+    {
+      "id": "portrait_watercolor",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "corgi_oil",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "lake_cinematic",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "gwen_cyberpunk",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "capybara_watercolor",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "tavi_anime",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "usagi_pixar",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "panda_lowres",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "sukuna_gongbi",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "dafeishu_oil",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "poster_no_text",
+      "scored": false,
+      "note": ""
+    },
+    {
+      "id": "multi_element_compose",
+      "scored": false,
+      "note": ""
+    }
+  ]
+}

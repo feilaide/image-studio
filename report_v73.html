@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>v73 · 快速开始与资产库修复</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6;
+    --ink:#2E3A44; --ink2:#7A8794; --accent:#3E8CC9; --accent-soft:#EAF3FA;
+    --warn:#8A5A1F; --warn-soft:#FBF2E2; --good:#2F7D62; --good-soft:#EAF5F0;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 72px;}
+  header{border-bottom:1px solid var(--line);padding-bottom:30px;margin-bottom:36px;}
+  .kicker{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.12em;color:var(--ink2);text-transform:uppercase;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;}
+  h1{font-family:"Noto Serif SC","Songti SC",serif;font-weight:900;font-size:40px;line-height:1.25;margin:16px 0 12px;letter-spacing:-.01em;}
+  .sub{color:var(--ink2);font-size:15px;max-width:840px;margin:0;}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;}
+  .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--ink2);}
+  .chip b{color:var(--ink);font-weight:600;}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:26px 0 8px;}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 24px;}
+  .stat .num{font-family:"Noto Serif SC",serif;font-size:36px;font-weight:900;line-height:1;letter-spacing:-.02em;}
+  .stat .num small{font-size:14px;color:var(--ink2);font-weight:500;margin-left:5px;}
+  .stat .label{font-size:13px;color:var(--ink2);margin-top:8px;}
+  section{margin-top:44px;}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px;}
+  .sec-no{font-family:"Noto Serif SC",serif;font-size:14px;color:var(--accent);font-weight:700;letter-spacing:.08em;}
+  h2{font-family:"Noto Serif SC",serif;font-size:24px;margin:0;font-weight:700;}
+  .lead{color:var(--ink2);font-size:14.5px;margin:0 0 18px;}
+  figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;overflow:hidden;}
+  figure img{display:block;width:100%;height:auto;border-radius:10px;}
+  figcaption{font-size:12.5px;color:var(--ink2);padding:10px 6px 2px;}
+  .notes{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px;}
+  .note{background:var(--inner);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:13.5px;color:var(--ink2);}
+  .note b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px;font-size:14px;}
+  .callout{margin-top:16px;background:var(--warn-soft);border:1px solid #EBD7B7;border-radius:14px;padding:16px 18px;font-size:14px;color:var(--warn);}
+  .callout b{color:#644014;}
+  .callout.good{background:var(--good-soft);border-color:#CDE7DD;color:var(--good);}
+  .callout.good b{color:#1F5C47;}
+  ul.clean{margin:12px 0 0;padding-left:18px;color:var(--ink2);font-size:14px;}
+  ul.clean li{margin:6px 0;}
+  ul.clean b{color:var(--ink);}
+  .footer{margin-top:48px;padding-top:20px;border-top:1px solid var(--line);color:var(--ink2);font-size:12.5px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+  @media (max-width:760px){.wrap{padding:36px 18px 56px;}h1{font-size:30px;}.grid,.notes{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker"><span class="dot"></span>Image Studio · 阶段报告</div>
+    <h1>v73：第一眼能看到「先做一个成品」，但它不拦路</h1>
+    <p class="sub">自问审计里最扎眼的问题是：最短路径存在，却藏在工具箱里。这一版只在顶部放三个可选成品入口，点了只切模块、给一句下一步；不弹窗、不锁 Tab、不覆盖已填内容。另修了资产库里的一个边界：快速开始行不该跟进去。</p>
+    <div class="meta">
+      <span class="chip">版本 <b>v73 + v73.1</b></span>
+      <span class="chip">提交 <b>eff2469</b></span>
+      <span class="chip">回归 <b>443 用例 / 442 通过</b></span>
+      <span class="chip">默认入口 <b>仍是智能调色</b></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stat">
+      <div class="num">3<small> 个</small></div>
+      <div class="label">风格头像 / 梗图 / 多格海报；只导航，不触发任何生成、保存或上传。</div>
+    </div>
+    <div class="stat">
+      <div class="num">40<small> px</small></div>
+      <div class="label">快速开始行高；1564 宽单行，900 宽 44px 仍单行，不压主 Tab。</div>
+    </div>
+    <div class="stat">
+      <div class="num">0<small> 次</small></div>
+      <div class="label">覆盖用户输入的次数。补充描述、梗设定、模型选择在三次跳转后保持不变。</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">01</span><h2>入口变轻：三个成品方向，直接放在第一屏</h2></div>
+    <p class="lead">不是新建一套流程，而是在主 Tab 上方加一行「先做一个成品？」。用户可以直接点一个方向，也可以完全忽略它，继续用侧栏或下方模块。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ZsjcbEQAjowgAMxfHJzck8CGnFc" alt="v73 首页快速开始行">
+      <figcaption>顶部一行三个按钮：「🖼 风格头像」「😂 梗图」「🧩 多格海报」；右侧明确写「不选也行，直接点下方模块」。</figcaption>
+    </figure>
+    <div class="notes">
+      <div class="note"><b>不抢默认</b>首次打开仍是「智能调色」，没有自动跳到任何成品页，也没有首次访问遮罩。</div>
+      <div class="note"><b>不是第二套导航</b>按钮尺寸和字重都低于主 Tab；原有侧栏、主 Tab、四步流程全部保留。</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">02</span><h2>点了只做两件事：切视图、说一句下一步</h2></div>
+    <p class="lead">三个回调都只返回 `gr.update(selected=...)` 和一句状态文案，不读写任何数据。梗图落到 ① 准备，多格海报落到 ③ 合成，正好对应两条不同的起步方式。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/VBIUb9bZyo8dIjx5obPcFUoEn8g" alt="v73 点多格海报后">
+      <figcaption>点「🧩 多格海报」：主 Tab 切到创作工坊、步骤切到 ③ 合成，底部状态提示「选风格、填场景/梗元素，再生成多格」。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>输入保留</b>先在风格页写「v73 独立验收保留」，再连点三个快速入口，值仍是原文；合成页的梗设定同样不被清空。</li>
+      <li><b>原入口不失效</b>侧栏「风格渲染」「元素角色库」、主 Tab、资产库返回都按原逻辑工作。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">03</span><h2>资产库不跟进去：修掉「点了没反应」</h2></div>
+    <p class="lead">首个版本把快速开始行挂在主视图外层，进入风格库 / 元素库 / 作品库时仍然显示。此时主 Tab 已被隐藏，点按钮只会切一个看不见的 Tab，页面毫无反应。v73.1 只补一条规则：资产库浏览态隐藏这一行，返回后恢复。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/V8zMbOxt1oUfvHxaspVc2zYdnIc" alt="v73 资产库隐藏快速开始">
+      <figcaption>元素角色库打开：快速开始行 `display:none`，资产库自己的返回、搜索、筛选、卡片从顶部正常开始，没有空 56px。</figcaption>
+    </figure>
+    <figure style="margin-top:14px;">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/DNvRboZNwo5219xc4zCczpCHnqd" alt="v73 返回主界面恢复快速开始">
+      <figcaption>点「← 返回」：`show-elem` 清空，快速开始行恢复为 40px，主 Tab 回到进入资产库前的状态。</figcaption>
+    </figure>
+    <div class="callout good"><b>只修这一处：</b>三个回调、接线、Tab 结构、资产库导航都没动；隐藏范围只限 `.quick_start_row`，资产库标题与卡片不受影响。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">04</span><h2>回归与边界</h2></div>
+    <ul class="clean">
+      <li><b>回归</b>443 用例 / 442 通过 / 1 已知 error（`test_style_lab_mock` 缺 pytest，与本次无关）。</li>
+      <li><b>测试</b>快速开始 6 条：三按钮存在、三目标 selected、三处 outputs、无强制引导、函数只导航、资产库三选择器存在。</li>
+      <li><b>实测</b>风格库 / 元素库 / 作品库三处打开时行高 0、不可见；返回后均恢复 flex / 40px。窄屏 900 宽行高 44px，仍单行。</li>
+      <li><b>提交</b>`eff2469` 已推送 main；真实 `elements/` 零改动，`data/` 运行态未入库。</li>
+    </ul>
+    <div class="callout"><b>下一处不在这一版：</b>空手仍不能开始——三个入口都需要先有图或角色。示例素材 / Before-After 是下一步要补的「第一次使用」体验，不和这次软入口混在一起。</div>
+  </section>
+
+  <div class="footer">
+    <span>Image Studio · 阶段 U / v73 + v73.1</span>
+    <span>2026-12-11 · 独立验收</span>
+  </div>
+</div>
+</body>
+</html>

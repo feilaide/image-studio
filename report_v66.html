@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>v66 · 元素删除与导入收口</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#F7F4EE; --card:#FFFFFF; --inner:#FCFAF5; --line:#E8E2D6;
+    --ink:#2E3A44; --ink2:#7A8794; --accent:#3E8CC9; --accent-soft:#EAF3FA;
+    --danger:#B5544A; --danger-soft:#FBEEEC;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:56px 28px 72px;}
+  header{border-bottom:1px solid var(--line); padding-bottom:30px; margin-bottom:36px;}
+  .kicker{display:flex; align-items:center; gap:10px; font-size:13px; letter-spacing:.12em; color:var(--ink2); text-transform:uppercase;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;}
+  h1{font-family:"Noto Serif SC","Songti SC",serif; font-weight:900; font-size:40px; line-height:1.25; margin:16px 0 12px; letter-spacing:-.01em;}
+  .sub{color:var(--ink2); font-size:15px; max-width:780px; margin:0;}
+  .meta{display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;}
+  .chip{background:var(--card); border:1px solid var(--line); border-radius:999px; padding:6px 14px; font-size:13px; color:var(--ink2);}
+  .chip b{color:var(--ink); font-weight:600;}
+  .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:26px 0 8px;}
+  .stat{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px 24px;}
+  .stat .num{font-family:"Noto Serif SC",serif; font-size:36px; font-weight:900; line-height:1; letter-spacing:-.02em;}
+  .stat .num small{font-size:14px; color:var(--ink2); font-weight:500; margin-left:5px;}
+  .stat .label{font-size:13px; color:var(--ink2); margin-top:8px;}
+  section{margin-top:44px;}
+  .sec-head{display:flex; align-items:baseline; gap:12px; margin-bottom:8px;}
+  .sec-no{font-family:"Noto Serif SC",serif; font-size:14px; color:var(--accent); font-weight:700; letter-spacing:.08em;}
+  h2{font-family:"Noto Serif SC",serif; font-size:24px; margin:0; font-weight:700;}
+  .lead{color:var(--ink2); font-size:14.5px; margin:0 0 18px;}
+  figure{margin:0; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:12px; overflow:hidden;}
+  figure img{display:block; width:100%; height:auto; border-radius:10px;}
+  figcaption{font-size:12.5px; color:var(--ink2); padding:10px 6px 2px;}
+  .notes{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:14px;}
+  .note{background:var(--inner); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:13.5px; color:var(--ink2);}
+  .note b{display:block; color:var(--ink); font-weight:600; margin-bottom:4px; font-size:14px;}
+  .callout{margin-top:16px; background:var(--danger-soft); border:1px solid #EFD4D0; border-radius:14px; padding:16px 18px; font-size:14px; color:#7C3A33;}
+  .callout b{color:#5F2A24;}
+  ul.clean{margin:12px 0 0; padding-left:18px; color:var(--ink2); font-size:14px;}
+  ul.clean li{margin:6px 0;}
+  ul.clean b{color:var(--ink);}
+  .footer{margin-top:48px; padding-top:20px; border-top:1px solid var(--line); color:var(--ink2); font-size:12.5px; display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;}
+  @media (max-width:760px){
+    .wrap{padding:36px 18px 56px;}
+    h1{font-size:30px;}
+    .grid,.notes{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker"><span class="dot"></span>Image Studio · 阶段报告</div>
+    <h1>v66：元素能删了，导入也不再叠层</h1>
+    <p class="sub">上一版留下的两个尾巴一起收：详情页点「导入元素」先回总览；元素详情加「删除元素」，两步确认、4 秒超时自动取消。全部在临时元素库副本上独立实测，真实库零改动。</p>
+    <div class="meta">
+      <span class="chip">版本 <b>v66</b></span>
+      <span class="chip">提交 <b>4a49d90</b></span>
+      <span class="chip">回归 <b>367 用例 / 366 通过</b></span>
+      <span class="chip">真实元素库 <b>13 条不变</b></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stat">
+      <div class="num">13 <small>→ 12</small></div>
+      <div class="label">删掉一张「两面宿傩」，卡片、db、PNG 同步少 1。</div>
+    </div>
+    <div class="stat">
+      <div class="num">4<small>s</small></div>
+      <div class="label">确认窗口；超时、点取消、切换卡片、返回总览都会复位。</div>
+    </div>
+    <div class="stat">
+      <div class="num">0</div>
+      <div class="label">删到空库时，网格隐藏，空态文案正常出现。</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">01</span><h2>详情页点导入：先回总览，再开面板</h2></div>
+    <p class="lead">原来在详情页点「➕ 导入元素」，面板会叠在详情大图上方。现在点击会同时：detail 隐藏、grid 显示、index 归零、网格重取、面板展开。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/M5ODbVSf8os0rpxX1czcHY9onTe" alt="v66 详情页点导入后回总览">
+      <figcaption>从「两面宿傩」详情点导入：回到 13 张卡片的总览，导入面板展开，详情不再留在下面。</figcaption>
+    </figure>
+    <div class="notes">
+      <div class="note"><b>索引确实清零</b>面板开着时直接点「✅ 采用所选」，返回「⚠️ 请先点击一张卡片」，说明没有拿着上一张的 index。</div>
+      <div class="note"><b>总览入口不变</b>从总览点导入仍是原来的行为：面板展开、网格保持显示。</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">02</span><h2>删除：第一次只亮确认条，第二次才动手</h2></div>
+    <p class="lead">详情底部「🗑 删除元素」第一次点只展开确认条，按钮文案变「再次点击确认删除」；4 秒内再点它，或点「确认删除」，才真正删。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ze87brZQUoSn3hxlVcycjWP7nwf" alt="v66 删除确认条">
+      <figcaption>确认条：「确认删除「两面宿傩」？」+ 确认删除 / 取消；此时 db 仍 13 条、PNG 仍在。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>取消 / 超时</b>：确认条收起、按钮复原，db 与 PNG 都不变；实测等了 4.6 秒，没有误删。</li>
+      <li><b>切换卡片 / 返回总览</b>：都会把确认条和 pending 状态复位，避免拿旧名字删新卡。</li>
+      <li><b>角色保护</b>：角色详情也会显示删除按钮，点击提示「只能删除元素，角色请在角色管理中处理」。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">03</span><h2>删除成功：卡片、db、文件三处同步</h2></div>
+    <p class="lead">点「确认删除」后：13→12 张卡片，db 13→12 条，<code>两面宿傩.png</code> 从临时库消失；详情收起、回到总览，状态写「🗑 已删除元素：两面宿傩」。</p>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MZPLbDbucoc8YOxn3k2c2LutnWc" alt="v66 删除成功 12 张卡片">
+      <figcaption>删除后：首卡从「两面宿傩」变成「乌萨奇」，底部状态确认删除对象。</figcaption>
+    </figure>
+    <div class="callout"><b>顺手验了空态：</b>连续删完剩余 12 条后，卡片 0、db 0，网格隐藏，出现「🎭 还没有元素 / 角色」空态；再从空库返回也没有残留详情。</div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="sec-no">04</span><h2>空库与回归</h2></div>
+    <figure>
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Dh1HbA27To6bHbxSvNOcCYMgn7O" alt="v66 元素库空态">
+      <figcaption>删到 0 条：空态占位出现，导入入口仍可用，可以从零再建库。</figcaption>
+    </figure>
+    <ul class="clean">
+      <li><b>367 用例 / 366 通过 / 1 已知 error</b>：<code>test_style_lab_mock</code> 缺 pytest，按约定不修。</li>
+      <li><b>新增 9 条</b> <code>test_elem_delete_v66.py</code>：成功删、缺失名、空名、删到空、重复删、db 写失败、真实库快照、两条 UI 接线。</li>
+      <li><b>真实库</b>：测试前后 13 条 / 哈希一致；所有删除只发生在 <code>.tmp_v66_elements</code> 副本。</li>
+    </ul>
+    <div class="callout"><b>已知小尾巴：</b>确认条在 520px 大图下方，首屏要往下滚一点才能看到完整按钮；功能不受影响。db 写失败时文件可能已先删，属于现有清理语义，未做事务回滚。</div>
+  </section>
+
+  <div class="footer">
+    <span>Image Studio · 阶段 N / v66</span>
+    <span>2026-12-09 · 独立验收</span>
+  </div>
+</div>
+</body>
+</html>

@@ -5,3 +5,10 @@ outputs/*
 __pycache__/
 *.pyc
 config_dump.json
+runs/
+.gradio/
+
+# 密钥文件防泄漏：.env 的所有备份/变体一律忽略，只保留占位示例
+.env.bak*
+.env.*
+!.env.example

@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "portrait_watercolor",
+      "title": "人像 · 水彩",
+      "scenario": "style.transfer",
+      "input": "assets/samples/style_sample_portrait.jpg",
+      "style": "水彩",
+      "mode": "轻量",
+      "extra": "暖色胶片、低饱和",
+      "hard_requirements": ["no_face_change", "no_text"],
+      "note": "人像基线：应稳定，重点看脸和文字残留"
+    },
+    {
+      "id": "corgi_oil",
+      "title": "宠物 · 古典油画",
+      "scenario": "style.transfer",
+      "input": "assets/samples/style_sample_corgi.jpg",
+      "style": "古典油画",
+      "mode": "彻底",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "宠物：毛发与笔触"
+    },
+    {
+      "id": "lake_cinematic",
+      "title": "风景 · 电影感",
+      "scenario": "style.transfer",
+      "input": "assets/samples/style_sample_lake.jpg",
+      "style": "电影感",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["keep_composition", "no_text"],
+      "note": "风景：保留构图与地平线"
+    },
+    {
+      "id": "gwen_cyberpunk",
+      "title": "角色 · 赛博朋克",
+      "scenario": "style.transfer",
+      "input": "elements/格温.png",
+      "style": "赛博朋克",
+      "mode": "彻底",
+      "extra": "",
+      "hard_requirements": ["no_face_change", "no_text"],
+      "note": "角色身份保持（1275×997）"
+    },
+    {
+      "id": "capybara_watercolor",
+      "title": "卡皮巴拉 · 水彩",
+      "scenario": "style.transfer",
+      "input": "elements/卡皮巴拉.png",
+      "style": "水彩",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "静物/动物：方图 1200×1200"
+    },
+    {
+      "id": "tavi_anime",
+      "title": "塔菲 · 日系动漫",
+      "scenario": "style.transfer",
+      "input": "elements/永雏塔菲.png",
+      "style": "日系动漫",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["no_face_change", "no_text"],
+      "note": "竖图 740×1184"
+    },
+    {
+      "id": "usagi_pixar",
+      "title": "乌萨奇 · 3D皮克斯",
+      "scenario": "style.transfer",
+      "input": "elements/乌萨奇.png",
+      "style": "3D皮克斯",
+      "mode": "彻底",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "方图 1200×1200"
+    },
+    {
+      "id": "panda_lowres",
+      "title": "熊猫头 · 低分辨率",
+      "scenario": "style.transfer",
+      "input": "elements/熊猫头.png",
+      "style": "水彩",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "低分辨率 500×500"
+    },
+    {
+      "id": "sukuna_gongbi",
+      "title": "两面宿傩 · 国风工笔",
+      "scenario": "style.transfer",
+      "input": "elements/两面宿傩.png",
+      "style": "国风工笔",
+      "mode": "彻底",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "宽图 1600×900 + 不可靠风格，预期失败"
+    },
+    {
+      "id": "dafeishu_oil",
+      "title": "大飞鼠 · 竖长图",
+      "scenario": "style.transfer",
+      "input": "elements/大飞鼠.png",
+      "style": "古典油画",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["keep_composition"],
+      "note": "竖长图 480×720"
+    },
+    {
+      "id": "poster_no_text",
+      "title": "带字海报 · 电影感",
+      "scenario": "style.transfer",
+      "input": "assets/demo_case_preview.png",
+      "style": "电影感",
+      "mode": "轻量",
+      "extra": "",
+      "hard_requirements": ["no_text"],
+      "note": "原图带标题/底部字，检验文字残留"
+    },
+    {
+      "id": "multi_element_compose",
+      "title": "多元素合成 · 水彩",
+      "scenario": "workshop.compose",
+      "status": "planned",
+      "inputs": ["elements/格温.png", "elements/卡皮巴拉.png", "elements/乌萨奇.png"],
+      "style": "水彩",
+      "mode": "彻底",
+      "extra": "",
+      "hard_requirements": ["element_complete"],
+      "note": "能力未实现（D4.2），跑批跳过"
+    }
+  ]
+}
