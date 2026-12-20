@@ -625,7 +625,10 @@ class AgentRuntime:
         return StepResult(ok=False, note="评审未通过：" + ("、".join(labels) or "未达通过线"))
 
     def _handle_deliver(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
-        """成品落 outputs/，并尽量生成原图/成品对照。"""
+        """成品落 outputs/，并尽量生成原图/成品对照。
+
+        104 号：mock 运行的成品落 outputs/_mock/，不进作品库（作品库只扫顶层文件）。
+        """
         image_path = artifacts.get("image")
         if not image_path or not Path(str(image_path)).is_file():
             return StepResult(ok=False, note="没有可保存的成品")
@@ -639,8 +642,10 @@ class AgentRuntime:
         safe_style = re.sub(r'[\\/:*?"<>|\s]+', "_", label).strip("_") or "作品"
 
         try:
-            self.outputs_dir.mkdir(parents=True, exist_ok=True)
-            final = self.outputs_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
+            # 104：演练模式单独放 _mock/，作品库扫不到；真实模式路径不变
+            target_dir = self.outputs_dir / "_mock" if ctx.mock else self.outputs_dir
+            target_dir.mkdir(parents=True, exist_ok=True)
+            final = target_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
             image = Image.open(str(image_path)).convert("RGB")
             image.save(final, quality=95)
         except Exception as exc:

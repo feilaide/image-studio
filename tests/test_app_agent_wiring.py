@@ -54,7 +54,17 @@ class WiringTest(unittest.TestCase):
         self.assertIn("width:min(520px, calc(100vw - 48px))", self.source)
         # 首次进站直接开对话层，关掉后记住已读
         self.assertIn("app.load(_first_visit", self.source)
-        self.assertIn("rgba(23,52,80,.22)", self.source)
+        # 102：窗口态遮罩压到 .20
+        self.assertIn("rgba(23,52,80,.20)", self.source)
+
+    def test_a102_window_mode_and_zoom(self):
+        # 102：对话层默认是居中窗口（980×720），可切铺满
+        self.assertIn("min(980px,calc(100vw - 72px))", self.source)
+        self.assertIn("min(720px,calc(100vh - 72px))", self.source)
+        self.assertIn("agInWin", self.source)
+        self.assertIn("#agent_desk.ag-max", self.source)
+        self.assertIn('elem_id="agent_zoom"', self.source)
+        self.assertIn("classList.toggle('ag-max'", self.source)
 
 
 if __name__ == "__main__":

@@ -12,3 +12,6 @@ runs/
 .env.bak*
 .env.*
 !.env.example
+
+# 用户上传的头像不进仓库（目录保留 .gitkeep）
+assets/avatar/user_avatar_*.jpg

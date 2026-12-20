@@ -273,6 +273,16 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
             f"创意概念：《{concept.get('title', '')}》—— {concept.get('hook', '')}；"
             f"画面要点：{concept.get('visual', '')}"
         )
+        # 101 号：按创作路线补一句评审口径（老概念没有 route，不加）
+        route = str(concept.get("route") or "")
+        if route == "meme":
+            lines.append(
+                "路线：反差梗——评审时看「梗有没有落地、主体有没有被道具盖住」"
+            )
+        elif route == "aesthetic":
+            lines.append(
+                "路线：美感大片——评审时看「质感、光影、构图是否高级，别堆无关道具」"
+            )
     lines += [
         "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",
         "渲染口径：标准渲染——主体身份/辨识度与姿态应保住；画风要完整重译（笔触/材质/色彩/光影）；"

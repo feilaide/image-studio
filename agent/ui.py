@@ -17,7 +17,7 @@ import gradio as gr
 
 from agent import hotspot as hotspot_mod
 from agent import chat as chat_mod
-from agent import director, ideator
+from agent import director, ideator, scout
 from agent import moderation, policy
 from agent.brief import BriefError, parse_brief, validate_brief
 from agent.contracts import Brief, Plan, Step
@@ -610,6 +610,10 @@ def format_plan(card: dict) -> str:
         title = str(concept.get("title") or "").strip()
         hook = str(concept.get("hook") or "").strip()
         visual = str(concept.get("visual") or "").strip()
+        # 101 号：带 route 的新概念先亮路线徽标；99 号老概念（无 route）保持原样
+        route = str(concept.get("route") or "").strip()
+        if route:
+            lines.append(_route_label(route, str(concept.get("meme_source") or "")))
         head = f"**创意**：《{title}》" if title else "**创意**"
         if hook:
             head += f"—— {hook}"
@@ -980,29 +984,142 @@ def _on_downgrade(session_id):  # noqa: ARG001 - 只为对齐 click 的输入，
     )
 
 
-def _attach_concept(brief: Brief, text: str, *, prev=None, mock: bool = False, chat_fn=None) -> dict:
-    """99 号：给 Brief 挂创意概念（写进 brief.extra["concept"]）。
+def _attach_concept(
+    brief: Brief,
+    text: str,
+    *,
+    prev=None,
+    mock: bool = False,
+    chat_fn=None,
+    subject=None,
+    wants_meme=None,
+    hotspot=None,
+    issues=None,
+) -> dict:
+    """101 号：读图 → 定路线 → 写概念 → 自检/重写，一个入口管三件事。
 
-    演练模式 / 调色场景跳过；任何失败都静默返回 {}，绝不阻断出图。
+    演练模式（mock）/ 调色场景直接 {}：一次网都不出。
+    任何失败都静默返回 {}，绝不阻断出图。
     """
-    if mock or str(getattr(brief, "scenario", "") or "") == "color":
+    scenario = str(getattr(brief, "scenario", "") or "")
+    if mock or scenario == "color":
         return {}
+
+    if subject is None and getattr(brief, "inputs", None):
+        subject = scout.read_subject(brief.inputs[0], mock=False)
+    subject = subject or None
+
+    if wants_meme is None:
+        wants_meme = bool(
+            scenario == "meme"
+            or any(word in str(text or "") for word in ideator.WANTS_MEME_WORDS)
+        )
+
+    if hotspot is None:
+        candidate = getattr(brief, "hotspot", None) or None
+        if isinstance(candidate, dict) and candidate and hotspot_mod.is_safe(candidate):
+            hotspot = candidate
+
+    goal_text = str(text or brief.goal or "")
+    base_kwargs = dict(
+        style=str(getattr(brief, "style", "") or ""),
+        scenario=scenario or "style",
+        has_image=bool(brief.inputs),
+        subject=subject,
+        hotspot=hotspot if isinstance(hotspot, dict) else None,
+        wants_meme=bool(wants_meme),
+        chat_fn=chat_fn,
+    )
     try:
         concept = ideator.make_concept(
-            str(text or brief.goal or ""),
-            style=str(getattr(brief, "style", "") or ""),
-            scenario=str(getattr(brief, "scenario", "") or "style"),
+            goal_text,
             prev=prev or (brief.extra or {}).get("concept"),
-            has_image=bool(brief.inputs),
-            chat_fn=chat_fn,
+            issues=issues,
+            **base_kwargs,
         )
     except Exception:
         concept = {}
+
+    if concept:
+        # 概念自检：低于 3 分且指出了问题 → 带着问题重写一次（不再评第二次）
+        try:
+            score, issues_out = ideator.review_concept(
+                concept,
+                subject=subject,
+                style=str(getattr(brief, "style", "") or ""),
+                wants_meme=bool(wants_meme),
+                chat_fn=chat_fn,
+            )
+        except Exception:
+            score, issues_out = 5, []
+        if int(score) < 3 and issues_out:
+            try:
+                rewritten = ideator.make_concept(
+                    goal_text, prev=concept, issues=issues_out, **base_kwargs
+                )
+            except Exception:
+                rewritten = {}
+            concept = rewritten or concept
+
     if concept:
         extra = dict(brief.extra or {})
         extra["concept"] = concept
         brief.extra = extra
     return concept
+
+
+# 101 号：swap 路线改走美感大片时，回复里先说明一句（永远给一版能直接做的）
+SWAP_NOTE = "（想走梗的话，换一张有表情/有动作的图上传；这版先按「美感大片」给你排，更稳。）"
+
+
+def _resolve_swap(brief: Brief, concept, text, *, mock: bool, subject=None):
+    """route == "swap" → 不硬做梗：自动改走美感路线再要一个概念。
+
+    返回 (最终概念, 说明文字)；说明只在该轮由 swap 触发时非空。
+    拿不到美感概念时不挂概念，仍照常出计划（不死路）。
+    """
+    concept = dict(concept or {})
+    if concept.get("route") != "swap":
+        return concept, ""
+
+    hint = str(concept.get("swap_hint") or ideator.DEFAULT_SWAP_HINT)
+    note = f"{hint}\n{SWAP_NOTE}"
+    aesthetic = {}
+    if not mock:
+        try:
+            aesthetic = ideator.make_concept(
+                str(text or brief.goal or ""),
+                style=str(getattr(brief, "style", "") or ""),
+                scenario=str(getattr(brief, "scenario", "") or "style"),
+                prev=None,
+                has_image=bool(brief.inputs),
+                subject=subject or None,
+                hotspot=None,
+                wants_meme=False,
+            )
+        except Exception:
+            aesthetic = {}
+
+    if aesthetic and aesthetic.get("route") != "swap":
+        extra = dict(brief.extra or {})
+        extra["concept"] = aesthetic
+        brief.extra = extra
+        return aesthetic, note
+
+    # 美感也拿不到：把 swap 概念摘掉，按 99 号兜底（无概念照样排计划）
+    extra = dict(brief.extra or {})
+    extra.pop("concept", None)
+    brief.extra = extra
+    return {}, note
+
+
+def _route_label(route: str, meme_source: str = "") -> str:
+    """计划卡路线徽标；swap 正常不会进计划卡，真遇到按美感兜底。"""
+    if str(route) == "meme":
+        if str(meme_source) == "hotspot":
+            return "**路线**：反差梗 · 借用热梗"
+        return "**路线**：反差梗 · 梗来自主体自身"
+    return "**路线**：美感大片（不硬做梗）"
 
 
 def _on_plan(
@@ -1033,7 +1150,11 @@ def _on_plan(
             hotspot_id=hotspot_id,
         )
         # 99 号：点「生成计划」也先给一个创意概念（真实模式才调，失败不影响排计划）
-        _attach_concept(brief, str(goal or brief.goal), mock=bool(mock_flag))
+        concept = _attach_concept(brief, str(goal or brief.goal), mock=bool(mock_flag))
+        # 101 号：swap 路线不硬做梗，自动改走美感大片
+        concept, swap_note = _resolve_swap(
+            brief, concept, str(goal or brief.goal), mock=bool(mock_flag)
+        )
         runtime = AgentRuntime(mock=bool(mock_flag))
         card = runtime.prepare(brief)
     except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
@@ -1041,9 +1162,12 @@ def _on_plan(
 
     session_id = uuid.uuid4().hex
     remember_runtime(session_id, runtime)
+    plan_text = format_plan(card)
+    if swap_note:
+        plan_text = f"{swap_note}\n\n{plan_text}"
     return (
         session_id,
-        format_plan(card),
+        plan_text,
         "计划已生成，点「开始创作」",
         [],
         None,
@@ -1415,6 +1539,7 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     if use_result and not deltas:
         deltas = {"temperature": 10, "contrast": 5}
     concept: dict = {}
+    swap_note = ""
 
     try:
         brief = _brief_from_intent(tweaked, str(base))
@@ -1422,6 +1547,8 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
             # 先过敏感词，再找创意总监要概念（真实模式才调，失败不影响排计划）
             moderation.check_brief(brief)
             concept = _attach_concept(brief, text, prev=prev_concept, mock=bool(mock_flag))
+            # 101 号：swap → 改走美感大片，说明拼在回复最前面
+            concept, swap_note = _resolve_swap(brief, concept, text, mock=bool(mock_flag))
         runtime = AgentRuntime(mock=bool(mock_flag))
         card = (
             _tweak_color_card(runtime, brief, deltas)
@@ -1495,6 +1622,8 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
             f"{'；'.join(moves) or '按你说的再出一版'}；"
             f"{base_note}，预算 ¥{cost:.2f}。"
         )
+    if swap_note:
+        explain = f"{swap_note}\n{explain}"
 
     past = past + [
         user_bubble,
@@ -1641,9 +1770,11 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
             concept = dict((brief.extra or {}).get("concept") or {})
             if not concept:
                 concept = _attach_concept(brief, text, mock=bool(mock_flag))
-                if concept:
-                    snapshot = dict(snapshot)
-                    snapshot["concept"] = concept
+            # 101 号：swap → 不硬做梗，自动改走美感大片再要一个概念
+            concept, swap_note = _resolve_swap(brief, concept, text, mock=bool(mock_flag))
+            if concept:
+                snapshot = dict(snapshot)
+                snapshot["concept"] = concept
             runtime = AgentRuntime(mock=bool(mock_flag))
             card = runtime.prepare(brief)
         except moderation.ModerationError as exc:
@@ -1680,9 +1811,13 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
         session_id = uuid.uuid4().hex
         remember_runtime(session_id, runtime)
         plan_text = format_plan(card)
+        prefix = f"{swap_note}\n\n" if swap_note else ""
         past += [
             user_bubble,
-            {"role": "assistant", "content": f"我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。"},
+            {
+                "role": "assistant",
+                "content": f"{prefix}我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。",
+            },
         ]
         state = {
             "intent": snapshot,

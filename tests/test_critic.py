@@ -270,5 +270,52 @@ class VerdictDictTest(unittest.TestCase):
         self.assertEqual(verdict.method, "local")
 
 
+    def test_review_prompt_follows_route(self):
+        # 101 号：评审 prompt 按创作路线补口径；老概念（无 route）不加
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "review.jpg"
+            Image.new("RGB", (32, 32), (90, 140, 190)).save(image, format="JPEG")
+
+            meme = make_brief(
+                extra={
+                    "raw": "做张梗图",
+                    "concept": {
+                        "route": "meme",
+                        "title": "早八冲刺",
+                        "hook": "咖啡飞了",
+                        "visual": "站台狂奔",
+                    },
+                }
+            )
+            _, user, _ = build_review_messages(meme, image)
+            self.assertIn("反差梗", user)
+            self.assertIn("梗有没有落地", user)
+
+            aesthetic = make_brief(
+                extra={
+                    "raw": "做张好看的",
+                    "concept": {
+                        "route": "aesthetic",
+                        "title": "晨光",
+                        "hook": "站台的光",
+                        "visual": "逆光",
+                    },
+                }
+            )
+            _, user, _ = build_review_messages(aesthetic, image)
+            self.assertIn("美感大片", user)
+            self.assertIn("质感、光影、构图", user)
+
+            old = make_brief(
+                extra={
+                    "raw": "做张好看的",
+                    "concept": {"title": "晨光", "hook": "站台的光", "visual": "逆光"},
+                }
+            )
+            _, user, _ = build_review_messages(old, image)
+            self.assertNotIn("反差梗", user)
+            self.assertNotIn("美感大片", user)
+
+
 if __name__ == "__main__":
     unittest.main()

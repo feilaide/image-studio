@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from agent import hotspot, ideator, policy
+from agent import hotspot, ideator, policy, scout
 from agent.brief import Brief, BriefError
 from agent.runtime import AgentRuntime
 from modules import style_lab
@@ -296,6 +296,7 @@ def run_batch(
             "goal": topic.get("goal", ""),
             "style": "",
             "concept": "",
+            "route": "",
             "image": "",
             "run_id": "",
             "final": "",
@@ -313,20 +314,76 @@ def run_batch(
         try:
             style_arg = "" if str(style) == "rotate" else str(style)
             brief = build_brief(topic, image=input_path, style=style_arg, index=index)
-            # 99 号：真实模式下先让创意总监给这条选题一个创意概念（失败不阻断）
-            if not mock:
+            # 99/101 号：真实模式下先读图画像 → 定路线 → 写概念 → 自检；失败不阻断
+            if not mock and not plan_only:
+                text_core = f"{topic.get('event', '')} {brief.goal}".strip()
+                subject = None
                 try:
-                    concept = ideator.make_concept(
-                        f"{topic.get('event', '')} {brief.goal}".strip(),
-                        style=brief.style,
-                        scenario="style",
-                        has_image=bool(brief.inputs),
-                    )
+                    if brief.inputs:
+                        subject = scout.read_subject(brief.inputs[0]) or None
                 except Exception:
-                    concept = {}
+                    subject = None
+                wants_meme = any(
+                    word in text_core for word in ideator.WANTS_MEME_WORDS
+                )
+                candidate = topic.get("hotspot") or topic
+                hotspot_arg = None
+                try:
+                    if isinstance(candidate, dict) and hotspot.is_safe(candidate):
+                        hotspot_arg = candidate
+                except Exception:
+                    hotspot_arg = None
+
+                def _concept(**extra_kwargs):
+                    try:
+                        return ideator.make_concept(
+                            text_core,
+                            style=brief.style,
+                            scenario="style",
+                            has_image=bool(brief.inputs),
+                            subject=subject,
+                            hotspot=hotspot_arg,
+                            wants_meme=wants_meme,
+                            **extra_kwargs,
+                        )
+                    except Exception:
+                        return {}
+
+                concept = _concept()
+                if concept:
+                    try:
+                        score, issues = ideator.review_concept(
+                            concept,
+                            subject=subject,
+                            style=brief.style,
+                            wants_meme=wants_meme,
+                        )
+                    except Exception:
+                        score, issues = 5, []
+                    if int(score) < 3 and issues:
+                        concept = _concept(prev=concept, issues=issues) or concept
+                # swap / 空概念 → 再要一次美感路线；仍不行就按 99 号兜底不挂概念
+                if not concept or concept.get("route") == "swap":
+                    try:
+                        aesthetic = ideator.make_concept(
+                            text_core,
+                            style=brief.style,
+                            scenario="style",
+                            has_image=bool(brief.inputs),
+                            subject=subject,
+                            hotspot=None,
+                            wants_meme=False,
+                        )
+                    except Exception:
+                        aesthetic = {}
+                    if aesthetic and aesthetic.get("route") != "swap":
+                        concept = aesthetic
+                    else:
+                        concept = {}
                 if concept:
                     brief.extra = {**(brief.extra or {}), "concept": concept}
                     item["concept"] = str(concept.get("title") or "")
+                    item["route"] = str(concept.get("route") or "")
             item["style"] = brief.style
             item["image"] = Path(brief.inputs[0]).name
             estimated += unit
@@ -441,6 +498,7 @@ def _relative(path: str) -> str:
 
 
 _STATUS_TEXT = {"done": "成功", "failed": "失败", "skipped": "跳过", "planned": "仅计划"}
+_ROUTE_TEXT = {"aesthetic": "美感大片", "meme": "反差梗", "swap": "建议换图"}
 
 
 def format_manifest(manifest: dict) -> str:
@@ -464,6 +522,12 @@ def format_manifest(manifest: dict) -> str:
             f"底图：{item.get('image') or '—'}",
             f"状态：{_STATUS_TEXT.get(status, status or '—')}",
         ]
+        if item.get("concept"):
+            route_text = _ROUTE_TEXT.get(str(item.get("route") or ""), "")
+            parts.insert(
+                3,
+                f"创意：《{item['concept']}》" + (f" · {route_text}" if route_text else ""),
+            )
         if item.get("final"):
             parts.append(f"成品：{_relative(item['final'])}")
         if item.get("error"):

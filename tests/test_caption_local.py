@@ -1,10 +1,14 @@
 """本地排版验证：零网络请求，用纯色图模拟 4 格分镜 → 加字幕 → 拼接 2×2 → 保存查看。"""
 import sys
+import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+# 104：验证图只写系统临时目录，别污染仓库 outputs/
+OUT_DIR = Path(tempfile.mkdtemp(prefix="is_caption_"))
 
 from PIL import Image
 from modules import caption
@@ -39,8 +43,7 @@ for i, (p, d) in enumerate(zip(panels, dialogues)):
 print("\n=== 2×2 拼接 ===")
 final_2x2 = caption.compose_panels(subtitled, grid="2x2")
 print(f"  2x2 成品尺寸：{final_2x2.size}")
-path_2x2 = PROJECT_ROOT / "outputs" / "_meme_test_2x2.jpg"
-path_2x2.parent.mkdir(exist_ok=True)
+path_2x2 = OUT_DIR / "_meme_test_2x2.jpg"
 final_2x2.save(path_2x2, quality=95)
 print(f"  已保存：{path_2x2}")
 
@@ -49,7 +52,7 @@ print("\n=== 对白气泡 + 1×4 ===")
 bubbled = [caption.draw_caption(p, d, style="bubble") for p, d in zip(panels, dialogues)]
 final_1x4 = caption.compose_panels(bubbled, grid="1x4")
 print(f"  1x4 成品尺寸：{final_1x4.size}")
-path_1x4 = PROJECT_ROOT / "outputs" / "_meme_test_1x4.jpg"
+path_1x4 = OUT_DIR / "_meme_test_1x4.jpg"
 final_1x4.save(path_1x4, quality=95)
 print(f"  已保存：{path_1x4}")
 
@@ -58,7 +61,7 @@ print("\n=== 长台词自动换行 ===")
 long_img = Image.new("RGB", (768, 768), (100, 150, 200))
 long_text = "老板今天我请你喝奶茶吧 因为最近项目上线了 大家都很辛苦 应该好好犒劳一下自己 所以你想要什么口味的"
 long_result = caption.draw_caption(long_img, long_text, style="subtitle")
-path_long = PROJECT_ROOT / "outputs" / "_meme_test_long.jpg"
+path_long = OUT_DIR / "_meme_test_long.jpg"
 long_result.save(path_long, quality=95)
 print(f"  长台词成品：{path_long}")
 

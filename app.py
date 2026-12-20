@@ -9,6 +9,8 @@ import gradio as gr
 from PIL import Image
 
 from modules import ark_client, ark_chat, stylize, meme, meme_single, caption, trending, elements, style_lab
+from modules import avatar as avatar_mod
+from modules.avatar import DEFAULT_AVATAR_REL, resolve_avatar_path
 from modules.ark_client import ArkVisionError
 from modules.color_adjust import adjust
 from modules.meme import MemeError
@@ -1190,6 +1192,43 @@ button[role="tab"]{color:var(--is-ink2)!important}
 .avatar-name{text-align:center;font-size:14.5px;font-weight:700;color:var(--is-side-ink)!important;margin-top:9px}
 .avatar-sub{text-align:center;font-size:10.5px;color:var(--is-side-ink3)!important;margin-top:2px}
 
+/* ===== 103：点头像换图（透明按钮盖在 84×84 圆图上） ===== */
+.avatar-wrap{position:relative!important}
+#avatar_hit{position:absolute!important;left:25px!important;top:0!important;
+  width:84px!important;height:84px!important;border-radius:50%!important;min-width:0!important;
+  background:transparent!important;border:none!important;box-shadow:none!important;padding:0!important;
+  z-index:6!important;cursor:pointer!important;color:transparent!important;font-size:0!important}
+#avatar_hit::after{content:"更换";position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);
+  background:rgba(23,52,80,.72);color:#fff;font-size:11px;line-height:1;padding:4px 9px;border-radius:999px;
+  opacity:0;transition:opacity .15s;white-space:nowrap}
+.avatar-wrap:hover #avatar_hit::after,#avatar_hit:focus-visible::after{opacity:1}
+.avatar-wrap:hover #avatar_hit{box-shadow:0 0 0 2px rgba(62,140,201,.55) inset!important}
+/* 头像图自己不再接点击（避免点开 Gradio 预览浮层） */
+.avatar-box [data-testid="image"],.avatar-box img{pointer-events:none!important}
+
+/* ===== 103：更换头像浮层（遮罩用超大 box-shadow，避开 transform 包含块问题） ===== */
+#avatar_dialog{position:fixed!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;
+  width:min(560px,92vw)!important;max-height:86vh!important;overflow:auto!important;z-index:1600!important;
+  background:#fff!important;border-radius:18px!important;padding:18px 20px!important;
+  box-shadow:0 28px 80px rgba(23,52,80,.32),0 0 0 9999px rgba(23,52,80,.22)!important}
+/* Gradio 会把 elem_id 同时挂在外层 gr-group 和内层容器上：内层只做普通流式，否则高度塌成一条 */
+#avatar_dialog #avatar_dialog{position:static!important;left:auto!important;top:auto!important;
+  transform:none!important;width:auto!important;height:auto!important;max-height:none!important;
+  overflow:visible!important;background:transparent!important;border-radius:0!important;
+  padding:0!important;box-shadow:none!important;z-index:auto!important}
+#avatar_dialog > div{background:transparent!important;border:none!important}
+.av-title{font-size:16px;font-weight:700;color:#1f3a52}
+#avatar_head{background:transparent!important;border:none!important;box-shadow:none!important;padding:0!important}
+.av-sub{font-size:12px;color:#7a8fa3;margin-top:2px}
+.av-sep{text-align:center;font-size:12px;color:#9ab1c4;margin:6px 0}
+#avatar_dialog button{min-height:34px!important}
+#avatar_upload{max-width:320px!important;margin:0 auto!important}
+#avatar_gallery{max-height:210px!important}
+/* 103-fix：去掉 Gallery 的「Gallery」角标、右上角工具与每张的删除按钮（只做展示+点选） */
+#avatar_gallery label,#avatar_gallery .icon-button-wrapper,#avatar_gallery .delete-button,
+#avatar_gallery .top-panel{display:none!important}
+#avatar_msg p{margin:2px 0 0!important;font-size:12px!important;color:#58748e!important}
+
 /* ===== 侧栏修复：容器透明，去掉深色卡片（写在原 .block 规则之后） ===== */
 .sidebar .block,
 .sidebar .wrap,
@@ -1983,23 +2022,28 @@ CUSTOM_CSS += AGENT_CSS + """
   background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;font-size:15px;font-weight:700}
 /* 对话层打开时命令条收起（desk 隐藏时 Gradio 会把它从 DOM 摘掉） */
 body:has(#agent_desk) #agent_fab{display:none!important}
-/* A4-7：外框 left/right 36、top/bottom 24、radius 20 + 弹入动画 + 全屏遮罩 */
-/* A4-4-fix：width/height 必须 auto —— Gradio 全局 .block{width:100%} 会让 right:36px 失效 */
-#agent_desk{position:fixed!important;width:auto!important;height:auto!important;
-  left:36px!important;right:36px!important;top:24px!important;bottom:24px!important;
+/* 102：默认是居中的正常窗口（约 980×720），不再铺满全屏 */
+#agent_desk{position:fixed!important;
+  left:50%!important;top:50%!important;right:auto!important;bottom:auto!important;
+  width:min(980px,calc(100vw - 72px))!important;
+  height:min(720px,calc(100vh - 72px))!important;
+  transform:translate(-50%,-50%);
   z-index:1500;display:flex!important;
   flex-direction:column!important;overflow:hidden;background:#fff!important;padding:0;
   border-radius:20px!important;
   box-shadow:0 28px 80px rgba(23,52,80,.30),0 0 0 1px rgba(226,236,246,.9)!important;
-  animation:agIn .22s cubic-bezier(.2,.8,.2,1)}
-/* 遮罩挂在对话层的负 z 层：外框自己的白色面板由 .styler 铺满盖住，只有框外被压暗 */
+  animation:agInWin .22s cubic-bezier(.2,.8,.2,1)}
 #agent_desk::before{content:"";position:fixed;inset:0;z-index:-1;
-  background:rgba(23,52,80,.22)}
-@keyframes agIn{from{opacity:0;transform:translateY(8px) scale(.985)}
-  to{opacity:1;transform:none}}
+  background:rgba(23,52,80,.20)}
+@keyframes agInWin{from{opacity:0;transform:translate(-50%,-48%) scale(.985)}
+  to{opacity:1;transform:translate(-50%,-50%)}}
+/* 102：点头部「⤢」切到铺满（加在 #agent_desk 上的类），再点还原 */
+#agent_desk.ag-max{left:36px!important;right:36px!important;top:24px!important;bottom:24px!important;
+  width:auto!important;height:auto!important;transform:none!important;animation:none!important}
 @media (max-width:900px){
   #agent_desk{left:0!important;right:0!important;top:0!important;bottom:0!important;
-    border-radius:0!important;box-shadow:none!important}
+    width:auto!important;height:auto!important;transform:none!important;
+    border-radius:0!important;box-shadow:none!important;animation:none!important}
   #agent_desk::before{display:none}
   #agent_fab{width:calc(100vw - 24px)!important;bottom:12px!important}
 }
@@ -2023,11 +2067,11 @@ body:has(#agent_desk) #agent_fab{display:none!important}
 #agent_desk_bar > .agent_desk_title{flex:1 1 auto!important;min-width:0!important}
 #agent_desk_bar .agent_desk_title p,#agent_desk_bar .agent_desk_title .prose{margin:0!important;
   font-size:15px!important;font-weight:600!important;color:#1f3a52!important;line-height:1.4!important}
-#agent_close,#agent_params_toggle,#agent_params_close{width:32px!important;min-width:32px!important;
+#agent_close,#agent_zoom,#agent_params_toggle,#agent_params_close{width:32px!important;min-width:32px!important;
   max-width:32px!important;height:32px!important;padding:0!important;border-radius:50%!important;
   background:transparent!important;color:#7189a0!important;border:none!important;
   box-shadow:none!important;font-size:15px!important;line-height:1!important}
-#agent_close:hover,#agent_params_toggle:hover,#agent_params_close:hover{background:#eef6fc!important;
+#agent_close:hover,#agent_zoom:hover,#agent_params_toggle:hover,#agent_params_close:hover{background:#eef6fc!important;
   color:#3E8CC9!important}
 #agent_close:hover{background:#fdecec!important;color:#d9534f!important}
 /* A4-3：清掉 Gradio 默认卡片描边（#agent_params 内部再单独还原） */
@@ -2100,12 +2144,30 @@ CHAT_ENTER_JS = """
     var open = !!document.querySelector('#agent_desk');
     if (open && !window.__studioDeskOpen) {
       window.__studioDeskOpen = true;
+      // 102：每次打开都回到默认窗口态（不记忆上次的「铺满」）
+      var desks = document.querySelectorAll('#agent_desk');
+      for (var i = 0; i < desks.length; i++) desks[i].classList.remove('ag-max');
+      var zooms = document.querySelectorAll('#agent_zoom');
+      if (zooms.length) zooms[zooms.length - 1].textContent = '⤢';
       setTimeout(focusChat, 120);
     } else if (!open) {
       window.__studioDeskOpen = false;
     }
   });
   observer.observe(document.body, {childList: true, subtree: true});
+
+  // 102：窗口 / 铺满 切换（纯前端，不接 Python 回调）
+  // 注意：#agent_desk 在 DOM 里有内外两层同 id 节点，要一起切，否则内层 fixed 会以带 transform 的外层为包含块
+  document.addEventListener('click', function(e){
+    var z = e.target && e.target.closest ? e.target.closest('#agent_zoom') : null;
+    if (!z) return;
+    var desks = document.querySelectorAll('#agent_desk');
+    if (!desks.length) return;
+    var max = !desks[0].classList.contains('ag-max');
+    for (var i = 0; i < desks.length; i++) desks[i].classList.toggle('ag-max', max);
+    z.textContent = max ? '⤡' : '⤢';
+    z.title = max ? '还原窗口' : '铺满';
+  }, true);
 })();
 """
 
@@ -2194,6 +2256,76 @@ BROWSER_FIX_JS = """
 })();
 """
 
+# ===== 103：头像回调（只动头像 / 弹层，不碰任何业务状态） =====
+
+def _avatar_pick(src):
+    """从 Gallery / 上传控件的返回值里取图片路径。
+
+    兼容（实测 Gradio 6.32）：str / FileData({path,...}) /
+    gallery.select 的 evt.value = {"image": {path, url, ...}, "caption": ...} /
+    (path, caption) / [(path, caption)]。
+    """
+    value = src
+    for _ in range(4):
+        if isinstance(value, (list, tuple)):
+            if not value:
+                return None
+            value = value[0]
+        elif isinstance(value, dict):
+            if value.get("path"):
+                value = value["path"]
+                break
+            nxt = value.get("image") or value.get("file")
+            if nxt is None:
+                return None
+            value = nxt
+        elif value is not None and not isinstance(value, str) and hasattr(value, "path"):
+            value = getattr(value, "path", "") or ""
+            break
+        else:
+            break
+    return value or None
+
+
+def _avatar_select(evt: gr.SelectData):
+    """103-fix：点选作品库缩略图 → 记下选中的那张。
+
+    验收发现：Gallery 当普通按钮的输入时，拿到的是整份列表（`_avatar_pick` 只会取第一张），
+    不是用户点的那张——所以改成用 gallery.select 事件把选中项存进 avatar_pick 状态。
+    返回 (选中路径, 提示文字)，outputs=[avatar_pick, avatar_msg]。
+    """
+    picked = _avatar_pick(getattr(evt, "value", None))
+    if not picked:
+        return "", ""
+    return str(picked), f"已选：{Path(str(picked)).name}"
+
+
+def _avatar_apply(src):
+    """outputs：[avatar_img, avatar_state, avatar_dialog, avatar_msg, avatar_pick]（5 个）。"""
+    picked = _avatar_pick(src)
+    if not picked:
+        gr.Warning("⚠️ 请先上传一张图，或点选一张作品")
+        return gr.update(), gr.update(), gr.update(), "⚠️ 请先上传一张图，或点选一张作品", gr.update()
+    rel = avatar_mod.save_avatar_image(picked, base_dir=BASE_DIR)
+    if not rel:
+        gr.Warning("⚠️ 图片无法读取或超过 8MB")
+        return (
+            gr.update(), gr.update(), gr.update(),
+            "⚠️ 图片无法读取或超过 8MB（单张上限 8MB）", gr.update(),
+        )
+    gr.Info("头像已更换")
+    return gr.update(value=rel), rel, gr.update(visible=False), "", ""
+
+
+def _avatar_reset():
+    # BrowserState 不落库空串（Gradio 把 "" 当默认值不写），所以写一个哨兵；解析时找不到文件自然回默认图
+    return gr.update(value=DEFAULT_AVATAR_REL), "default", gr.update(visible=False), "", ""
+
+
+def _avatar_restore(saved):
+    return gr.update(value=resolve_avatar_path(saved, base_dir=BASE_DIR))
+
+
 with gr.Blocks(title="Image Studio") as app:
 
     # ============================================================
@@ -2201,14 +2333,17 @@ with gr.Blocks(title="Image Studio") as app:
     # ============================================================
     with gr.Row():
         with gr.Sidebar(width=260, open=True, position="left"):
-            # 头像区：默认手绘带翅膀蛋挞，用户点击可上传替换（不参与任何业务回调）
-            avatar_img = gr.Image(
-                value="assets/logo_danta_wing_art.png",
-                type="filepath",
-                show_label=False,
-                elem_classes=["avatar-box"],
-                height=96,
-            )
+            # 头像区：默认手绘带翅膀蛋挞；点圆形头像弹「更换头像」浮层（不参与任何业务回调）
+            with gr.Column(elem_classes=["avatar-wrap"], min_width=0):
+                avatar_img = gr.Image(
+                    value=resolve_avatar_path(None, base_dir=BASE_DIR),
+                    type="filepath",
+                    show_label=False,
+                    interactive=False,
+                    elem_classes=["avatar-box"],
+                    height=96,
+                )
+                avatar_hit = gr.Button("", elem_id="avatar_hit")
             gr.Markdown(
                 '<div class="avatar-name">Image Studio</div>'
                 '<div class="avatar-sub">本地图片工作台</div>'
@@ -2992,6 +3127,9 @@ with gr.Blocks(title="Image Studio") as app:
                 scale=1,
                 elem_classes=["agent_desk_title"],
             )
+            agent_zoom = gr.Button(
+                "⤢", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_zoom"
+            )
             agent_params_toggle = gr.Button(
                 "⚙", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_params_toggle"
             )
@@ -2999,6 +3137,89 @@ with gr.Blocks(title="Image Studio") as app:
                 "✕", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_close"
             )
         _agent_panel = build_agent_tab(memory_store=agent_memory)
+
+    # ============================================================
+    # 103：更换头像浮层（顶层，与 agent_desk 同级；点「取消」关闭）
+    # ============================================================
+    with gr.Group(visible=False, elem_id="avatar_dialog") as avatar_dialog:
+        gr.Markdown(
+            "<div class='av-title'>更换头像</div>"
+            "<div class='av-sub'>上传一张图片，或从作品库里挑一张</div>",
+            elem_id="avatar_head",
+        )
+        avatar_upload = gr.Image(
+            type="filepath",
+            sources=["upload"],
+            label="上传图片（≤8MB）",
+            height=180,
+            elem_id="avatar_upload",
+        )
+        avatar_btn_upload = gr.Button(
+            "用这张上传图", variant="primary", elem_id="avatar_btn_upload"
+        )
+        gr.Markdown("<div class='av-sep'>—— 或从作品库选 ——</div>")
+        avatar_gallery = gr.Gallery(
+            value=[str(p) for p in _collect_works(OUTPUTS_DIR, 12)[0]],
+            columns=4,
+            height=210,
+            allow_preview=False,
+            elem_id="avatar_gallery",
+        )
+        avatar_btn_work = gr.Button("用选中的作品", elem_id="avatar_btn_work")
+        with gr.Row():
+            avatar_btn_reset = gr.Button("恢复默认", elem_id="avatar_btn_reset")
+            avatar_btn_close = gr.Button("取消", elem_id="avatar_btn_close")
+        avatar_msg = gr.Markdown("", elem_id="avatar_msg")
+
+    avatar_state = gr.BrowserState("", storage_key="image_studio_avatar_v1")
+    # 103-fix：作品库缩略图被点选的那一张（gallery.select 写入；「用选中的作品」只认它）
+    avatar_pick = gr.State("")
+
+    # 头像相关事件：只接头像 / 弹层，queue=False 不排进业务队列
+    def _avatar_open():
+        return gr.update(visible=True), "", ""
+
+    def _avatar_close():
+        return gr.update(visible=False), "", ""
+
+    avatar_hit.click(
+        _avatar_open,
+        inputs=[],
+        outputs=[avatar_dialog, avatar_pick, avatar_msg],
+        queue=False,
+    )
+    avatar_btn_close.click(
+        _avatar_close,
+        inputs=[],
+        outputs=[avatar_dialog, avatar_pick, avatar_msg],
+        queue=False,
+    )
+    avatar_gallery.select(
+        _avatar_select,
+        inputs=None,
+        outputs=[avatar_pick, avatar_msg],
+        queue=False,
+    )
+    _AVATAR_OUT = [avatar_img, avatar_state, avatar_dialog, avatar_msg, avatar_pick]
+    avatar_btn_upload.click(
+        _avatar_apply,
+        inputs=[avatar_upload],
+        outputs=_AVATAR_OUT,
+        queue=False,
+    )
+    avatar_btn_work.click(
+        _avatar_apply,
+        inputs=[avatar_pick],
+        outputs=_AVATAR_OUT,
+        queue=False,
+    )
+    avatar_btn_reset.click(
+        _avatar_reset,
+        inputs=[],
+        outputs=_AVATAR_OUT,
+        queue=False,
+    )
+    app.load(_avatar_restore, inputs=[avatar_state], outputs=[avatar_img])
 
     # ============================================================
     # 事件绑定

@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from agent import auto
 
@@ -179,7 +180,8 @@ class RunBatchTest(unittest.TestCase):
         finals = [Path(item["final"]) for item in manifest["items"]]
         for path in finals:
             self.assertTrue(path.is_file(), path)
-            self.assertEqual(path.parent.resolve(), self.out.resolve())
+            # 104：mock 成品落 _mock/ 子目录，不进作品库
+            self.assertEqual(path.parent.resolve(), (self.out / "_mock").resolve())
             self.assertTrue(path.name.startswith("agent_"))
         self.assertNotEqual(manifest["items"][0]["run_id"], manifest["items"][1]["run_id"])
 
@@ -302,6 +304,116 @@ class CliTest(unittest.TestCase):
             output = buffer.getvalue()
             self.assertIn("选题 1 条", output)
             self.assertIn("黄昏湖畔，古典油画；不要文字", output)
+
+
+class RouteGateAutoTest(unittest.TestCase):
+    """101 号：自动创作也走「读图 → 路线闸门 → 自检」。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.out = self.tmp / "out"
+        self.runs = self.tmp / "runs"
+        self.subject = {
+            "subject": "打工人，地铁站",
+            "traits": ["工牌"],
+            "vibe": "日常正经",
+            "meme_potential": "mid",
+            "aesthetic_potential": "high",
+            "why": "有共鸣但表情平静",
+        }
+        self.aesthetic = {
+            "route": "aesthetic",
+            "title": "周一的光",
+            "hook": "通往地铁的那束光",
+            "visual": "清晨站台、逆光",
+            "meme_source": "none",
+            "swap_hint": "",
+        }
+        self.meme = {
+            "route": "meme",
+            "title": "早八冲刺",
+            "hook": "咖啡还没喝就上车了",
+            "visual": "站台狂奔、咖啡飞起",
+            "meme_source": "subject",
+            "swap_hint": "",
+        }
+
+    def _factory(self, **kwargs):
+        from agent.runtime import AgentRuntime
+
+        return AgentRuntime(
+            runs_root=kwargs.get("runs_root"),
+            outputs_dir=kwargs.get("outputs_dir"),
+            mock=True,
+        )
+
+    def _run(self, **kwargs):
+        return auto.run_batch(
+            1,
+            loader=fixture_rows,
+            outputs_dir=self.out,
+            runs_root=self.runs,
+            mock=False,
+            **kwargs,
+        )
+
+    def test_real_mode_records_route(self):
+        with patch("agent.auto.scout.read_subject", return_value=self.subject) as read, \
+             patch("agent.auto.ideator.make_concept", return_value=self.meme) as make, \
+             patch("agent.auto.ideator.review_concept", return_value=(5, [])), \
+             patch("agent.auto.AgentRuntime", side_effect=self._factory):
+            manifest = self._run()
+
+        read.assert_called_once()
+        kwargs = make.call_args.kwargs
+        self.assertEqual(kwargs["subject"], self.subject)
+        self.assertIsNotNone(kwargs["hotspot"])
+        item = manifest["items"][0]
+        self.assertEqual(item["route"], "meme")
+        self.assertEqual(item["concept"], "早八冲刺")
+        self.assertIn("反差梗", auto.format_manifest(manifest))
+
+    def test_real_mode_swap_retries_aesthetic(self):
+        swap = {
+            "route": "swap",
+            "title": "",
+            "hook": "",
+            "visual": "",
+            "meme_source": "none",
+            "swap_hint": "这张图太端正，硬做梗只会堆道具",
+        }
+        with patch("agent.auto.scout.read_subject", return_value=self.subject), \
+             patch(
+                 "agent.auto.ideator.make_concept", side_effect=[swap, self.aesthetic]
+             ) as make, \
+             patch("agent.auto.ideator.review_concept", return_value=(5, [])), \
+             patch("agent.auto.AgentRuntime", side_effect=self._factory):
+            manifest = self._run()
+
+        self.assertEqual(make.call_count, 2)
+        second = make.call_args_list[1].kwargs
+        self.assertFalse(second["wants_meme"])
+        self.assertIsNone(second["hotspot"])
+        self.assertEqual(manifest["items"][0]["route"], "aesthetic")
+        self.assertIn("美感大片", auto.format_manifest(manifest))
+
+    def test_mock_skips_route_gate(self):
+        with patch("agent.auto.scout.read_subject") as read, \
+             patch("agent.auto.ideator.make_concept") as make, \
+             patch("agent.auto.ideator.review_concept") as review:
+            manifest = auto.run_batch(
+                1,
+                loader=fixture_rows,
+                outputs_dir=self.out,
+                runs_root=self.runs,
+                mock=True,
+            )
+        read.assert_not_called()
+        make.assert_not_called()
+        review.assert_not_called()
+        self.assertEqual(manifest["items"][0]["route"], "")
 
 
 if __name__ == "__main__":

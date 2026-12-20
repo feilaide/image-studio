@@ -24,8 +24,10 @@ class TestReadOnlyImages(unittest.TestCase):
 
     def test_input_images_still_editable(self):
         # 输入型图片保持可上传 / 编辑（未显式设置时 interactive 为 None，运行时即可编辑）
-        for name in ("in_img", "style_in_img", "prepare_role_img", "avatar_img"):
+        for name in ("in_img", "style_in_img", "prepare_role_img"):
             self.assertNotEqual(getattr(app, name).interactive, False, name)
+        # 103：头像改成只读展示 + 透明「更换」按钮覆盖（点开上传浮层），不再当场编辑
+        self.assertFalse(app.avatar_img.interactive)
 
     def test_readonly_labels(self):
         self.assertIn("只读", app.out_img.label)

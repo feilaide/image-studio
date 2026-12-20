@@ -1444,6 +1444,7 @@ class ChatDialogV98Test(unittest.TestCase):
         rule_intent = director.intent_from_rules(text, has_input=True)
         with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
              patch("agent.ui.ideator.make_concept", return_value=idea) as make, \
+             patch("agent.ui.ideator.review_concept", return_value=(5, [])), \
              patch("agent.ui.AgentRuntime", side_effect=self._factory):
             out = ui._on_chat(text, [], "风格化", False, str(self.source))
 
@@ -1476,7 +1477,8 @@ class ChatDialogV98Test(unittest.TestCase):
         prev["concept"] = {"title": "机械打工犬", "hook": "旧梗", "visual": "旧画面"}
         new_idea = {"title": "赛博加班猫", "hook": "凌晨三点还在改需求", "visual": "工位上趴着一只电路猫"}
         with patch("agent.ui.AgentRuntime", side_effect=self._factory), \
-             patch("agent.ui.ideator.make_concept", return_value=new_idea) as make:
+             patch("agent.ui.ideator.make_concept", return_value=new_idea) as make, \
+             patch("agent.ui.ideator.review_concept", return_value=(5, [])):
             out = ui._on_chat("换个创意", [], "风格化", False, str(self.source), prev)
 
         make.assert_called_once()
@@ -1591,6 +1593,145 @@ class ChatKbTest(unittest.TestCase):
         self.assertIn("不分档", text)
         self.assertIs(out[2]["visible"], False)
         self.assertEqual(out[4], {})
+
+
+class RouteGateTest(unittest.TestCase):
+    """101 号：读图画像 → 路线闸门 → 计划卡徽标 / swap 不硬做。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.source = (
+            Path(ui.__file__).resolve().parent.parent
+            / "assets"
+            / "samples"
+            / "style_sample_corgi.jpg"
+        )
+        self.subject = {
+            "subject": "一只柯基，坐姿正面",
+            "traits": ["短腿", "大耳朵"],
+            "vibe": "日常正经",
+            "meme_potential": "low",
+            "aesthetic_potential": "high",
+            "why": "主体太端正",
+        }
+        self.aesthetic = {
+            "route": "aesthetic",
+            "title": "窗边的柯基",
+            "hook": "午后的光",
+            "visual": "窗台、逆光、毛边发光",
+            "meme_source": "none",
+            "swap_hint": "",
+        }
+
+    def _factory(self, **kwargs):
+        return AgentRuntime(
+            runs_root=self.tmp / "runs",
+            outputs_dir=self.tmp / "outputs",
+            mock=kwargs.get("mock", True),
+        )
+
+    def _brief(self, text="给这只柯基做个搞笑的梗图"):
+        intent = director.intent_from_rules(text, has_input=True)
+        return ui._brief_from_intent(intent, str(self.source))
+
+    def _text(self, messages):
+        return "\n".join(ui._message_text(item.get("content")) for item in messages)
+
+    def test_attach_concept_reads_subject_and_reviews(self):
+        brief = self._brief()
+        rewritten = dict(self.aesthetic, title="改后")
+        with patch("agent.ui.scout.read_subject", return_value=self.subject) as read, \
+             patch(
+                 "agent.ui.ideator.make_concept",
+                 side_effect=[self.aesthetic, rewritten],
+             ) as make, \
+             patch(
+                 "agent.ui.ideator.review_concept",
+                 side_effect=[(2, ["道具堆砌"]), (5, [])],
+             ):
+            out = ui._attach_concept(
+                brief, "给这只柯基做个搞笑的梗图", mock=False
+            )
+
+        read.assert_called_once()
+        kwargs = make.call_args_list[0].kwargs
+        self.assertEqual(kwargs["subject"], self.subject)
+        self.assertTrue(kwargs["wants_meme"])
+        self.assertIn("hotspot", kwargs)
+        self.assertEqual(make.call_count, 2)
+        self.assertEqual(make.call_args_list[1].kwargs["issues"], ["道具堆砌"])
+        self.assertEqual(out["title"], "改后")
+        self.assertEqual(brief.extra["concept"]["title"], "改后")
+
+    def test_attach_concept_mock_never_calls(self):
+        brief = self._brief()
+        with patch("agent.ui.scout.read_subject") as read, \
+             patch("agent.ui.ideator.make_concept") as make, \
+             patch("agent.ui.ideator.review_concept") as review:
+            self.assertEqual(
+                ui._attach_concept(brief, "给这只柯基做个梗图", mock=True), {}
+            )
+        read.assert_not_called()
+        make.assert_not_called()
+        review.assert_not_called()
+
+    def test_swap_route_falls_back_to_aesthetic(self):
+        swap = {
+            "route": "swap",
+            "title": "",
+            "hook": "",
+            "visual": "",
+            "meme_source": "none",
+            "swap_hint": "这张柯基太端正、没戏，硬做梗只会堆道具",
+        }
+        rule_intent = director.intent_from_rules("给这只柯基做张赛博梗图", has_input=True)
+        with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
+             patch("agent.ui.scout.read_subject", return_value=self.subject), \
+             patch(
+                 "agent.ui.ideator.make_concept", side_effect=[swap, self.aesthetic]
+             ), \
+             patch("agent.ui.ideator.review_concept", return_value=(5, [])), \
+             patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat(
+                "给这只柯基做张赛博梗图", [], "风格化", False, str(self.source)
+            )
+
+        text = self._text(out[0])
+        self.assertIn("这张柯基太端正", text)
+        self.assertIn("美感大片", text)
+        self.assertIn("**路线**：美感大片", text)
+        self.assertIs(out[2]["visible"], True)
+        self.assertEqual(out[4]["concept"]["route"], "aesthetic")
+
+    def test_format_plan_route_badges(self):
+        base = {
+            "summary": "风格化",
+            "steps": [],
+            "estimate": {"images": 1, "cost_cny": 0.0, "latency_s": (1, 2)},
+            "budget": {"max_images": 1, "max_cost_cny": 0.5, "max_seconds": 60},
+        }
+        cases = (
+            ("aesthetic", "", "**路线**：美感大片（不硬做梗）"),
+            ("meme", "subject", "**路线**：反差梗 · 梗来自主体自身"),
+            ("meme", "hotspot", "**路线**：反差梗 · 借用热梗"),
+            ("swap", "", "**路线**：美感大片（不硬做梗）"),
+        )
+        for route, source, expect in cases:
+            concept = dict(self.aesthetic, route=route, meme_source=source)
+            text = ui.format_plan(dict(base, concept=concept))
+            self.assertIn(expect, text)
+
+    def test_format_plan_old_concept_starts_with_creativity(self):
+        base = {
+            "summary": "风格化",
+            "steps": [],
+            "estimate": {"images": 1, "cost_cny": 0.0, "latency_s": (1, 2)},
+            "budget": {"max_images": 1, "max_cost_cny": 0.5, "max_seconds": 60},
+            "concept": {"title": "雨夜", "hook": "等单", "visual": "门口"},
+        }
+        self.assertTrue(ui.format_plan(base).startswith("**创意**："))
 
 
 if __name__ == "__main__":
