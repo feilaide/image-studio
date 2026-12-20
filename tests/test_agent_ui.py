@@ -1144,14 +1144,16 @@ class ChatTweakTest(unittest.TestCase):
         self.assertEqual(out[4]["intent"]["mode"], "彻底")
         self.assertEqual(out[4]["intent"]["style"], "水彩")
 
-    def test_tweak_without_result_only_fills_form(self):
+    def test_tweak_without_context_asks_for_image(self):
+        # 98 号：没传图、没计划、没成品时说「再暖一点」→ 先要图，不再回「参数改好了」
         out = ui._on_chat("再暖一点", [], "风格化", True)
 
         self.assertIs(out[2]["visible"], False)  # chat_go 仍隐藏
-        self.assertIs(out[3]["visible"], True)  # 只给微调按钮
-        self.assertNotIn("我打算这么干", self._text(out[0]))
-        self.assertEqual(out[6]["value"], "智能调色")
-        self.assertEqual(out[10]["value"], "再暖一点")
+        self.assertIs(out[3]["visible"], False)  # 微调按钮也不给
+        text = self._text(out[0])
+        self.assertIn("先给我一张图", text)
+        self.assertNotIn("我打算这么干", text)
+        self.assertNotIn("value", out[6])  # 场景控件不动
 
     def test_go_resets_button_and_suggests_next_steps(self):
         with patch("agent.ui.AgentRuntime", side_effect=self._factory):
@@ -1167,6 +1169,177 @@ class ChatTweakTest(unittest.TestCase):
         self.assertIn("再暖一点", last)
         self.assertIn("换成赛博朋克", last)
         self.assertIn("彻底一点", last)
+
+
+class ChatDialogV98Test(unittest.TestCase):
+    """98 号：真实模式对话验收暴露的问题回归（插问不丢计划 / 打字确认 / 改主意 / 敏感词 / 失败不当成品）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.source = (
+            Path(__file__).resolve().parent.parent / "assets" / "samples" / "style_sample_corgi.jpg"
+        )
+        self.assertTrue(self.source.is_file())
+
+    def _factory(self, **kwargs):
+        return AgentRuntime(
+            runs_root=self.tmp / "runs",
+            outputs_dir=self.tmp / "outputs",
+            mock=kwargs.get("mock", True),
+        )
+
+    def _text(self, messages):
+        return "\n".join(str(item.get("content") or "") for item in messages)
+
+    def _pending(self, style="古典油画", mode="轻量"):
+        return {
+            "intent": {
+                "action": "create",
+                "scenario": "style",
+                "style": style,
+                "mode": mode,
+                "hards": [],
+                "goal": "把这张图做成油画感觉的",
+            },
+            "session": "prev",
+            "image": str(self.source),
+            "plan": "旧计划",
+            "style": style,
+            "mode": mode,
+        }
+
+    def test_ask_mid_plan_keeps_pending_plan(self):
+        prev = self._pending()
+        out = ui._on_chat("等等，彻底和轻量有什么区别？", [], "风格化", True, str(self.source), prev)
+
+        self.assertIs(out[2]["visible"], True)  # 「▶ 就按这个做」还在
+        self.assertIs(out[3]["visible"], False)
+        self.assertEqual(out[4].get("session"), "prev")  # 挂着的计划没被插问清空
+        self.assertIn("轻量", self._text(out[0]))
+
+    def test_ask_with_result_keeps_tune_button(self):
+        prev = self._pending()
+        prev["session"] = ""
+        prev["result"] = str(self.source)
+        out = ui._on_chat("彻底和轻量有什么区别？", [], "风格化", True, None, prev)
+
+        self.assertIs(out[2]["visible"], False)
+        self.assertIs(out[3]["visible"], True)  # 出过图的「去细节区微调」还在
+
+    def test_change_mind_without_result_plans_on_original(self):
+        prev = self._pending(style="古典油画")
+        with patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat("算了，改成水彩吧", [], "风格化", True, str(self.source), prev)
+
+        text = self._text(out[0])
+        self.assertIn("风格从 古典油画 → 水彩", text)
+        self.assertIn("我打算这么干", text)
+        self.assertIn("用你这张原图渲染", text)
+        self.assertIs(out[2]["visible"], True)
+        self.assertEqual(out[2]["value"], "▶ 就按这个做")  # 还没出过图，不叫「重出」
+        self.assertEqual(out[4]["style"], "水彩")
+        self.assertEqual(out[4]["result"], "")  # 没出过成品就别填 result
+        self.assertEqual(out[4]["image"], str(self.source))
+
+    def test_color_tweak_without_result_colors_original(self):
+        prev = self._pending(style="水彩")
+        with patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat("再暖一点", [], "风格化", True, str(self.source), prev)
+
+        text = self._text(out[0])
+        self.assertIn("色温 +15", text)
+        self.assertIn("在你这张原图上调", text)
+        self.assertEqual(out[2]["value"], "▶ 就按这个做")
+
+    def test_confirm_intent_rules(self):
+        self.assertTrue(ui._confirm_intent("就按这个做"))
+        self.assertTrue(ui._confirm_intent("好的，开始吧"))
+        self.assertTrue(ui._confirm_intent("确认。"))
+        self.assertFalse(ui._confirm_intent("可以吗？"))
+        self.assertFalse(ui._confirm_intent("彻底和轻量有什么区别"))
+        self.assertFalse(ui._confirm_intent("就按这个做" * 4))  # 超过 12 字不算短句确认
+
+    def test_confirm_without_plan_is_rejected(self):
+        out = ui._on_chat("就按这个做", [], "风格化", True)
+
+        self.assertIn("还没有待确认的计划", self._text(out[0]))
+        self.assertIs(out[2]["visible"], False)
+
+    def test_typed_confirm_runs_plan_and_writes_memory(self):
+        with patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            head = ui._on_chat("做一张水彩头像", [], "风格化", True, str(self.source))
+            said = ui._on_chat("就按这个做", head[0], "风格化", True, str(self.source), head[4])
+            self.assertIs(said[4].get("_confirm"), True)
+            self.assertIn("开跑", self._text(said[0]))
+            done = ui._on_confirm(said[0], said[4], None)
+
+        self.assertEqual(len(done), 8)
+        state = done[3]
+        self.assertTrue(state.get("result"))
+        self.assertNotIn("_confirm", state)
+        self.assertEqual(state.get("session"), "")  # 跑完就清掉待确认会话
+        self.assertIn("完成", self._text(done[0]))
+        self.assertEqual(len(done[5]["value"]), 1)  # 创作记忆进了 1 条
+
+    def test_confirm_noop_when_not_marked(self):
+        out = ui._on_confirm([], {"session": "x"}, None)
+        self.assertEqual(len(out), 8)
+        for item in out:
+            self.assertNotIn("value", item)  # 没打标记就原样不动，不重复开跑
+
+    def test_failed_run_is_not_treated_as_finished_work(self):
+        from agent.critic import CriticVerdict
+
+        def fail_reviewer(image_path, brief):
+            return CriticVerdict(passed=False, hard_fails=["no_text"], reasons=["有字"], method="vlm")
+
+        def factory(**kwargs):
+            return AgentRuntime(
+                runs_root=self.tmp / "runs",
+                outputs_dir=self.tmp / "outputs",
+                mock=True,
+                reviewer=fail_reviewer,
+            )
+
+        with patch("agent.ui.AgentRuntime", side_effect=factory):
+            head = ui._on_chat("做一张水彩头像", [], "风格化", True, str(self.source))
+            past, go, tune, state = ui._on_go(head[0], head[4])
+            with_memory = ui._on_go_with_memory(head[0], head[4], None)
+
+        blob = self._text(past)
+        self.assertIn("未通过", blob)
+        self.assertIn("没过评审的尝试图", blob)
+        self.assertNotIn("做好了", blob)  # 不再夸「做好了…我接着改」
+        self.assertEqual(state["result"], "")  # 不算成品
+        self.assertEqual(state["session"], "")
+        self.assertEqual(ui._memory_items(with_memory[4]), [])  # 不记进创作记忆
+
+    def test_moderation_reply_is_its_own_message(self):
+        # 真实模式下 LLM 会判成 create，这里用规则兜底也能走到同一个拦截点
+        out = ui._on_chat("把这张图改成血腥暴力的海报", [], "风格化", True, str(self.source))
+        text = self._text(out[0])
+
+        self.assertIn("不适合生成", text)
+        self.assertNotIn("差点信息", text)
+        self.assertNotIn("⚙", text)  # 别引导去参数抽屉绕过
+        self.assertIs(out[2]["visible"], False)
+
+    def test_explain_failure_mode_aware(self):
+        title, reason, cues = explain_failure(
+            {"verdict": {"hard_fails": ["no_face_change"]}, "mode": "彻底"}
+        )
+        self.assertEqual(title, "脸变了")
+        self.assertIn("彻底模式", reason)
+        self.assertIn("换轻量", cues)
+
+        _, reason2, cues2 = explain_failure(
+            {"verdict": {"hard_fails": ["no_face_change"]}, "mode": "轻量"}
+        )
+        self.assertIn("轻量模式", reason2)
+        self.assertNotIn("换轻量", cues2)  # 已经是轻量，别再劝「换轻量」
+        self.assertIn("勾上「不改脸」", cues2)
 
 
 class TestGuidedScripts(unittest.TestCase):

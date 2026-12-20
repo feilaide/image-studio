@@ -669,6 +669,8 @@ def explain_failure(summary: dict) -> tuple[str, str, list[str]]:
     verdict = summary.get("verdict") or {}
     hard_fails = [str(item) for item in (verdict.get("hard_fails") or [])]
     mock_note = "（演练模式未做画面评审）" if verdict.get("method") == "mock" else ""
+    # 98 号：建议要跟实际强度对得上——彻底模式改脸是预期内的，别再写「轻量模式下…」
+    mode = str(summary.get("mode") or "轻量")
 
     for keys, title, reason, cues in FAILURE_RULES:
         if any(key in error for key in keys):
@@ -676,7 +678,14 @@ def explain_failure(summary: dict) -> tuple[str, str, list[str]]:
 
     for keys, title, reason, cues in HARD_FAILURE_RULES:
         if any(key in hard_fails for key in keys):
-            return title, reason + mock_note, list(cues)
+            cue_list = list(cues)
+            if keys == ("no_face_change",):
+                if mode == "彻底":
+                    reason = "彻底模式下模型重画了五官"
+                else:
+                    # 已经是轻量了，再劝「换轻量」没用
+                    cue_list = ["勾上「不改脸」", "换一张底图再试"]
+            return title, reason + mock_note, cue_list
 
     return "没过评审", "画面和描述差距大" + mock_note, ["换一个风格", "降为 1 张"]
 
@@ -1152,6 +1161,15 @@ NEXT_STEPS = {
     "element": "做好了。想换元素风格直接说，我在这张上继续。",
 }
 
+# 98 号：没过评审时给的重试方向（只说真能走的路：「轻量一点」「换成水彩」都会被 _tweak_intent 接住）
+FAILED_NEXT = {
+    "style": "想再试一版可以说「轻量一点」或「换成水彩」，我按这张原图重新排计划。",
+    "color": "想换个调法可以说「亮一点」「对比强一点」，我在原图上重排一次。",
+    "meme": "想再试可以说「换一张底图」或换个说法，我重排一版。",
+    "compose": "想再试可以换一张参考图再说一次，我重排一版。",
+    "element": "想再试可以说「轻量一点」，我在这张原图上重排计划。",
+}
+
 
 def _color_deltas(text: str) -> dict:
     """把「再暖一点 / 亮一点，别太黄」翻成整数增量；没认出任何一项就返回空。"""
@@ -1188,6 +1206,9 @@ def _tweak_intent(text: str, prev: dict):
     """
     raw = str(text or "").strip()
     if not raw or len(raw) > 30:
+        return None
+    # 98 号：带问号/疑问词的是提问（「彻底和轻量有什么区别？」），不是「彻底一点」的接话改
+    if any(hint in raw for hint in director.QUESTION_HINTS):
         return None
 
     data = prev if isinstance(prev, dict) else {}
@@ -1287,8 +1308,32 @@ def _tweak_no_prev(say: str, past: list[dict], user_bubble: dict, snapshot: dict
     ) + _form_updates(intent)
 
 
+# 98 号：打字确认（不点按钮，说一句也算数）——只认短句，带问号/疑问词的交给问答
+CONFIRM_WORDS = (
+    "就按这个做", "按这个做", "就按这个", "按这个来", "就这么做", "就这么办",
+    "开始吧", "开始", "开跑", "确认", "可以", "好的", "没问题", "做吧", "出图吧", "出图",
+)
+CONFIRM_MAX_CHARS = 12
+CONFIRM_GO_REPLY = "好，就按这个计划开跑，出完图我直接把成品贴在这里。"
+NO_PLAN_REPLY = "现在还没有待确认的计划——先说一句你想怎么改这张图，我排好计划你再确认。"
+ASK_FOR_IMAGE_TWEAK = "先给我一张图吧——点输入框左边的 📎 上传一张，我收到图就按你说的改。"
+MODERATION_REPLY = "{exc}。换个方向或换种说法，我再帮你排计划。"
+
+
+def _tweak_has_context(state: dict, chat_image_path) -> bool:
+    """有没有能接话的上下文：待确认计划 / 上一张成品 / 原图 / 上一版风格 / 刚传的图。"""
+    data = dict(state or {})
+    return bool(
+        data.get("session")
+        or data.get("result")
+        or data.get("image")
+        or data.get("style")
+        or chat_image_path
+    )
+
+
 def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, past, user_bubble):
-    """连续改：有上一张成品就直接排新计划，没有就只回填表单（老路径）。"""
+    """连续改：有原图/上一张成品就直接排新计划（没出过图也能接着改主意）。"""
     data = dict(prev or {})
     snapshot = tweaked.to_dict()
     prev_intent = dict(data.get("intent") or {})
@@ -1298,14 +1343,16 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     prev_image = str(data.get("image") or "") or str(chat_image_path or "")
 
     has_result = bool(prev_result) and Path(prev_result).is_file()
-    # 调色用成品（可叠）；其余场景用原图（防糊）
+    has_image = bool(prev_image) and Path(prev_image).is_file()
+    # 调色用成品（可叠）；其余场景用原图（防糊）。还没出过成品时，调色就落在原图上。
     scenario = tweaked.scenario or "style"
     use_result = scenario == "color"
-    base = prev_result if use_result else prev_image
-    has_base = bool(base) and Path(base).is_file()
+    on_result = use_result and has_result
+    base = prev_result if on_result else prev_image
+    has_base = on_result or has_image
 
-    if not has_result or not has_base:
-        if has_result and not has_base:
+    if not has_base:
+        if has_result:
             say = "原图找不到了，我先按你说的把参数改好；重新上传原图再点「生成计划」就能接着做。"
         else:
             say = tweaked.say or "已按你说的改好参数，点「⚙」里的「生成计划」就能接着做。"
@@ -1323,7 +1370,20 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
             if use_result
             else runtime.prepare(brief)
         )
-    except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
+    except moderation.ModerationError as exc:
+        past += [
+            user_bubble,
+            {"role": "assistant", "content": f"{exc}。换个方向或换种说法，我再帮你排计划。"},
+        ]
+        return (
+            past,
+            "",
+            gr.update(),
+            gr.update(),
+            dict(prev or {}),
+            gr.update(visible=False),
+        ) + NO_FORM
+    except (AgentUIError, BriefError, PlannerError) as exc:
         past += [
             user_bubble,
             {
@@ -1349,10 +1409,12 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         detail = "、".join(
             f"{COLOR_LABELS[key]} {value:+d}" for key, value in deltas.items()
         )
-        explain = (
-            f"{detail}，叠在上一张成品上"
-            "（调色是确定性的，可以连着叠），本地处理不花钱。"
+        where = (
+            "叠在上一张成品上（调色是确定性的，可以连着叠）"
+            if on_result
+            else "在你这张原图上调（调色是确定性的）"
         )
+        explain = f"{detail}，{where}，本地处理不花钱。"
     else:
         moves = []
         if brief.style and brief.style != prev_style:
@@ -1360,9 +1422,15 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         if brief.mode != prev_mode:
             moves.append(f"强度从 {prev_mode} → {brief.mode}")
         tail = "，细节更足、慢一些" if brief.mode != prev_mode else ""
+        # 出过成品：回原图重绘（成品上反复风格化会糊）；还没出图（改主意）：就在这张原图上做
+        base_note = (
+            "用原图重新渲染（在成品上反复风格化会糊）"
+            if has_result
+            else "用你这张原图渲染"
+        )
         explain = (
             f"{'；'.join(moves) or '按你说的再出一版'}；"
-            f"用原图重新渲染（在成品上反复风格化会糊）{tail}，预算 ¥{cost:.2f}。"
+            f"{base_note}{tail}，预算 ¥{cost:.2f}。"
         )
 
     past = past + [
@@ -1378,8 +1446,8 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         # 原图始终保留：下一轮换风格还要回原图
         "image": prev_image,
         "plan": plan_text,
-        # 上一张成品：下一轮调色继续往上叠
-        "result": prev_result,
+        # 上一张成品：下一轮调色继续往上叠；还没出过图就留空
+        "result": prev_result if has_result else "",
         # 上一版实际开工的风格/强度：调色轮 intent 里没有风格，靠这两项续上
         "style": brief.style or prev_style,
         "mode": brief.mode,
@@ -1387,11 +1455,21 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     return (
         past,
         "",
-        gr.update(visible=True, value=GO_AGAIN_LABEL),
+        gr.update(visible=True, value=GO_AGAIN_LABEL if has_result else GO_LABEL),
         gr.update(visible=False),
         state,
         gr.update(visible=False),
     ) + _form_updates(tweaked)
+
+
+def _confirm_intent(text: str) -> bool:
+    """打字确认：从 98 号真实对话验收里补的一层——不想点按钮，说「就按这个做」「开始吧」也算数。"""
+    raw = str(text or "").strip().strip("。！!～~,.， ")
+    if not raw or len(raw) > CONFIRM_MAX_CHARS:
+        return False
+    if any(hint in raw for hint in director.QUESTION_HINTS):
+        return False
+    return any(word in raw for word in CONFIRM_WORDS)
 
 
 def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
@@ -1407,29 +1485,67 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     if not text:
         return (past, "", gr.update(), gr.update(), state, gr.update()) + NO_FORM
 
-    intent = director.parse_intent(
-        text, past, has_input=bool(chat_image_path), mock=bool(mock_flag)
-    )
-    snapshot = intent.to_dict()
     user_bubble = {"role": "user", "content": text}
+    has_plan = bool(state.get("session"))
+    has_result = bool(state.get("result")) and not has_plan
+
+    # ⓪ 打字确认：计划挂着时说「就按这个做 / 开始吧 / 确认」= 点确认按钮（_on_confirm 接着跑）
+    if _confirm_intent(text):
+        if has_plan:
+            past += [user_bubble, {"role": "assistant", "content": CONFIRM_GO_REPLY}]
+            confirm_state = dict(state)
+            confirm_state["_confirm"] = True
+            return (
+                past,
+                "",
+                gr.update(visible=True, value=GO_LABEL),
+                gr.update(visible=False),
+                confirm_state,
+                gr.update(visible=False),
+            ) + NO_FORM
+        past += [user_bubble, {"role": "assistant", "content": NO_PLAN_REPLY}]
+        return (
+            past,
+            "",
+            gr.update(visible=False),
+            gr.update(visible=has_result),
+            state,
+            gr.update(visible=False),
+        ) + NO_FORM
 
     # A4-6：短句接话（「再暖一点」「换成赛博朋克」「彻底一点」）→ 连续创作
+    # 98 号：还没有任何上下文（没图、没计划、没成品）时先要图，别回「参数改好了」
     tweaked = _tweak_intent(text, state)
     if tweaked is not None:
+        if not _tweak_has_context(state, chat_image_path):
+            past += [user_bubble, {"role": "assistant", "content": ASK_FOR_IMAGE_TWEAK}]
+            return (
+                past,
+                "",
+                gr.update(visible=False),
+                gr.update(visible=False),
+                state,
+                gr.update(visible=False),
+            ) + NO_FORM
         return _tweak_reply(
             text, tweaked, state, chat_image_path, mock_flag, past, user_bubble
         )
 
-    # ① 只问功能：回一句话，不动表单、不执行
+    intent = director.parse_intent(
+        text, past, has_input=bool(chat_image_path), mock=bool(mock_flag)
+    )
+    snapshot = intent.to_dict()
+
+    # ① 只问功能：回一句话，不动表单、不执行；挂着的计划原样保留（插问一句不该把计划弄丢）
     if intent.action == "ask":
         answer = chat_mod.reply(text, past, scene=str(scene or ""), mock=bool(mock_flag))
         past += [user_bubble, {"role": "assistant", "content": answer}]
         return (
             past,
             "",
-            gr.update(visible=False),
-            gr.update(visible=False),
-            {},
+            gr.update(visible=has_plan),
+            gr.update(visible=has_result),
+            state,
             gr.update(visible=False),
         ) + NO_FORM
 
@@ -1458,7 +1574,21 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
             brief = _brief_from_intent(intent, str(chat_image_path))
             runtime = AgentRuntime(mock=bool(mock_flag))
             card = runtime.prepare(brief)
-        except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
+        except moderation.ModerationError as exc:
+            # 98 号：敏感描述单独回一句，别混进「差点信息」里、也别引导去 ⚙ 绕过
+            past += [
+                user_bubble,
+                {"role": "assistant", "content": MODERATION_REPLY.format(exc=exc)},
+            ]
+            return (
+                past,
+                "",
+                gr.update(visible=has_plan),
+                gr.update(visible=has_result),
+                state,
+                gr.update(visible=False),
+            ) + NO_FORM
+        except (AgentUIError, BriefError, PlannerError) as exc:
             past += [
                 user_bubble,
                 {
@@ -1507,7 +1637,11 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
 
 
 def _on_go(history, pending):
-    """点「▶ 就按这个做 / ▶ 按这个重出」：跑完整个闭环，成品直接进气泡。"""
+    """点「▶ 就按这个做 / ▶ 按这个重出」：跑完整个闭环，成品直接进气泡。
+
+    98 号：评审没过 ≠ 成品——失败时只贴一张「未过评审的尝试图」并给重试建议，
+    不写 result（不记进创作记忆），也不再夸「做好了」。
+    """
     past = _chat_history(history)
     state = dict(pending or {})
     # A4-6：按钮文案一跑完就复原，别让「重出」串到下一轮
@@ -1523,21 +1657,35 @@ def _on_go(history, pending):
         past.append({"role": "assistant", "content": f"这次没做成：{exc}"})
         return past, back_to_first, gr.update(visible=False), state
 
+    done = str(summary.get("status") or "") == "done"
     attempts = summary.get("attempts") or []
     image = str(attempts[-1].get("image") or "") if attempts else ""
     image = image or str(summary.get("final") or "")
+    scenario = str((state.get("intent") or {}).get("scenario") or "style")
     past.append({"role": "assistant", "content": format_summary(summary)})
     if image and Path(image).is_file():
-        past.append(
-            {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
-        )
-        # A4-6：最后一句换成按场景的「还能怎么改」，只给真能走的下一步
-        scenario = str((state.get("intent") or {}).get("scenario") or "style")
-        past.append(
-            {"role": "assistant", "content": NEXT_STEPS.get(scenario, NEXT_STEPS["style"])}
-        )
+        if done:
+            past.append(
+                {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
+            )
+            # A4-6：最后一句换成按场景的「还能怎么改」，只给真能走的下一步
+            past.append(
+                {"role": "assistant", "content": NEXT_STEPS.get(scenario, NEXT_STEPS["style"])}
+            )
+        else:
+            past.append(
+                {
+                    "role": "assistant",
+                    "content": "上面是这次没过评审的尝试图，贴出来给你参考（没有存进作品库，也不记进创作记忆）。"
+                    + FAILED_NEXT.get(scenario, FAILED_NEXT["style"]),
+                }
+            )
+            past.append(
+                {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
+            )
     state = dict(state)
-    state["result"] = image
+    state["session"] = ""
+    state["result"] = image if done else ""
     return past, back_to_first, gr.update(visible=True), state
 
 
@@ -1688,6 +1836,18 @@ def _on_go_with_memory(history, pending, memory):
         gr.update(value=items),
         gr.update(visible=not items),
     )
+
+
+def _on_confirm(history, pending, memory):
+    """98 号：打字确认的收尾——_on_chat 在 state 里打了 _confirm 才真的开跑，否则原样不动。
+
+    返回 8 个值：chatbot, chat_go, chat_tune, chat_state, 记忆库, 图墙, 空态提示, 记忆标题。
+    """
+    data = dict(pending or {})
+    if not data.pop("_confirm", False):
+        return (gr.update(),) * 8
+    go = _on_go_with_memory(history, data, memory)
+    return go + (gr.update(value=_memory_title(_memory_items(go[4]))),)
 
 
 # A5-1：三条体验脚本 —— 文案 / 内置示例图 / 开场白（点一下自动走完整次）
@@ -2163,8 +2323,24 @@ def build_agent_tab(memory_store=None) -> dict:
         hard_group,
         goal_box,
     ]
-    chat_send.click(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs)
-    chat_in.submit(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs)
+    # 98 号：打字确认——发完消息后接一步收尾；只有 _on_chat 打了 _confirm 标记才会真的开跑
+    _confirm_inputs = [chatbot, chat_state, agent_memory_store]
+    _confirm_outputs = [
+        chatbot,
+        chat_go,
+        chat_tune,
+        chat_state,
+        agent_memory_store,
+        memory_list,
+        memory_hint,
+        memory_title,
+    ]
+    chat_send.click(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs).then(
+        _on_confirm, inputs=_confirm_inputs, outputs=_confirm_outputs
+    )
+    chat_in.submit(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs).then(
+        _on_confirm, inputs=_confirm_inputs, outputs=_confirm_outputs
+    )
     # A5-1：体验脚本——点 chip 自动放示例图 + 自动确认执行，一次走完整条链
     _guided_outputs = [
         chat_file,

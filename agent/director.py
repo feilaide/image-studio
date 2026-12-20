@@ -21,7 +21,8 @@ INTENT_SYSTEM = """你是 Image Studio 的创作助手，只输出 JSON，不要
 "mode":"轻量"或"彻底",
 "hards":数组，元素只能取 no_face_change/no_text/keep_composition/no_extra_limbs,
 "goal":"一句可执行的中文描述",
-"say":"回给用户的一句话"}"""
+"say":"回给用户的一句话"}
+规则：没说「彻底/重一点/狠一点/大改」时 mode 填「轻量」；hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。"""
 
 ACTIONS = ("ask", "create", "tweak")
 SCENARIO_VALUES = ("style", "compose", "color", "meme", "element")

@@ -207,6 +207,19 @@ class MessagesTest(BaseCase):
         self.assertEqual(len(extra), 1)
         self.assertTrue(extra[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
+    # 98 号：硬要求「无」时 VLM 仍判了 no_face_change → prompt 明确「只能填硬要求里的项」+ 彻底允许改造型
+    def test_build_review_messages_hard_fail_rule(self):
+        system, user, extra = build_review_messages(self.brief, self.valid)
+        self.assertIn("硬失败规则：hard_fails 里只能填「硬要求」中列出的项", user)
+        self.assertIn("硬要求为「无」时 hard_fails 必须是空数组", user)
+        self.assertIn("强度说明：", user)
+        self.assertIn("不得因为姿势/背景/造型变了判硬失败", user)
+
+        bare = make_brief(hard_requirements=[], mode="彻底")
+        _, bare_user, _ = build_review_messages(bare, self.valid)
+        self.assertIn("硬要求：无", bare_user)
+        self.assertIn("强度：彻底", bare_user)
+
     def test_review_with_vlm_success(self):
         with patch.object(critic.gateway, "chat", return_value=verdict_json()):
             verdict = review_with_vlm(self.run_real(), self.valid, self.brief)

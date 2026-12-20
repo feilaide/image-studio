@@ -215,6 +215,8 @@ class AgentRuntime:
             "status": state.get("status", "pending"),
             "goal": state.get("goal", brief.goal if brief is not None else ""),
             "summary": brief_summary(brief) if brief is not None else "",
+            # 98 号：失败说明要按实际强度说话（彻底模式改了五官 ≠ 轻量模式改了五官）
+            "mode": (brief.mode if brief is not None else ""),
             "steps": steps,
             "final": str(artifacts.get("final") or ""),
             "compare": str(artifacts.get("compare") or ""),

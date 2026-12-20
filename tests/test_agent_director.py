@@ -65,6 +65,11 @@ class LLMTest(unittest.TestCase):
         self.assertEqual(intent.goal, "把主角和猫合成到雨夜街头")
         self.assertEqual(intent.say, "按水彩合成，先看计划。")
 
+    # 98 号：真实对话里 LLM 没被要求也把 mode 判成「彻底」→ prompt 写死默认「轻量」、hards 没提就空
+    def test_intent_prompt_sets_mode_and_hards_defaults(self):
+        self.assertIn("没说「彻底/重一点/狠一点/大改」时 mode 填「轻量」", director.INTENT_SYSTEM)
+        self.assertIn("hards 只在用户明确提到时才填", director.INTENT_SYSTEM)
+
     def test_llm_bad_json_falls_back(self):
         intent = director.parse_intent(
             "做一张水彩",

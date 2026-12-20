@@ -31,6 +31,7 @@
 - 说需求 → 计划卡（场景 / 风格 / 参考图 / 预估张数与金额）→ 确认出图 → 成品进气泡；
 - 「🎛 去细节区微调」把手动表单按刚才的意图填好；
 - 连续创作：出图后直接说「再暖一点」（调色叠在上一张成品上）、「换成赛博朋克」（用原图重渲）、「彻底一点」（轻量→彻底）；
+- 对话细节（98 号真机真实对话验收后补齐）：不想点按钮就直接打字「就按这个做 / 开始吧 / 确认」也会开跑；计划挂着时插问一句功能不会把计划弄丢；中途改主意（「算了，改成水彩吧」）直接在原图上重排；敏感描述单独拒绝、不引导绕过；没过评审只贴「尝试图」，不夸成品、不写进创作记忆；
 - 三条体验脚本（水彩头像 / 梗图 / 电影感）：点一下自动放示例图、出计划、出图并记一条记忆；
 - 13 条功能答疑知识库（`agent/kb.py`）：演练模式本地直答；真实模式作为 system prompt 的事实源，答不上就直说；
 - 后端自动创作 CLI（开发者自用）：`py -m agent.auto --count 3` 选题 → 批量出图 → 成品进 `outputs/`；默认演练模式不花钱不出网，`--real` 才真调 Seedream；`--plan-only` 只看选题不落盘；manifest 在 `runs/auto/`。
@@ -96,7 +97,7 @@ agent/                 # 创作 Agent（19 个文件）：director / chat / kb /
                        #   hotspot / auto / ui / runs ...
 modules/               # 业务模块（16 个）：stylize / style_lab / gateway / color_adjust /
                        #   meme / caption / blueprint / trending / ark_chat ...
-tests/                 # 63 个测试文件（unittest，全部离线）
+tests/                 # 64 个测试文件（unittest，全部离线）
 assets/samples/        # 内置示例图（体验脚本 / 载入示例）
 data/                  # meme_db.json（本地梗库 332 条）+ 敏感词 denylist
 style_library/         # 风格库（_builtin 8 个 + _custom）
@@ -132,7 +133,7 @@ $env:PYTHONPATH="."; py -m unittest discover -s tests -t tests
 set PYTHONPATH=. && py -m unittest discover -s tests -p "test_*.py"
 ```
 
-现状：**821 tests**，820 通过 + 1 个既知 error（`test_style_lab_mock` 依赖 `pytest`，本机未装时跳过即可）。
+现状：**834 tests**，833 通过 + 1 个既知 error（`test_style_lab_mock` 依赖 `pytest`，本机未装时跳过即可）。
 全部单元测试离线运行，不调真实 API。
 
 整站冒烟（可选，需要本机装了 Playwright + Edge）：

@@ -261,11 +261,18 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
     """拼评审消息：system、user、附图。"""
     labels = [f"{HARD_LABELS.get(item, item)}（{item}）" for item in brief.hard_requirements]
     hard_text = "、".join(labels) if labels else "无"
+    # 98 号：真实对话验收里，硬要求「无」的彻底模式赛博朋克被 VLM 判了 no_face_change。
+    # 根因是旧 prompt 只列了可选值、没说「只能填硬要求里的项」，也没说彻底模式允许改造型。
+    mode = str(getattr(brief, "mode", "") or "轻量")
     user_prompt = "\n".join(
         [
             f"任务：{brief_summary(brief)}",
             f"用户目标：{brief.goal or brief.extra.get('raw', '')}",
             f"硬要求：{hard_text}",
+            f"强度：{mode}",
+            "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",
+            "强度说明：「轻量」= 只换画风，主体/构图应尽量保持；「彻底」= 允许改姿势、背景和细节造型，不得因为姿势/背景/造型变了判硬失败。",
+            "画面质量问题（风格不足、细节差等）请写进 scores 和 reasons，不要填进 hard_fails。",
             "",
             "评分维度（1/3/5 锚点）：",
             *RUBRIC_LINES,
