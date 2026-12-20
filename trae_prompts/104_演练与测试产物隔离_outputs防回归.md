@@ -66,7 +66,7 @@ final = target_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
 ## 4. 验收
 
 1. 全量单测跑**两遍**：`$env:PYTHONPATH="."; py -m unittest discover -s tests -p "test_*.py"` → 除 `test_style_lab_mock` 外全绿；报告总数；
-2. 记录 outputs 顶层文件数：跑前 `(Get-ChildItem outputs -File).Count` 与跑后一致（应仍为 35 个：26 jpg + 8 json + 1 png，若数量不同以你实测为准——关键是**前后一致**）；`outputs/` 下**没有**新出现的 `_meme_test_*.jpg`、`agent_*.jpg`；
+2. 记录 outputs 顶层文件数：跑前 `(Get-ChildItem outputs -File).Count` 与跑后一致（2026-12-20 实测 36 个：26 jpg + 8 json + 1 png + 1 `.gitkeep`；若数量不同以你实测为准——关键是**前后一致**）；`outputs/` 下**没有**新出现的 `_meme_test_*.jpg`、新建的 `agent_*.jpg`；
 3. `py e2e_smoke.py --url http://127.0.0.1:7865/ --shots <dir>` → **20/20**（演练模式走 Gradio 起服务时是 mock；跑完确认作品库不出现新占位图——顶多 `outputs/_mock/` 里多文件，可以接受，**也可以顺手清理你自己演练产生的 `outputs/_mock/`**）；
 4. `trae_result.md`：改动文件/行号、新增测试数、全量数字、outputs 跑前跑后计数。
 
