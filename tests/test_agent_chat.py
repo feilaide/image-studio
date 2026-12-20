@@ -36,20 +36,23 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("表单", text)
 
     # A5-2：演练模式的功能问题先查本地知识库
+    # 99 号：档位取消 → 问到轻量/彻底时答「不分档、只有一套标准渲染」
     def test_mock_reply_uses_kb(self):
         text = chat.reply("彻底和轻量差在哪", [], mock=True)
-        self.assertIn("构图", text)
-        self.assertIn("姿势", text)
+        self.assertIn("标准渲染", text)
+        self.assertIn("画风", text)
         self.assertNotIn("你可以先试试这三个", text)
 
     def test_mock_reply_kb_more_entries(self):
         self.assertIn("不改脸", chat.reply("硬要求有哪些", [], mock=True))
         self.assertIn("不花钱", chat.reply("演练模式是什么意思", [], mock=True))
+        self.assertIn("创意", chat.reply("创意概念是什么", [], mock=True))
 
     def test_system_prompt_has_kb(self):
         system = chat.build_system_prompt()
-        self.assertIn("轻量", system)
-        self.assertIn("失败率", system)
+        self.assertIn("标准渲染", system)
+        self.assertIn("创意概念", system)
+        self.assertIn("没有「轻量 / 彻底」档位", system)
         self.assertIn("不改脸", system)
         self.assertIn("产品答疑知识库", system)
 

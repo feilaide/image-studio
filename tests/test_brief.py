@@ -40,13 +40,14 @@ class ParseTest(BaseCase):
         brief = self.brief("把这张图改成水彩，别改脸，别加字")
         self.assertEqual(brief.scenario, "style")
         self.assertEqual(brief.style, "水彩")
-        self.assertEqual(brief.mode, "轻量")
+        self.assertEqual(brief.mode, "标准")
         self.assertIn("no_face_change", brief.hard_requirements)
         self.assertIn("no_text", brief.hard_requirements)
 
     def test_deep_sentence(self):
+        # 99 号：不再区分轻量/彻底，说「彻底」也走标准渲染档
         brief = self.brief("用赛博朋克彻底重绘，保持构图")
-        self.assertEqual(brief.mode, "彻底")
+        self.assertEqual(brief.mode, "标准")
         self.assertIn("keep_composition", brief.hard_requirements)
 
     def test_compose_sentence(self):
@@ -108,7 +109,7 @@ class ValidateTest(BaseCase):
 class ContractCompatTest(unittest.TestCase):
     def test_old_brief_from_dict(self):
         brief = Brief.from_dict({"goal": "x", "scenario": "style"})
-        self.assertEqual(brief.mode, "轻量")
+        self.assertEqual(brief.mode, "标准")
         self.assertEqual(brief.hard_requirements, [])
         self.assertEqual(brief.inputs, [])
         self.assertEqual(brief.max_seconds, 180)

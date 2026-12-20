@@ -258,24 +258,28 @@ def stylize(
     img,
     style_prompt: str,
     extra: str = "",
-    mode: str = "轻量",
+    mode: str | None = None,
     style_refs: list | None = None,
     *,
+    full_prompt: str = "",
     task: str = "style.transfer",
     model: str | None = None,
 ):
-    """整图风格化：只允许 Seedream 接入点。"""
+    """整图风格化：只允许 Seedream 接入点。
+
+    99 号：`mode` 仅保留兼容；`full_prompt` 是 Agent 编译好的完整提示词（五段+创意画面）。
+    """
     spec = policy.resolve_model(task, model)
     if spec.provider != "seedream":
         raise GatewayError(f"stylize 仅支持 Seedream 接入点，当前：{spec.provider}")
 
     refs = list(style_refs or [])
     run.budget.check("image", spec.unit_cost_cny)
-    prompt_chars = len(style_prompt or "") + len(extra or "")
+    prompt_chars = len(str(full_prompt or "") or style_prompt or "") + len(extra or "")
     started = time.time()
 
     if run.mock:
-        result = _mock_image(f"{style_prompt}|{extra}", task)
+        result = _mock_image(f"{style_prompt}|{extra}|{full_prompt}", task)
         seconds = time.time() - started
         run.budget.spend("image", 0.0)
         _record(
@@ -288,7 +292,8 @@ def stylize(
 
     try:
         result = stylize_mod.stylize(
-            img, style_prompt, extra=extra, mode=mode, style_refs=style_refs
+            img, style_prompt, extra=extra, mode=mode, style_refs=style_refs,
+            full_prompt=full_prompt,
         )
     except Exception as exc:
         _record(

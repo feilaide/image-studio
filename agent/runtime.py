@@ -18,9 +18,22 @@ from agent.brief import brief_summary, validate_brief
 from agent.contracts import SCENARIOS, Brief, Plan, Step, StepResult
 from agent.executor import Executor
 from agent.runs import RunStore
-from modules import color_adjust, gateway, style_lab
+from modules import color_adjust, gateway, style_lab, stylize as stylize_mod
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def build_render_prompt(style: str, sections: str, extra: str = "") -> str:
+    """99 号：标准渲染口径 + 五段编译 + 补充（热点/重试建议）拼成最终提示词。
+
+    替代旧的双档模板：主体保真 + 画风重译 + 背景/氛围按创意经营（创意画面已在 sections 里）。
+    """
+    head = stylize_mod.PROMPT_TEMPLATE_STANDARD.format(style=style or "目标风格", extra="").strip()
+    parts = [head, str(sections or "").strip()]
+    tail = str(extra or "").strip()
+    if tail:
+        parts.append("补充：" + tail)
+    return "\n".join(part for part in parts if part)
 
 
 
@@ -127,6 +140,8 @@ class AgentRuntime:
             "style": self.brief.style,
             "has_input": bool(self.brief.inputs),
             "summary": brief_summary(self.brief),
+            # 99 号：创意概念（作品名 / 一句话梗 / 画面要点），计划卡最前面展示
+            "concept": dict((self.brief.extra or {}).get("concept") or {}),
             "steps": [
                 {
                     "id": step.id,
@@ -215,8 +230,7 @@ class AgentRuntime:
             "status": state.get("status", "pending"),
             "goal": state.get("goal", brief.goal if brief is not None else ""),
             "summary": brief_summary(brief) if brief is not None else "",
-            # 98 号：失败说明要按实际强度说话（彻底模式改了五官 ≠ 轻量模式改了五官）
-            "mode": (brief.mode if brief is not None else ""),
+            # 99 号：不再有轻量/彻底 → summary 不再带 mode 字段
             "steps": steps,
             "final": str(artifacts.get("final") or ""),
             "compare": str(artifacts.get("compare") or ""),
@@ -239,7 +253,6 @@ class AgentRuntime:
         params = step.params or {}
         brief = self.brief
         style = str(params.get("style") or (brief.style if brief else ""))
-        mode = str(params.get("mode") or (brief.mode if brief else "轻量"))
         extra = str(params.get("extra") or "")
         inputs = params.get("inputs") or (brief.inputs if brief else [])
         rows: list[dict] = []
@@ -266,7 +279,7 @@ class AgentRuntime:
 
         # 五段编译成正式 prompt；编译失败/为空时回退到原风格提示词
         compiled = promptsmith.compile_prompt(ctx, brief, style_prompt=style_prompt)
-        prompt = compiled.to_prompt() or style_prompt
+        sections = compiled.to_prompt() or style_prompt
         self._prompt_source = compiled.source
 
         max_attempts = max(1, min(3, int(brief.max_images), int(ctx.budget.remaining_images())))
@@ -275,8 +288,10 @@ class AgentRuntime:
 
         try:
             for attempt in range(1, max_attempts + 1):
+                # 99 号：标准渲染口径 + 五段（含创意画面）+ 补充（热点 / 上一轮评审建议）拼成完整 prompt
+                full_prompt = build_render_prompt(style, sections, extra)
                 img = gateway.stylize(
-                    ctx, source, prompt, extra=extra, mode=mode, style_refs=refs
+                    ctx, source, style_prompt, extra="", style_refs=refs, full_prompt=full_prompt
                 )
                 path = self.store.artifact_path(ctx.run_id, f"attempt_{attempt}")
                 img.convert("RGB").save(path, quality=95)

@@ -26,26 +26,33 @@ class TestRefsToggleV63(unittest.TestCase):
         app.style_lab.get_style_refs = boom
         captured = {}
 
-        def fake_stylize(img, prompt, extra="", mode="轻量", style_refs=None):
+        def fake_stylize(img, prompt, extra="", mode=None, style_refs=None, full_prompt=""):
             captured["refs"] = style_refs
+            captured["full_prompt"] = full_prompt
             return img
 
         app.stylize.stylize = fake_stylize
         try:
+            # 99 号：stylize_image 去掉了 mode 参数
             _img, status = app.stylize_image(Image.new("RGB", (8, 8), "white"),
-                                             "水彩", "轻量", "", False)
+                                             "水彩", "", False)
         finally:
             app.style_lab.get_style_prompt = old_prompt
             app.style_lab.get_style_refs = old_refs
             app.stylize.stylize = old_stylize
         self.assertEqual(calls["refs"], 0)
         self.assertEqual(captured["refs"], [])
+        self.assertEqual(captured["full_prompt"], "")
         self.assertIn("参考图已关闭", status)
+        self.assertNotIn("轻量", status)
+        self.assertNotIn("彻底", status)
 
     def test_use_refs_true_status_and_binding(self):
         self.assertIn('style_use_refs = gr.Checkbox(label="使用风格参考样图（更贴画风）", value=True)', SRC)
-        self.assertIn("style_mode, style_extra, style_use_refs]", SRC)
-        self.assertIn('f"✅ 已生成「{style_name}」风格（{mode}模式 · {ref_text}）"', SRC)
+        self.assertIn("style_extra, style_use_refs]", SRC)
+        self.assertNotIn("style_mode", SRC)
+        self.assertNotIn("重绘档位", SRC)
+        self.assertIn('f"✅ 已生成「{style_name}」风格（{ref_text}）"', SRC)
 
     def test_elem_meta_description(self):
         items, meta = app._build_elem_browser_items()

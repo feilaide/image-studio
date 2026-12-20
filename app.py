@@ -183,7 +183,8 @@ def reset_on_clear(img):
 # 风格渲染
 # ============================================================
 
-def stylize_image(img, style_name, mode, extra, use_refs=True):
+def stylize_image(img, style_name, extra, use_refs=True):
+    """风格渲染（99 号：取消轻量/彻底，固定标准渲染口径）。"""
     if img is None:
         gr.Warning("⚠️ 请先上传图片再开始生成")
         return gr.update(), "⚠️ 请先上传图片"
@@ -206,13 +207,12 @@ def stylize_image(img, style_name, mode, extra, use_refs=True):
             refs = []
 
     try:
-        result = stylize.stylize(img, style_prompt, extra=extra or "", mode=mode,
-                                 style_refs=refs)
+        result = stylize.stylize(img, style_prompt, extra=extra or "", style_refs=refs)
     except StylizeError as e:
         gr.Warning(f"❌ {e}")
         return gr.update(), f"❌ 风格渲染失败：{e}"
     ref_text = f"参考图 {len(refs)} 张" if use_refs else "参考图已关闭"
-    return result, f"✅ 已生成「{style_name}」风格（{mode}模式 · {ref_text}）"
+    return result, f"✅ 已生成「{style_name}」风格（{ref_text}）"
 
 
 def _style_compare_update(before, after, status):
@@ -2323,8 +2323,6 @@ with gr.Blocks(title="Image Studio") as app:
                                 label="选择风格",
                                 info="内置与专属风格，缩进为子风格",
                             )
-                            style_mode = gr.Radio(["轻量", "彻底"], value="轻量", label="重绘档位",
-                                                  info="轻量=保留原构图与细节，仅做风格化微调；彻底=大胆重绘，强化风格表现")
                             style_extra = gr.Textbox(label="补充描述（可选）", placeholder="例：让光线更暗一些，背景加些烟雾", lines=2)
                             style_use_refs = gr.Checkbox(label="使用风格参考样图（更贴画风）", value=True)
                             style_gen_btn = gr.Button("🎨 开始生成", variant="primary")
@@ -3028,7 +3026,7 @@ with gr.Blocks(title="Image Studio") as app:
         lambda: gr.update(interactive=False, value="⏳ 生成中…"),
         outputs=style_gen_btn, queue=False,
     )
-    style_gen_btn.click(stylize_image, inputs=[style_in_img, style_dropdown, style_mode, style_extra, style_use_refs],
+    style_gen_btn.click(stylize_image, inputs=[style_in_img, style_dropdown, style_extra, style_use_refs],
                         outputs=[style_out_img, style_status],
                         trigger_mode="once").then(
         lambda: gr.update(interactive=True, value="🎨 开始生成"),
@@ -4260,7 +4258,7 @@ with gr.Blocks(title="Image Studio") as app:
     )
 
     def _tune_jump(pending):
-        """「去细节区微调」：收层 + 跳对应主 Tab，并把风格/原图/强度带过去。"""
+        """「去细节区微调」：收层 + 跳对应主 Tab，并把风格/原图带过去。"""
         state = dict(pending or {})
         intent = dict(state.get("intent") or {})
         kind = str(intent.get("scenario") or "style")
@@ -4279,13 +4277,12 @@ with gr.Blocks(title="Image Studio") as app:
             gr.update(elem_classes=[]),
             gr.update(value=style_value) if style_value else gr.update(),
             gr.update(value=image) if (image and tab == "style") else gr.update(),
-            gr.update(value=str(intent.get("mode") or "轻量")),
         )
 
     _agent_panel["chat_tune"].click(
         _tune_jump,
         inputs=[_agent_panel["chat_state"]],
-        outputs=[agent_desk, main_tabs, view_switcher, style_dropdown, style_in_img, style_mode],
+        outputs=[agent_desk, main_tabs, view_switcher, style_dropdown, style_in_img],
     )
 
     # —— A4-7：首次进站直接把对话层打开到空白页（关掉后 guide_seen 已 True，刷新不再自动开）——

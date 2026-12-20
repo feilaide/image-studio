@@ -28,8 +28,13 @@ class KbAnswerTest(unittest.TestCase):
             self.assertIn(word, text, f"{question} → {text}")
 
     def test_answer_modes(self):
-        self.assertAnswer("彻底和轻量差在哪", "轻量", "彻底", "构图", "姿势", "失败率")
-        self.assertAnswer("彻底和轻量的区别", "轻量", "彻底", "构图", "姿势", "失败率")
+        # 99 号：档位取消 → 问到轻量/彻底时答「不分档、只有一套标准渲染」
+        self.assertAnswer("彻底和轻量差在哪", "不分档", "标准渲染", "画风", "背景")
+        self.assertAnswer("彻底和轻量的区别", "不分档", "标准渲染", "画风", "背景")
+
+    def test_answer_concept(self):
+        self.assertAnswer("创意概念是什么", "创意", "作品名", "梗", "换个创意")
+        self.assertAnswer("什么是标准渲染", "标准渲染", "主体")
 
     def test_answer_hards(self):
         self.assertAnswer("硬要求有哪些", "不改脸", "不加字", "保持构图", "多手多脚")

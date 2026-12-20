@@ -143,7 +143,7 @@ def plan(brief: Brief) -> Plan:
         image_step = Step(
             id="color",
             kind="color.adjust",
-            title=f"调色「{brief.goal[:20]}」",
+            title=f"调色「{_clip(brief.goal, 20)}」",
             detail=(
                 f"亮度 {params['brightness']}｜对比 {params['contrast']}｜饱和 {params['saturation']}"
                 f"｜冷暖 {params['temperature']}｜锐化 {params['sharpness']}｜暗角 {params['vignette']}"
@@ -158,7 +158,7 @@ def plan(brief: Brief) -> Plan:
         image_step = Step(
             id="meme",
             kind="meme.generate",
-            title=f"梗图「{brief.goal[:24]}」",
+            title=f"梗图「{_clip(brief.goal, 24)}」",
             detail=f"{len(brief.inputs)} 张参考图；风格：{brief.style or '按描述'}",
             params={
                 "prompt": str((brief.extra or {}).get("compose_prompt") or brief.goal),
@@ -173,7 +173,7 @@ def plan(brief: Brief) -> Plan:
         image_step = Step(
             id="compose",
             kind="workshop.compose",
-            title=f"合成「{brief.goal[:24]}」",
+            title=f"合成「{_clip(brief.goal, 24)}」",
             detail=f"{len(brief.inputs)} 张参考图；风格：{brief.style or '按描述'}",
             params={
                 "prompt": str((brief.extra or {}).get("compose_prompt") or brief.goal),
@@ -189,11 +189,10 @@ def plan(brief: Brief) -> Plan:
         image_step = Step(
             id="style",
             kind="style.transfer",
-            title=f"按「{brief.style}」{brief.mode}渲染",
-            detail=f"{len(brief.inputs)} 张输入；风格：{brief.style}；{brief.mode}",
+            title=f"按「{brief.style}」渲染",
+            detail=f"{len(brief.inputs)} 张输入；风格：{brief.style}",
             params={
                 "style": brief.style,
-                "mode": brief.mode,
                 "extra": extra_text,
                 "inputs": list(brief.inputs),
                 "hard_requirements": list(brief.hard_requirements),
@@ -202,6 +201,12 @@ def plan(brief: Brief) -> Plan:
         )
 
     return Plan(steps=[image_step, _critic_step(brief), _deliver_step()])
+
+
+def _clip(text: str, limit: int) -> str:
+    """99 号：步骤标题里的长描述截断时带省略号，别停在半句话上。"""
+    raw = " ".join(str(text or "").split())
+    return raw if len(raw) <= limit else raw[: limit - 1] + "…"
 
 
 def _critic_step(brief: Brief) -> Step:

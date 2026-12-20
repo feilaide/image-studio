@@ -359,18 +359,19 @@ class DemoAppTest(unittest.TestCase):
     def test_mode_copy_and_templates(self):
         from modules import stylize as st
         src = Path(demo_app.__file__).read_text(encoding="utf-8")
+        # 独立老 demo（demo_app.py）未随 99 号改，仍保留旧的「轻量 / 彻底」文案
         self.assertIn("轻量：保留姿势和构图，只换画风", src)
         self.assertIn("彻底：允许改姿势、构图和场景", src)
         self.assertEqual(demo_app.MODE_CHOICES, ["轻量", "彻底"])
-        light = st.PROMPT_TEMPLATE_LIGHT
-        deep = st.PROMPT_TEMPLATE_DEEP
-        self.assertIn("画风转译", light)
-        self.assertIn("构图", light)
-        self.assertIn("笔触", light)
-        for word in ("大胆", "彻底", "姿势", "构图", "背景"):
-            self.assertIn(word, deep)
+        # 99 号：主产品 stylize 只剩一套标准模板（不再分轻量/彻底）
+        standard = st.PROMPT_TEMPLATE_STANDARD
+        self.assertFalse(hasattr(st, "PROMPT_TEMPLATE_LIGHT"))
+        self.assertFalse(hasattr(st, "PROMPT_TEMPLATE_DEEP"))
+        for word in ("主体", "笔触", "重译", "构图", "背景", "视觉冲击力"):
+            self.assertIn(word, standard)
+        self.assertNotIn("彻底", standard)
         for brand in BRANDS:
-            self.assertNotIn(brand, light + deep)
+            self.assertNotIn(brand, standard)
 
     # 14 D3 --------------------------------------------------------
     def test_style_refs_prefer_texture_cards(self):

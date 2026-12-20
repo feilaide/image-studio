@@ -45,9 +45,10 @@ class Brief:
     source_image: str | None = None
     wants_text: bool = False
     extra: dict = field(default_factory=dict)
-    # A1-1 追加：精确风格名、渲染模式、硬要求、多输入、时限、热点
+    # A1-1 追加：精确风格名、硬要求、多输入、时限、热点
+    # 99 号：mode 不再区分轻量/彻底，固定「标准」（旧数据里的值在 validate_brief 里归一到标准）
     style: str = ""
-    mode: str = "轻量"
+    mode: str = "标准"
     hard_requirements: list[str] = field(default_factory=list)
     inputs: list[str] = field(default_factory=list)
     max_seconds: int = 180

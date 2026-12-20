@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from agent import hotspot, policy
+from agent import hotspot, ideator, policy
 from agent.brief import Brief, BriefError
 from agent.runtime import AgentRuntime
 from modules import style_lab
@@ -165,7 +165,7 @@ def _pick_style(topic: dict, style: str, index: int, names: set[str]) -> str:
 
 
 def build_brief(topic: dict, *, image=None, style="", index=0) -> Brief:
-    """把一条选题变成可直接排计划的安全 Brief（风格化 / 1 张 / 轻量）。"""
+    """把一条选题变成可直接排计划的安全 Brief（风格化 / 1 张 / 标准渲染）。"""
     data = topic if isinstance(topic, dict) else {}
     picked = _pick_style(data, style, index, _style_names())
 
@@ -189,7 +189,7 @@ def build_brief(topic: dict, *, image=None, style="", index=0) -> Brief:
         scenario="style",
         style=picked,
         style_hint=picked,
-        mode="轻量",
+        mode="标准",
         hard_requirements=hards,
         inputs=[str(img)],
         max_images=1,
@@ -295,6 +295,7 @@ def run_batch(
             "direction_label": topic.get("direction_label", ""),
             "goal": topic.get("goal", ""),
             "style": "",
+            "concept": "",
             "image": "",
             "run_id": "",
             "final": "",
@@ -312,6 +313,20 @@ def run_batch(
         try:
             style_arg = "" if str(style) == "rotate" else str(style)
             brief = build_brief(topic, image=input_path, style=style_arg, index=index)
+            # 99 号：真实模式下先让创意总监给这条选题一个创意概念（失败不阻断）
+            if not mock:
+                try:
+                    concept = ideator.make_concept(
+                        f"{topic.get('event', '')} {brief.goal}".strip(),
+                        style=brief.style,
+                        scenario="style",
+                        has_image=bool(brief.inputs),
+                    )
+                except Exception:
+                    concept = {}
+                if concept:
+                    brief.extra = {**(brief.extra or {}), "concept": concept}
+                    item["concept"] = str(concept.get("title") or "")
             item["style"] = brief.style
             item["image"] = Path(brief.inputs[0]).name
             estimated += unit

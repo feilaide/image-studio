@@ -125,7 +125,7 @@ class BuildBriefTest(unittest.TestCase):
 
         self.assertEqual(brief.scenario, "style")
         self.assertEqual(brief.max_images, 1)
-        self.assertEqual(brief.mode, "轻量")
+        self.assertEqual(brief.mode, "标准")
         self.assertTrue(Path(brief.inputs[0]).is_absolute())
         self.assertTrue(brief.inputs[0].endswith("style_sample_portrait.jpg"))
         self.assertEqual(brief.hard_requirements, ["no_face_change"])

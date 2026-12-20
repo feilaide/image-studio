@@ -261,29 +261,34 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
     """拼评审消息：system、user、附图。"""
     labels = [f"{HARD_LABELS.get(item, item)}（{item}）" for item in brief.hard_requirements]
     hard_text = "、".join(labels) if labels else "无"
-    # 98 号：真实对话验收里，硬要求「无」的彻底模式赛博朋克被 VLM 判了 no_face_change。
-    # 根因是旧 prompt 只列了可选值、没说「只能填硬要求里的项」，也没说彻底模式允许改造型。
-    mode = str(getattr(brief, "mode", "") or "轻量")
-    user_prompt = "\n".join(
-        [
-            f"任务：{brief_summary(brief)}",
-            f"用户目标：{brief.goal or brief.extra.get('raw', '')}",
-            f"硬要求：{hard_text}",
-            f"强度：{mode}",
-            "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",
-            "强度说明：「轻量」= 只换画风，主体/构图应尽量保持；「彻底」= 允许改姿势、背景和细节造型，不得因为姿势/背景/造型变了判硬失败。",
-            "画面质量问题（风格不足、细节差等）请写进 scores 和 reasons，不要填进 hard_fails。",
-            "",
-            "评分维度（1/3/5 锚点）：",
-            *RUBRIC_LINES,
-            "",
-            "硬失败可选值：no_face_change / no_text / keep_composition / "
-            "no_extra_limbs / element_complete",
-            "只输出如下 JSON：",
-            '{"scores": {"subject": 4, "style": 4, "clean": 4, "composition": 4, "intent": 4}, '
-            '"hard_fails": ["no_text"], "reasons": ["一句话理由"], "suggestions": ["下一轮怎么改"]}',
-        ]
-    )
+    # 99 号：取消轻量/彻底 → 评审只按单一「标准渲染」口径：主体保真 + 画风重译 + 背景氛围可经营
+    lines = [
+        f"任务：{brief_summary(brief)}",
+        f"用户目标：{brief.goal or brief.extra.get('raw', '')}",
+        f"硬要求：{hard_text}",
+    ]
+    concept = (brief.extra or {}).get("concept") if isinstance(brief.extra, dict) else None
+    if isinstance(concept, dict) and (concept.get("title") or concept.get("hook") or concept.get("visual")):
+        lines.append(
+            f"创意概念：《{concept.get('title', '')}》—— {concept.get('hook', '')}；"
+            f"画面要点：{concept.get('visual', '')}"
+        )
+    lines += [
+        "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",
+        "渲染口径：标准渲染——主体身份/辨识度与姿态应保住；画风要完整重译（笔触/材质/色彩/光影）；"
+        "背景、氛围与配饰可以按创意画面重新经营，不得因为背景、氛围或配饰变了就判硬失败。",
+        "画面质量问题（风格不足、细节差、创意没落地等）请写进 scores 和 reasons，不要填进 hard_fails。",
+        "",
+        "评分维度（1/3/5 锚点）：",
+        *RUBRIC_LINES,
+        "",
+        "硬失败可选值：no_face_change / no_text / keep_composition / "
+        "no_extra_limbs / element_complete",
+        "只输出如下 JSON：",
+        '{"scores": {"subject": 4, "style": 4, "clean": 4, "composition": 4, "intent": 4}, '
+        '"hard_fails": ["no_text"], "reasons": ["一句话理由"], "suggestions": ["下一轮怎么改"]}',
+    ]
+    user_prompt = "\n".join(lines)
     extra = [
         {
             "type": "image_url",

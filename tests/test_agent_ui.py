@@ -11,7 +11,7 @@ import gradio as gr
 import numpy as np
 from PIL import Image
 
-from agent import ui
+from agent import director, ui
 from agent.brief import BriefError
 from agent.runtime import AgentRuntime
 from agent.ui import (
@@ -42,7 +42,6 @@ class BaseCase(unittest.TestCase):
         data = {
             "goal": "",
             "style": "水彩",
-            "mode": "轻量",
             "hard_labels": ["不改脸", "不加字"],
             "extra": "",
             "max_images": 2,
@@ -101,7 +100,6 @@ class ComposeFormTest(BaseCase):
         data = {
             "goal": "把主角和卡皮巴拉合成到雨夜街头",
             "style": "",
-            "mode": "轻量",
             "hard_labels": [],
             "extra": "",
             "max_images": 2,
@@ -171,7 +169,6 @@ class HotspotFormTest(BaseCase):
         data = {
             "goal": "",
             "style": "",
-            "mode": "轻量",
             "hard_labels": [],
             "extra": "",
             "max_images": 1,
@@ -299,7 +296,6 @@ class HotspotFlowTest(BaseCase):
                             None,
                             [str(self.image)],
                             "",
-                            "轻量",
                             [],
                             "把主角合成到雨夜街头",
                             "",
@@ -312,22 +308,23 @@ class HotspotFlowTest(BaseCase):
 
 
     def test_scene_updates_color(self):
+        # 99 号：去掉 mode_radio → 6 个值：input, files, hint, style, max_images, goal
         updates = ui.scene_updates(ui.SCENE_COLOR, [("水彩", "水彩")], "水彩")
+        self.assertEqual(len(updates), 6)
         self.assertTrue(updates[0]["visible"])
         self.assertFalse(updates[1]["visible"])
         self.assertFalse(updates[3]["visible"])
-        self.assertFalse(updates[4]["visible"])
-        self.assertEqual(updates[5]["value"], 1)
-        self.assertFalse(updates[5]["interactive"])
-        self.assertIn("调色", updates[6]["label"])
+        self.assertEqual(updates[4]["value"], 1)
+        self.assertFalse(updates[4]["interactive"])
+        self.assertIn("调色", updates[5]["label"])
 
     def test_scene_updates_meme(self):
         updates = ui.scene_updates(ui.SCENE_MEME, [("水彩", "水彩")], "水彩")
         self.assertFalse(updates[0]["visible"])
         self.assertTrue(updates[1]["visible"])
         self.assertTrue(updates[2]["visible"])
-        self.assertEqual(updates[5]["value"], 2)
-        self.assertIn("梗图", updates[6]["label"])
+        self.assertEqual(updates[4]["value"], 2)
+        self.assertIn("梗图", updates[5]["label"])
 
 
 class SceneLabelTest(unittest.TestCase):
@@ -340,9 +337,8 @@ class SceneLabelTest(unittest.TestCase):
         self.assertFalse(updates[1]["visible"])
         self.assertIn("choices", updates[3])
         self.assertEqual(updates[3]["value"], "水彩")
-        self.assertFalse(updates[4]["visible"])
-        self.assertEqual(updates[5]["value"], 1)
-        self.assertFalse(updates[5]["interactive"])
+        self.assertEqual(updates[4]["value"], 1)
+        self.assertFalse(updates[4]["interactive"])
 
     def test_scene_updates_labels_color_meme(self):
         color = ui.scene_updates(ui.SCENE_COLOR, [("水彩", "水彩")], "水彩")
@@ -383,19 +379,20 @@ class SceneSwitchTest(unittest.TestCase):
         values = ui._on_scene_change(
             ui.SCENE_COMPOSE, self.choices, "水彩", "把这张图改成水彩", "把这张图改成水彩"
         )
+        # 99 号：去掉 mode_radio → goal 在 [5]、auto_goal 在 [6]
+        self.assertEqual(values[5]["value"], "")
         self.assertEqual(values[6]["value"], "")
-        self.assertEqual(values[7]["value"], "")
 
     def test_scene_change_keeps_manual_text(self):
         values = ui._on_scene_change(
             ui.SCENE_COLOR, self.choices, "水彩", "A", "A 但要暖色"
         )
-        self.assertNotEqual(values[6].get("value"), "")
-        self.assertEqual(values[7]["value"], "A")
+        self.assertNotEqual(values[5].get("value"), "")
+        self.assertEqual(values[6]["value"], "A")
 
-    def test_scene_change_returns_eight(self):
+    def test_scene_change_returns_seven(self):
         values = ui._on_scene_change(ui.SCENE_STYLE, self.choices, "水彩")
-        self.assertEqual(len(values), 8)
+        self.assertEqual(len(values), 7)
 
     def test_image_widgets_have_height(self):
         with gr.Blocks():
@@ -418,7 +415,6 @@ class ColorMemeFormTest(BaseCase):
         brief = build_brief_from_form(
             goal="调暖一点",
             style="水彩",
-            mode="彻底",
             hard_labels=[],
             extra="",
             max_images=3,
@@ -429,13 +425,12 @@ class ColorMemeFormTest(BaseCase):
         self.assertEqual(brief.scenario, "color")
         self.assertEqual(brief.max_images, 1)
         self.assertEqual(brief.style, "")
-        self.assertEqual(brief.mode, "轻量")
+        self.assertEqual(brief.mode, "标准")
 
     def test_build_brief_meme(self):
         brief = build_brief_from_form(
             goal="做一张双人梗图",
             style="电影感",
-            mode="轻量",
             hard_labels=["不加字"],
             extra="",
             max_images=2,
@@ -453,7 +448,6 @@ class ColorMemeFormTest(BaseCase):
         brief = build_brief_from_form(
             goal="保持造型，换成水彩",
             style="水彩",
-            mode="彻底",
             hard_labels=[],
             extra="",
             max_images=3,
@@ -463,7 +457,7 @@ class ColorMemeFormTest(BaseCase):
         )
         self.assertEqual(brief.scenario, "element")
         self.assertEqual(brief.max_images, 1)
-        self.assertEqual(brief.mode, "轻量")
+        self.assertEqual(brief.mode, "标准")
         self.assertEqual(brief.style, "水彩")
 
 
@@ -472,11 +466,11 @@ class BeginnerTest(unittest.TestCase):
 
     def test_load_example_paths(self):
         updates = ui.load_example()
-        self.assertEqual(len(updates), 9)
+        self.assertEqual(len(updates), 8)  # 99 号：去掉 mode_radio
         self.assertTrue(str(updates[1]["value"]).endswith("assets\\samples\\style_sample_portrait.jpg")
                         or str(updates[1]["value"]).endswith("assets/samples/style_sample_portrait.jpg"))
         self.assertTrue(Path(updates[1]["value"]).is_file())
-        self.assertIn("3D 皮克斯", updates[7]["value"])
+        self.assertIn("3D 皮克斯", updates[6]["value"])
 
     def test_compose_goal_style(self):
         data = ui.compose_goal_from_answers("style", "水彩", "一只柯基", "3D皮克斯")
@@ -501,10 +495,12 @@ class BeginnerTest(unittest.TestCase):
     def test_copilot_color_style_value_valid(self):
         choices = [("3D皮克斯", "3D皮克斯"), ("水彩", "水彩")]
         u = ui._on_copilot("color", "水彩", "一只猫", choices, "3D皮克斯")
+        # 99 号：8 个值 → [4] style, [5] max_images, [6] goal, [7] auto_goal
+        self.assertEqual(len(u), 8)
         value = u[4].get("value")
         if value is not None:
             self.assertIn(value, {"3D皮克斯", "水彩"})
-        self.assertIn("一只猫", u[7]["value"])
+        self.assertIn("一只猫", u[6]["value"])
 
     def test_copilot_style_value_applied(self):
         choices = [("3D皮克斯", "3D皮克斯"), ("水彩", "水彩")]
@@ -515,9 +511,9 @@ class BeginnerTest(unittest.TestCase):
 class FormatTest(BaseCase):
     def card(self) -> dict:
         return {
-            "summary": "风格化｜风格：水彩｜轻量｜1 张输入｜预算 ¥1.00 / 2 张",
+            "summary": "风格化｜风格：水彩｜1 张输入｜预算 ¥1.00 / 2 张",
             "steps": [
-                {"id": "style", "title": "按「水彩」轻量渲染", "detail": "1 张输入；补充：暖色胶片", "status": "pending"},
+                {"id": "style", "title": "按「水彩」渲染", "detail": "1 张输入；补充：暖色胶片", "status": "pending"},
                 {"id": "critic", "title": "检查硬要求", "detail": "不改脸、不加字", "status": "pending"},
                 {"id": "deliver", "title": "保存成品", "detail": "写入 outputs/", "status": "pending"},
             ],
@@ -528,10 +524,29 @@ class FormatTest(BaseCase):
     def test_format_plan(self):
         text = format_plan(self.card())
         self.assertIn("计划", text)
-        self.assertIn("1. 按「水彩」轻量渲染", text)
+        self.assertIn("1. 按「水彩」渲染", text)
+        self.assertNotIn("轻量", text)
+        self.assertNotIn("彻底", text)
         self.assertIn("3. 保存成品", text)
         self.assertIn("¥0.12", text)
         self.assertIn("20–90", text)
+
+    def test_format_plan_with_concept(self):
+        # 99 号：有创意概念时，计划卡最前面先亮「创意 + 画面」
+        card = self.card()
+        card["concept"] = {
+            "title": "机械打工犬",
+            "hook": "被裁的柴犬蹲在霓虹雨夜等一单外卖",
+            "visual": "便利店门口，胸口电量屏只剩 1%",
+        }
+        text = format_plan(card)
+        self.assertTrue(text.startswith("**创意**：《机械打工犬》—— 被裁的柴犬蹲在霓虹雨夜等一单外卖"))
+        self.assertIn("> 画面：便利店门口，胸口电量屏只剩 1%", text)
+        self.assertLess(text.index("创意"), text.index("**计划**"))
+
+    def test_format_plan_without_concept_starts_with_plan(self):
+        text = format_plan(self.card())
+        self.assertTrue(text.startswith("**计划**"))
 
     def test_format_meta_shows_prompt_source(self):
         base = {
@@ -643,7 +658,8 @@ class FormatTest(BaseCase):
     def test_explain_failure_budget(self):
         title, _, cues = explain_failure({"error": "超出预算：最多 1 张"})
         self.assertEqual(title, "预算不够")
-        self.assertIn("换轻量", cues)
+        self.assertIn("减少张数", cues)
+        self.assertNotIn("换轻量", cues)  # 99 号：没有档位可换了
 
     def test_explain_failure_hard_fail(self):
         title, _, cues = explain_failure({"verdict": {"hard_fails": ["no_face_change"]}})
@@ -672,14 +688,14 @@ class ChatWiringTest(unittest.TestCase):
         self.assertGreaterEqual(len(handlers), 2)
         self.assertEqual(len(handlers), 2)
 
-        # A5-1：三个 chip 改走体验脚本（_bind_guided 包一层，返回 16 个输出）
+        # A5-1：三个 chip 改走体验脚本（_bind_guided 包一层，返回 15 个输出；99 号去掉 mode_radio）
         guided = [
             dep for dep in demo.fns.values()
             if getattr(dep.fn, "__qualname__", "").startswith("_bind_guided")
         ]
         self.assertEqual(len(guided), 3)
         for dep in guided:
-            self.assertEqual(len(list(dep.outputs)), 16)
+            self.assertEqual(len(list(dep.outputs)), 15)
 
     def test_chat_strips_whitespace(self):
         head = ui._on_chat("  \n ", [], "", True)
@@ -787,10 +803,12 @@ class AgentMemoryTest(unittest.TestCase):
             ],
         )
 
-        for key in ("id", "label", "ts", "scenario", "style", "mode", "hards", "goal", "image", "messages"):
+        for key in ("id", "label", "ts", "scenario", "style", "mode", "hards", "goal", "concept", "image", "messages"):
             self.assertIn(key, record)
-        # 只存路径与文字：没有图片二进制
-        self.assertEqual(len(record), 10)
+        # 只存路径与文字：没有图片二进制（99 号：多了 concept）
+        self.assertEqual(len(record), 11)
+        self.assertEqual(record["mode"], "标准")
+        self.assertEqual(record["concept"], {})
         self.assertEqual(record["image"], "runs/a/attempt_1.jpg")
         self.assertLessEqual(len(record["label"]), 24)
         self.assertTrue(record["label"].startswith("国风工笔 · "))
@@ -882,15 +900,15 @@ class AgentMemoryTest(unittest.TestCase):
 
             out = ui._on_pick_memory(Evt(), memory)
 
-            # 9 个值：对话 + 3 个显隐 + 5 个表单回填
-            self.assertEqual(len(out), 9)
+            # 8 个值：对话 + 3 个显隐 + 4 个表单回填（99 号去掉 mode_radio）
+            self.assertEqual(len(out), 8)
             messages = out[0]
             self.assertEqual(messages[-1]["content"][0]["path"], paths[1])
             self.assertIs(out[1]["visible"], False)  # 空状态收起
             self.assertIs(out[2]["visible"], True)  # 微调按钮出现
             self.assertIs(out[3]["visible"], False)  # 确认按钮不出现（不自动重跑）
-            self.assertEqual(out[6]["value"], "彻底")
-            self.assertEqual(out[8]["value"], "把毕业照改成国风工笔")
+            self.assertEqual(out[5]["value"], "国风")
+            self.assertEqual(out[7]["value"], "把毕业照改成国风工笔")
             # 记忆本身没被改动
             self.assertEqual([item["style"] for item in memory], ["水彩", "国风", "丢失"])
 
@@ -899,8 +917,32 @@ class AgentMemoryTest(unittest.TestCase):
             index = 5
 
         out = ui._on_pick_memory(Evt(), [])
-        self.assertEqual(len(out), 9)
+        self.assertEqual(len(out), 8)
         self.assertTrue(all(item.get("visible") is None for item in out[1:4]))
+
+    def test_memory_label_prefers_concept_title(self):
+        # 99 号：有创意名时，创作记忆的标签用创意名
+        record = ui._memory_record(
+            {
+                "scenario": "style",
+                "style": "赛博朋克",
+                "goal": "把这张图改成赛博朋克",
+                "concept": {"title": "机械打工犬", "hook": "等一单外卖", "visual": "霓虹雨夜"},
+            },
+            "runs/c.jpg",
+            [],
+        )
+        self.assertEqual(record["label"], "机械打工犬 · 把这张图改成赛博朋克")
+        self.assertEqual(ui._memory_caption(record), "机械打工犬 · 把这张图改成赛博朋克")
+
+    def test_restore_old_record_without_mode(self):
+        # 旧记录没有 concept、mode 还是旧的「轻量」→ 也能还原，不回填档位
+        out = ui._restore_from_record(
+            {"scenario": "style", "style": "水彩", "mode": "轻量", "goal": "做一张水彩头像", "messages": []}
+        )
+        self.assertEqual(len(out), 8)
+        self.assertEqual(out[5]["value"], "水彩")
+        self.assertEqual(out[7]["value"], "做一张水彩头像")
 
 
 class TabTest(unittest.TestCase):
@@ -911,8 +953,9 @@ class TabTest(unittest.TestCase):
         # A4-3 视觉重构：删 chat_head、增 chat_empty/3 个 chip/params/params_close
         # 24 + 1 + 6 + 3 - 1 + 6 = 39
         # A4-4 创作记忆栏：再增 new_chat / memory_list / memory_hint / memory_store
-        # 39 + 4 = 43
-        self.assertEqual(len(parts), 43)
+        # 39 + 4 = 43；99 号去掉 mode_radio → 42
+        self.assertEqual(len(parts), 42)
+        self.assertNotIn("mode", parts)
         self.assertIsInstance(parts["scene"], gr.Radio)
         self.assertIsInstance(parts["compose_files"], gr.File)
         self.assertIsInstance(parts["hotspot"], gr.Dropdown)
@@ -921,7 +964,6 @@ class TabTest(unittest.TestCase):
         self.assertIsInstance(parts["hotspot_hint"], gr.Markdown)
         self.assertIsInstance(parts["input"], gr.Image)
         self.assertIsInstance(parts["style"], gr.Dropdown)
-        self.assertIsInstance(parts["mode"], gr.Radio)
         self.assertIsInstance(parts["hard"], gr.CheckboxGroup)
         self.assertIsInstance(parts["max_images"], gr.Slider)
         self.assertIsInstance(parts["mock"], gr.Checkbox)
@@ -954,13 +996,13 @@ class TabTest(unittest.TestCase):
 class SceneUpdatesTest(unittest.TestCase):
     def test_scene_updates_compose(self):
         updates = ui.scene_updates(ui.SCENE_COMPOSE, [("水彩", "水彩")], "水彩")
+        self.assertEqual(len(updates), 6)
         self.assertFalse(updates[0]["visible"])
         self.assertTrue(updates[1]["visible"])
         self.assertTrue(updates[2]["visible"])
         self.assertEqual(updates[3]["value"], "")
-        self.assertFalse(updates[4]["visible"])
-        self.assertEqual(updates[5]["value"], 1)
-        self.assertIn("合成什么", updates[6]["label"])
+        self.assertEqual(updates[4]["value"], 1)
+        self.assertIn("合成什么", updates[5]["label"])
 
     def test_scene_updates_style(self):
         updates = ui.scene_updates(ui.SCENE_STYLE, [("水彩", "水彩")], "水彩")
@@ -968,9 +1010,8 @@ class SceneUpdatesTest(unittest.TestCase):
         self.assertFalse(updates[1]["visible"])
         self.assertFalse(updates[2]["visible"])
         self.assertEqual(updates[3]["value"], "水彩")
-        self.assertTrue(updates[4]["visible"])
-        self.assertEqual(updates[5]["value"], 2)
-        self.assertIn("可选", updates[6]["label"])
+        self.assertEqual(updates[4]["value"], 2)
+        self.assertIn("可选", updates[5]["label"])
 
 
 class FlowTest(BaseCase):
@@ -995,7 +1036,6 @@ class FlowTest(BaseCase):
         brief = build_brief_from_form(
             goal="把主角和卡皮巴拉合成到雨夜街头",
             style="",
-            mode="轻量",
             hard_labels=[],
             extra="",
             max_images=2,
@@ -1076,11 +1116,31 @@ class ChatTweakTest(unittest.TestCase):
         self.assertEqual((color.action, color.scenario), ("tweak", "color"))
         style = ui._tweak_intent("换成赛博朋克", prev)
         self.assertEqual((style.scenario, style.style), ("style", "赛博朋克"))
-        mode = ui._tweak_intent("彻底一点", prev)
-        self.assertEqual((mode.scenario, mode.mode), ("style", "彻底"))
+        # 99 号：「彻底一点」不再是档位切换（档位取消），不接话改 → 交给问答
+        self.assertIsNone(ui._tweak_intent("彻底一点", prev))
+        self.assertIsNone(ui._tweak_intent("轻量一点", prev))
+        # 「换个创意」：风格不变，让创意总监重想一个概念
+        idea = ui._tweak_intent("换个创意", prev)
+        self.assertEqual((idea.action, idea.scenario, idea.style), ("tweak", "style", "水彩"))
         # 新建需求与「调成某个风格」不算接话改
         self.assertIsNone(ui._tweak_intent("做一张水彩头像", prev))
         self.assertIsNone(ui._tweak_intent("把这张图调成电影感", prev))
+
+    def test_tweak_intent_inherits_hards(self):
+        # 99 号拍板：接话改默认继承上一轮硬要求；明确松绑才去掉
+        prev = self._prev()
+        prev["hards"] = ["no_text", "no_face_change"]
+        style = ui._tweak_intent("换成赛博朋克", prev)
+        self.assertEqual(set(style.hards), {"no_text", "no_face_change"})
+        # 本句新提到的追加
+        more = ui._tweak_intent("换成赛博朋克，保持构图", prev)
+        self.assertEqual(set(more.hards), {"no_text", "no_face_change", "keep_composition"})
+        # 明确说「可以加字了」→ 去掉 no_text，其余照旧继承
+        relaxed = ui._tweak_intent("换成赛博朋克，可以加字了", prev)
+        self.assertEqual(set(relaxed.hards), {"no_face_change"})
+        # 「不加字」是在强调要求，不是松绑
+        emphatic = ui._tweak_intent("换成水彩，不要加字", prev)
+        self.assertEqual(set(emphatic.hards), {"no_text", "no_face_change"})
 
     def test_color_tweak_plans_on_last_result(self):
         with patch("agent.ui.AgentRuntime", side_effect=self._factory):
@@ -1134,14 +1194,15 @@ class ChatTweakTest(unittest.TestCase):
         self.assertEqual(out[4]["style"], "赛博朋克")
 
     def test_mode_tweak(self):
+        # 99 号：档位取消 → 「彻底一点」不再接话改，转成功能提问，回一句「只有一套标准渲染」；
+        # 挂着的计划与上下文原样保留
+        prev = self._prev()
         with patch("agent.ui.AgentRuntime", side_effect=self._factory):
-            out = ui._on_chat(
-                "彻底一点", [], "风格化", True, str(self.source), self._prev()
-            )
+            out = ui._on_chat("彻底一点", [], "风格化", True, str(self.source), prev)
 
         text = self._text(out[0])
-        self.assertIn("轻量 → 彻底", text)
-        self.assertEqual(out[4]["intent"]["mode"], "彻底")
+        self.assertIn("标准渲染", text)
+        self.assertEqual(out[4], prev)  # 挂着的计划/上下文原样不动
         self.assertEqual(out[4]["intent"]["style"], "水彩")
 
     def test_tweak_without_context_asks_for_image(self):
@@ -1168,7 +1229,7 @@ class ChatTweakTest(unittest.TestCase):
         last = str(past[-1].get("content") or "")
         self.assertIn("再暖一点", last)
         self.assertIn("换成赛博朋克", last)
-        self.assertIn("彻底一点", last)
+        self.assertIn("换个创意", last)
 
 
 class ChatDialogV98Test(unittest.TestCase):
@@ -1217,7 +1278,7 @@ class ChatDialogV98Test(unittest.TestCase):
         self.assertIs(out[2]["visible"], True)  # 「▶ 就按这个做」还在
         self.assertIs(out[3]["visible"], False)
         self.assertEqual(out[4].get("session"), "prev")  # 挂着的计划没被插问清空
-        self.assertIn("轻量", self._text(out[0]))
+        self.assertIn("标准渲染", self._text(out[0]))  # 99 号：不再分档，统一解释标准渲染
 
     def test_ask_with_result_keeps_tune_button(self):
         prev = self._pending()
@@ -1326,20 +1387,107 @@ class ChatDialogV98Test(unittest.TestCase):
         self.assertNotIn("⚙", text)  # 别引导去参数抽屉绕过
         self.assertIs(out[2]["visible"], False)
 
-    def test_explain_failure_mode_aware(self):
-        title, reason, cues = explain_failure(
-            {"verdict": {"hard_fails": ["no_face_change"]}, "mode": "彻底"}
-        )
+    def test_explain_failure_has_no_mode_tiers(self):
+        # 99 号：档位取消 → 原因不再提「彻底/轻量模式」，建议只留可执行动作
+        now = {"verdict": {"hard_fails": ["no_face_change"]}}
+        title, reason, cues = explain_failure(now)
         self.assertEqual(title, "脸变了")
-        self.assertIn("彻底模式", reason)
-        self.assertIn("换轻量", cues)
+        self.assertIn("模型改了五官", reason)
+        self.assertNotIn("模式", reason)
+        self.assertIn("勾上「不改脸」", cues)
+        for word in ("轻量", "彻底", "档位"):
+            self.assertNotIn(word, reason)
+            self.assertNotIn(word, " ".join(cues))
+        # 旧 run 的 summary 里就算还带着 mode 字段，也照样不看它
+        old = {"verdict": {"hard_fails": ["no_face_change"]}, "mode": "彻底"}
+        self.assertEqual(explain_failure(old), (title, reason, cues))
 
-        _, reason2, cues2 = explain_failure(
-            {"verdict": {"hard_fails": ["no_face_change"]}, "mode": "轻量"}
-        )
-        self.assertIn("轻量模式", reason2)
-        self.assertNotIn("换轻量", cues2)  # 已经是轻量，别再劝「换轻量」
-        self.assertIn("勾上「不改脸」", cues2)
+    def test_concept_from_intent_shows_in_plan_and_state(self):
+        # 99 号：LLM 判意图时同一份 JSON 带出创意概念 → 计划卡最前面先亮「创意」+ 画面，state 记住它
+        def fake_parse(text, history=None, *, has_input=False, mock=False):
+            return director.Intent(
+                action="create",
+                scenario="style",
+                style="赛博朋克",
+                goal="把这张图改成赛博朋克风格",
+                concept={
+                    "title": "机械打工犬",
+                    "hook": "被裁的柴犬蹲在霓虹雨夜等一单外卖",
+                    "visual": "便利店门口，胸口电量屏只剩 1%",
+                },
+            )
+
+        with patch("agent.ui.director.parse_intent", side_effect=fake_parse), \
+             patch("agent.ui.AgentRuntime", side_effect=self._factory), \
+             patch("agent.ui.ideator.make_concept") as make:
+            # 这句话不带「换成/改成」动词，不会被接话改拦走，走 create 分支
+            out = ui._on_chat("帮我做一张赛博朋克风格的头像", [], "风格化", True, str(self.source))
+
+        make.assert_not_called()  # 意图里已经带了创意，不再多花一次 LLM 调用
+        text = self._text(out[0])
+        self.assertIn("**创意**：《机械打工犬》", text)
+        self.assertIn("被裁的柴犬蹲在霓虹雨夜等一单外卖", text)
+        self.assertIn("> 画面：便利店门口，胸口电量屏只剩 1%", text)
+        self.assertLess(text.index("**创意**"), text.index("**计划**"))
+        self.assertEqual(out[4]["concept"]["title"], "机械打工犬")
+        self.assertEqual(out[4]["concept"]["visual"], "便利店门口，胸口电量屏只剩 1%")
+        self.assertEqual(out[4]["intent"]["concept"]["hook"], "被裁的柴犬蹲在霓虹雨夜等一单外卖")
+
+    def test_missing_concept_filled_by_ideator(self):
+        # 没带概念的路径（规则判意图）→ 创意总监补一个（走 ideator.make_concept），结果同样进计划卡
+        idea = {
+            "title": "雨夜等单的柴犬",
+            "hook": "霓虹雨夜，电量只剩 1%",
+            "visual": "便利店门口蹲着一只机械柴犬",
+        }
+        text = "做一张赛博朋克风格的头像"
+        rule_intent = director.intent_from_rules(text, has_input=True)
+        with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
+             patch("agent.ui.ideator.make_concept", return_value=idea) as make, \
+             patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat(text, [], "风格化", False, str(self.source))
+
+        make.assert_called_once()
+        text_out = self._text(out[0])
+        self.assertIn("**创意**：《雨夜等单的柴犬》", text_out)
+        self.assertIn("> 画面：便利店门口蹲着一只机械柴犬", text_out)
+        self.assertEqual(out[4]["concept"]["title"], "雨夜等单的柴犬")
+        self.assertEqual(out[4]["intent"]["concept"]["title"], "雨夜等单的柴犬")
+
+    def test_ideator_failure_does_not_block_plan(self):
+        # 创意总监挂了/超时 → 静默跳过，计划照出，不阻断出图
+        text = "做一张赛博朋克风格的头像"
+        rule_intent = director.intent_from_rules(text, has_input=True)
+        with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
+             patch("agent.ui.ideator.make_concept", side_effect=RuntimeError("网络超时")), \
+             patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat(text, [], "风格化", False, str(self.source))
+
+        out_text = self._text(out[0])
+        self.assertIn("我打算这么干", out_text)
+        self.assertNotIn("**创意**", out_text)
+        self.assertIs(out[2]["visible"], True)  # 计划照出，等确认
+        self.assertEqual(out[4]["concept"], {})
+
+    def test_tweak_concept_asks_ideator_for_new_idea(self):
+        # 「换个创意」：风格不变，带上一版概念让创意总监重想一个
+        prev = self._pending(style="赛博朋克")
+        prev["hards"] = ["no_face_change"]
+        prev["concept"] = {"title": "机械打工犬", "hook": "旧梗", "visual": "旧画面"}
+        new_idea = {"title": "赛博加班猫", "hook": "凌晨三点还在改需求", "visual": "工位上趴着一只电路猫"}
+        with patch("agent.ui.AgentRuntime", side_effect=self._factory), \
+             patch("agent.ui.ideator.make_concept", return_value=new_idea) as make:
+            out = ui._on_chat("换个创意", [], "风格化", False, str(self.source), prev)
+
+        make.assert_called_once()
+        kwargs = make.call_args.kwargs
+        self.assertEqual(kwargs.get("prev", {}).get("title"), "机械打工犬")
+        self.assertEqual(kwargs.get("style"), "赛博朋克")
+        text = self._text(out[0])
+        self.assertIn("换个创意：《机械打工犬》→《赛博加班猫》", text)
+        self.assertEqual(out[4]["concept"]["title"], "赛博加班猫")
+        self.assertEqual(out[4]["style"], "赛博朋克")  # 风格不动
+        self.assertEqual(out[4]["hards"], ["no_face_change"])  # 硬要求继承
 
 
 class TestGuidedScripts(unittest.TestCase):
@@ -1378,7 +1526,8 @@ class TestGuidedScripts(unittest.TestCase):
     def test_guided_style_runs_end_to_end(self):
         out = self._run(0)
 
-        self.assertEqual(len(out), 16)
+        # 99 号：去掉 mode_radio → 15 个输出
+        self.assertEqual(len(out), 15)
         self.assertTrue(str(out[0]["value"]).endswith("style_sample_portrait.jpg"))
         self.assertIs(out[0]["visible"], True)
 
@@ -1393,21 +1542,21 @@ class TestGuidedScripts(unittest.TestCase):
         self.assertIs(out[3]["visible"], False)
         self.assertIs(out[4]["visible"], True)
         self.assertTrue(out[5].get("result"))
-        # 记忆 1 条 + 图墙 1 格 + 标题带条数
-        self.assertEqual(len(out[12]), 1)
-        self.assertEqual(out[12][0]["label"], "水彩 · 做一张水彩头像")
-        self.assertEqual(len(out[13]["value"]), 1)
-        self.assertEqual(out[15]["value"], "创作记忆 · 1")
+        # 记忆 1 条 + 图墙 1 格 + 标题带条数（memory_store 11 / memory_list 12 / memory_title 14）
+        self.assertEqual(len(out[11]), 1)
+        self.assertEqual(out[11][0]["label"], "水彩 · 做一张水彩头像")
+        self.assertEqual(len(out[12]["value"]), 1)
+        self.assertEqual(out[14]["value"], "创作记忆 · 1")
 
     def test_guided_meme_and_film_scripts(self):
         meme = self._run(1)
-        self.assertEqual(len(meme), 16)
-        self.assertEqual(meme[12][0]["label"], "梗图 · 来张梗图")
+        self.assertEqual(len(meme), 15)
+        self.assertEqual(meme[11][0]["label"], "梗图 · 来张梗图")
         self.assertTrue(str(meme[0]["value"]).endswith("style_sample_corgi.jpg"))
-        self.assertEqual(meme[15]["value"], "创作记忆 · 1")
+        self.assertEqual(meme[14]["value"], "创作记忆 · 1")
 
         film = self._run(2)
-        self.assertEqual(film[12][0]["label"], "电影感 · 把这张图调成电影感")
+        self.assertEqual(film[11][0]["label"], "电影感 · 把这张图调成电影感")
         self.assertTrue(str(film[0]["value"]).endswith("style_sample_lake.jpg"))
 
     def test_guided_missing_sample_no_crash(self):
@@ -1418,15 +1567,15 @@ class TestGuidedScripts(unittest.TestCase):
             with patch("agent.ui.AgentRuntime", side_effect=self._factory):
                 out = ui._on_guided(0, [], "风格化", True, {}, [])
 
-        self.assertEqual(len(out), 16)
+        self.assertEqual(len(out), 15)
         self.assertIn("示例图缺失", self._texts(out[2])[-1])
         # 记忆没有被改动（返回的是 update，不是新列表）
-        self.assertNotIsInstance(out[12], list)
+        self.assertNotIsInstance(out[11], list)
 
     def test_guided_index_out_of_range(self):
         out = self._run(99)
 
-        self.assertEqual(len(out), 16)
+        self.assertEqual(len(out), 15)
         self.assertTrue(str(out[0]["value"]).endswith("style_sample_portrait.jpg"))
 
 
@@ -1434,11 +1583,12 @@ class ChatKbTest(unittest.TestCase):
     """A5-2：演练模式问功能 → 直接答知识库，不排计划。"""
 
     def test_chat_ask_mode_question_mock(self):
+        # 99 号：不再分档 → 问「彻底和轻量差在哪」会被告知只有一套「标准渲染」
         out = ui._on_chat("彻底和轻量差在哪", [], "风格化", True)
 
         text = ui._message_text(out[0][-1].get("content"))
-        self.assertIn("构图", text)
-        self.assertIn("姿势", text)
+        self.assertIn("标准渲染", text)
+        self.assertIn("不分档", text)
         self.assertIs(out[2]["visible"], False)
         self.assertEqual(out[4], {})
 

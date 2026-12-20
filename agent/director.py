@@ -2,32 +2,40 @@
 
 边界：
 - mock 下绝不出网，只走 §4.2 的规则表；
-- LLM 返回的一切都做归一化（场景/风格/强度/硬要求只认枚举），归一化后仍不可用的字段退回规则；
+- LLM 返回的一切都做归一化（场景/风格/创意/硬要求只认枚举和短字段），归一化后仍不可用的字段退回规则；
 - 不造 Brief、不出图、不写盘，只产出 Intent。
+
+99 号：去掉「轻量/彻底」档位；create 时顺带产出一个创意概念（concept），
+让成品有身份/场景/故事（或梗），而不是只换一层画风。
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from agent import ideator
 from modules import ark_chat, style_lab
 
 # §4.1 原文照抄：schema 写死枚举，模型才不会自由发挥（宽松 prompt 实测 26 秒且不可用）
-INTENT_SYSTEM = """你是 Image Studio 的创作助手，只输出 JSON，不要解释、不要代码块。字段：
+INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要解释、不要代码块。字段：
 {"action":"create"或"ask",
 "scenario":必须是 style/compose/color/meme/element 之一，问功能时留空串,
 "style":内置风格名之一（3D皮克斯/古典油画/吉卜力手绘/国风工笔/日系动漫/水彩/电影感/赛博朋克），没提到就留空串,
-"mode":"轻量"或"彻底",
 "hards":数组，元素只能取 no_face_change/no_text/keep_composition/no_extra_limbs,
 "goal":"一句可执行的中文描述",
-"say":"回给用户的一句话"}
-规则：没说「彻底/重一点/狠一点/大改」时 mode 填「轻量」；hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。"""
+"say":"回给用户的一句话",
+"concept":{"title":"作品名，6–12 字，有记忆点","hook":"一句话创意点（≤30 字）：这张图讲了个什么故事、什么梗、什么反差","visual":"画面改造要点（≤80 字）：背景、道具、表情、配饰、光线、氛围怎么改，要具体可画"}}
+规则：
+- action=create 时必须给 concept；action=ask 时 concept 给空对象 {}。
+- hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。
+- concept 要贴题、有网感：别只写「把 X 换成 Y 风格」，要给主体一个身份/场景/小故事或反差；头像写真类不出恶搞梗，把创意放在光影氛围质感上；不低俗、不涉政、不出现真人明星和真实品牌 logo、不要要求画面里出现文字。"""
 
 ACTIONS = ("ask", "create", "tweak")
 SCENARIO_VALUES = ("style", "compose", "color", "meme", "element")
 HARD_VALUES = ("no_face_change", "no_text", "keep_composition", "no_extra_limbs")
 NEEDS_IMAGE = ("style", "compose", "element")
+RENDER_MODE = "标准"
 
 # §4.2 规则表：顺序即优先级
 SCENARIO_WORDS = (
@@ -64,16 +72,20 @@ SAY_WITH_IMAGE_NO_STYLE = "我按你说的做，先给你看个计划。"
 
 @dataclass(frozen=True)
 class Intent:
-    """一句话拆出来的意图；字段全部是 UI/规划器能直接吃的值。"""
+    """一句话拆出来的意图；字段全部是 UI/规划器能直接吃的值。
+
+    mode 固定为「标准」（99 号取消轻量/彻底）；concept 是创意概念（可为空）。
+    """
 
     action: str
     scenario: str = ""
     style: str = ""
-    mode: str = "轻量"
+    mode: str = RENDER_MODE
     hards: tuple[str, ...] = ()
     goal: str = ""
     missing: tuple[str, ...] = ()
     say: str = ""
+    concept: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -85,6 +97,7 @@ class Intent:
             "goal": self.goal,
             "missing": list(self.missing),
             "say": self.say,
+            "concept": dict(self.concept or {}),
         }
 
 
@@ -159,13 +172,12 @@ def intent_from_rules(text: str, *, has_input: bool = False) -> Intent:
     if action == "ask":
         scenario = ""
     hard = detect_hards(raw)
-    mode = "彻底" if "彻底" in raw else "轻量"
 
     return Intent(
         action=action,
         scenario=scenario,
         style=style,
-        mode=mode,
+        mode=RENDER_MODE,
         hards=hard,
         goal=raw[:120],
         missing=_missing_for(scenario, has_input) if action == "create" else (),
@@ -223,7 +235,6 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
     scenario = str(data.get("scenario") or "").strip()
     scenario = scenario if scenario in SCENARIO_VALUES else ""
     style = _normalize_style(data.get("style", ""), names)
-    mode = "彻底" if str(data.get("mode") or "").strip() == "彻底" else "轻量"
     hards = _normalize_hards(data.get("hards"))
     goal = str(data.get("goal") or "").strip()[:120] or raw[:120]
     say = str(data.get("say") or "").strip()
@@ -238,16 +249,22 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
     if action == "ask":
         scenario = ""
 
+    # 99 号：创意概念只在真的要创作时保留；调色是本地像素运算，不需要画面创意
+    concept = {}
+    if action == "create" and scenario != "color":
+        concept = ideator.normalize_concept(data.get("concept"))
+
     missing = _missing_for(scenario, has_input) if action == "create" else ()
     return Intent(
         action=action,
         scenario=scenario,
         style=style,
-        mode=mode,
+        mode=RENDER_MODE,
         hards=hards,
         goal=goal,
         missing=missing,
         say=say or _say_for(action, scenario, style, has_input),
+        concept=concept,
     )
 
 

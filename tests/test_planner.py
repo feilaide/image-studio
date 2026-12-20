@@ -47,7 +47,11 @@ class PlanTest(BaseCase):
         result = plan(self.make_brief("把这张图改成水彩，别改脸"))
         params = result.steps[0].params
         self.assertEqual(params["style"], "水彩")
-        self.assertEqual(params["mode"], "轻量")
+        # 99 号：不再有 mode 参数，步骤标题只说「按「水彩」渲染」
+        self.assertNotIn("mode", params)
+        self.assertIn("水彩", result.steps[0].title)
+        self.assertNotIn("轻量", result.steps[0].title)
+        self.assertNotIn("彻底", result.steps[0].title)
         self.assertEqual(params["inputs"], [str(self.image.resolve())])
         self.assertIn("no_face_change", params["hard_requirements"])
         self.assertIn("extra", params)
@@ -177,6 +181,16 @@ class PlanTest(BaseCase):
         )
         self.assertEqual(result.steps[0].params["size"], "2K")
         self.assertEqual(result.steps[0].params["inputs"], [str(self.image.resolve())])
+
+    def test_long_goal_title_ends_with_ellipsis(self):
+        # 99 号：长描述截断时带省略号，别停在半句话上
+        goal = "把参考图里的柯基做成赛博朋克风格海报，玩打工人加班的日常梗"
+        brief = Brief(goal=goal, scenario="meme", style="赛博朋克", inputs=[str(self.image)], max_images=1)
+        title = plan(brief).steps[0].title
+        self.assertEqual(title, f"梗图「{goal[:23]}…」")
+        short = Brief(goal="做个梗图", scenario="meme", style="赛博朋克", inputs=[str(self.image)], max_images=1)
+        self.assertEqual(plan(short).steps[0].title, "梗图「做个梗图」")
+        self.assertNotIn("…", plan(short).steps[0].title)
 
     def test_estimate_color_zero_cost(self):
         brief = Brief(

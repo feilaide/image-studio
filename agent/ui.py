@@ -17,7 +17,7 @@ import gradio as gr
 
 from agent import hotspot as hotspot_mod
 from agent import chat as chat_mod
-from agent import director
+from agent import director, ideator
 from agent import moderation, policy
 from agent.brief import BriefError, parse_brief, validate_brief
 from agent.contracts import Brief, Plan, Step
@@ -280,10 +280,12 @@ SCENARIO_ALIASES = {
 
 
 def scene_updates(scene, choices, default_style):
-    """切换场景时返回 7 个 gr.update，顺序固定：
+    """切换场景时返回 6 个 gr.update，顺序固定：
 
     input_image, compose_files, compose_hint,
-    style_dropdown, mode_radio, max_images_slider, goal_box
+    style_dropdown, max_images_slider, goal_box
+
+    （99 号：取消「轻量/彻底」档位控件，返回列表里不再有 mode_radio）
     """
     kind = SCENARIO_ALIASES.get(str(scene or "").strip())
     if kind is None:
@@ -306,7 +308,6 @@ def scene_updates(scene, choices, default_style):
                 value="",
                 visible=True,
             ),
-            gr.update(visible=False),
             gr.update(value=1, interactive=False),
             gr.update(
                 label="一句话描述（必填：合成什么）",
@@ -317,7 +318,6 @@ def scene_updates(scene, choices, default_style):
         return (
             gr.update(label="① 上传原图（调色）", visible=True),
             gr.update(label="① 参考图（1–3 张，顺序：主角 → 场景 → 元素）", visible=False),
-            gr.update(visible=False),
             gr.update(visible=False),
             gr.update(visible=False),
             gr.update(value=1, interactive=False),
@@ -335,7 +335,6 @@ def scene_updates(scene, choices, default_style):
                 visible=True,
             ),
             gr.update(choices=list(choices), value=default_style),
-            gr.update(visible=False),
             gr.update(value=2, interactive=True),
             gr.update(
                 label="一句话描述（必填：梗图主题/主角）",
@@ -353,7 +352,6 @@ def scene_updates(scene, choices, default_style):
                 value=default_style,
                 visible=True,
             ),
-            gr.update(visible=False),
             gr.update(value=1, interactive=False),
             gr.update(
                 label="一句话描述（可选：元素补充）",
@@ -370,7 +368,6 @@ def scene_updates(scene, choices, default_style):
             value=default_style,
             visible=True,
         ),
-        gr.update(visible=True),
         gr.update(value=2, interactive=True),
         gr.update(
             label="一句话描述（可选）",
@@ -383,15 +380,15 @@ def _on_scene_change(scene, choices, default_style, auto_goal="", goal_text=""):
     """切场景：更新控件可见性；若描述框里是上次自动填入的内容，清空它。
 
     只有描述与「自动填入值」完全一致才清；用户改过一个字就保留。
-    返回 8 个值：input_image, compose_files, compose_hint, style_dropdown,
-    mode_radio, max_images_slider, goal_box, auto_goal。
+    返回 7 个值：input_image, compose_files, compose_hint, style_dropdown,
+    max_images_slider, goal_box, auto_goal。
     """
     updates = scene_updates(scene, choices, default_style)
     goal_now = str(goal_text or "").strip()
     auto_now = str(auto_goal or "").strip()
     should_clear = bool(goal_now) and goal_now == auto_now
 
-    goal_update = updates[6]
+    goal_update = updates[5]
     if should_clear:
         # 清空时保留该场景的标签与默认提示语，避免描述框变空白
         cleared = dict(goal_update)
@@ -403,7 +400,6 @@ def _on_scene_change(scene, choices, default_style, auto_goal="", goal_text=""):
         updates[2],
         updates[3],
         updates[4],
-        updates[5],
         goal_update,
         gr.update(value="" if should_clear else str(auto_goal or "")),
     )
@@ -430,7 +426,6 @@ def build_brief_from_form(
     *,
     goal: str,
     style: str,
-    mode: str,
     hard_labels: list[str],
     extra: str,
     max_images: int,
@@ -440,7 +435,10 @@ def build_brief_from_form(
     style_names: list[str] | None = None,
     hotspot_id: str | None = None,
 ) -> Brief:
-    """把面板表单转成校验过的 Brief（style / compose / color / meme 四种场景）。"""
+    """把面板表单转成校验过的 Brief（style / compose / color / meme 四种场景）。
+
+    99 号：表单不再有「强度」档位（取消轻量/彻底），一律标准渲染。
+    """
     kind = SCENARIO_ALIASES.get(str(scenario or "").strip())
     if kind is None:
         raise AgentUIError(f"不认识的场景：{scenario}")
@@ -514,11 +512,9 @@ def build_brief_from_form(
         brief.style_hint = brief.style
 
     if kind in ("color", "element"):
-        brief.mode = "轻量"
+        brief.mode = "标准"
     else:
-        if mode not in ("轻量", "彻底"):
-            raise AgentUIError(f"未知的强度：{mode}")
-        brief.mode = mode
+        brief.mode = "标准"
 
     requirements: list[str] = []
     for label in hard_labels or []:
@@ -606,9 +602,22 @@ def style_warning(style: str, has_input: bool) -> str:
 
 
 def format_plan(card: dict) -> str:
-    """计划卡 Markdown。"""
+    """计划卡 Markdown（99 号：最前面先亮创意概念，再列计划）。"""
     steps = card.get("steps") or []
-    lines = [f"**计划**：{card.get('summary', '')}", ""]
+    lines: list[str] = []
+    concept = card.get("concept") or {}
+    if isinstance(concept, dict) and (concept.get("title") or concept.get("hook")):
+        title = str(concept.get("title") or "").strip()
+        hook = str(concept.get("hook") or "").strip()
+        visual = str(concept.get("visual") or "").strip()
+        head = f"**创意**：《{title}》" if title else "**创意**"
+        if hook:
+            head += f"—— {hook}"
+        lines.append(head)
+        if visual:
+            lines.append(f"> 画面：{visual}")
+        lines.append("")
+    lines += [f"**计划**：{card.get('summary', '')}", ""]
     for index, step in enumerate(steps, start=1):
         detail = step.get("detail") or ""
         lines.append(f"{index}. {step.get('title', '')}（{detail}）")
@@ -645,7 +654,7 @@ def _produced_label(summary: dict) -> str:
 
 
 FAILURE_RULES = (
-    (("预算", "Budget"), "预算不够", "超过本次张数/金额/时长上限", ["减少张数", "换轻量"]),
+    (("预算", "Budget"), "预算不够", "超过本次张数/金额/时长上限", ["减少张数", "稍后重试"]),
     (
         ("超时", "timeout", "429", "5xx", "连接"),
         "服务没响应",
@@ -655,10 +664,11 @@ FAILURE_RULES = (
     (("没有输入图",), "少了参考图", "没上传图或上传失败", ["上传 1 张图"]),
 )
 
+# 99 号：取消轻量/彻底后，失败说明不再分档位说话
 HARD_FAILURE_RULES = (
-    (("no_face_change",), "脸变了", "轻量模式下模型改了五官", ["勾上「不改脸」", "换轻量"]),
-    (("no_text",), "出现文字", "模型在画面里加了字", ["勾上「不加字」"]),
-    (("no_extra_limbs",), "多手多脚", "姿态被改坏", ["换「彻底」再试"]),
+    (("no_face_change",), "脸变了", "模型改了五官", ["勾上「不改脸」", "换一张底图再试"]),
+    (("no_text",), "出现文字", "模型在画面里加了字", ["勾上「不加字」", "换一张底图再试"]),
+    (("no_extra_limbs",), "多手多脚", "姿态被改坏", ["勾上「不出现多手多脚」", "换一张底图再试"]),
 )
 
 
@@ -669,8 +679,6 @@ def explain_failure(summary: dict) -> tuple[str, str, list[str]]:
     verdict = summary.get("verdict") or {}
     hard_fails = [str(item) for item in (verdict.get("hard_fails") or [])]
     mock_note = "（演练模式未做画面评审）" if verdict.get("method") == "mock" else ""
-    # 98 号：建议要跟实际强度对得上——彻底模式改脸是预期内的，别再写「轻量模式下…」
-    mode = str(summary.get("mode") or "轻量")
 
     for keys, title, reason, cues in FAILURE_RULES:
         if any(key in error for key in keys):
@@ -678,14 +686,7 @@ def explain_failure(summary: dict) -> tuple[str, str, list[str]]:
 
     for keys, title, reason, cues in HARD_FAILURE_RULES:
         if any(key in hard_fails for key in keys):
-            cue_list = list(cues)
-            if keys == ("no_face_change",):
-                if mode == "彻底":
-                    reason = "彻底模式下模型重画了五官"
-                else:
-                    # 已经是轻量了，再劝「换轻量」没用
-                    cue_list = ["勾上「不改脸」", "换一张底图再试"]
-            return title, reason + mock_note, cue_list
+            return title, reason + mock_note, list(cues)
 
     return "没过评审", "画面和描述差距大" + mock_note, ["换一个风格", "降为 1 张"]
 
@@ -872,7 +873,7 @@ GUIDED_SCRIPTS = (
     {
         "text": "做一张水彩头像",
         "sample": "style_sample_portrait.jpg",
-        "intro": "🎬 体验脚本 · 风格化：已经帮你放好示例原图，按「水彩」轻量出图，全程自动走一遍。",
+        "intro": "🎬 体验脚本 · 风格化：已经帮你放好示例原图，按「水彩」出图，全程自动走一遍。",
     },
     {
         "text": "来张梗图",
@@ -882,18 +883,18 @@ GUIDED_SCRIPTS = (
     {
         "text": "把这张图调成电影感",
         "sample": "style_sample_lake.jpg",
-        "intro": "🎬 体验脚本 · 电影感：已经帮你放好示例风景图，按「电影感」风格轻量渲染。",
+        "intro": "🎬 体验脚本 · 电影感：已经帮你放好示例风景图，按「电影感」风格渲染。",
     },
 )
 
 
 def load_example() -> tuple:
-    """返回 9 个 update：场景 + 6 个场景控件 + goal + auto_goal。"""
+    """返回 8 个 update：场景 + 6 个场景控件 + goal + auto_goal。"""
     choices, default_style = _style_choices()
     updates = scene_updates(SCENE_STYLE, choices, default_style)
     sample = Path(__file__).resolve().parent.parent / "assets" / "samples" / "style_sample_portrait.jpg"
     # goal 同步带上「风格化」场景的标签 / 提示语（场景是程序化改的，不会再触发切场景事件）
-    goal_update = dict(updates[6])
+    goal_update = dict(updates[5])
     goal_update["value"] = EXAMPLE_GOAL
     return (
         gr.update(value=SCENE_STYLE),
@@ -902,7 +903,6 @@ def load_example() -> tuple:
         updates[2],
         updates[3],
         updates[4],
-        updates[5],
         gr.update(**goal_update),
         gr.update(value=EXAMPLE_GOAL),
     )
@@ -958,7 +958,7 @@ def _on_copilot(kind, style, subject, choices, default_style):
     if target_style and target_style in valid_values:
         style_update["value"] = target_style
     # 目标风格为空或不在候选里：不覆盖 value，沿用 scene_updates 的返回值
-    goal_update = dict(updates[6])
+    goal_update = dict(updates[5])
     goal_update["value"] = data["goal"]
     return (
         gr.update(value=data["scenario"]),
@@ -967,19 +967,42 @@ def _on_copilot(kind, style, subject, choices, default_style):
         updates[2],
         style_update,
         updates[4],
-        updates[5],
         gr.update(**goal_update),
         data["goal"],  # auto_goal：三问起稿写进去的描述
     )
 
 
 def _on_downgrade(session_id):  # noqa: ARG001 - 只为对齐 click 的输入，不重跑、不动 session
-    """一键降级：只改控件，不触发运行。"""
+    """一键降级：只改控件（张数降为 1），不触发运行。"""
     return (
-        gr.update(value="轻量"),
         gr.update(value=1),
-        "已改成轻量 + 1 张，请再点「生成计划」",
+        "已改成 1 张，请再点「生成计划」",
     )
+
+
+def _attach_concept(brief: Brief, text: str, *, prev=None, mock: bool = False, chat_fn=None) -> dict:
+    """99 号：给 Brief 挂创意概念（写进 brief.extra["concept"]）。
+
+    演练模式 / 调色场景跳过；任何失败都静默返回 {}，绝不阻断出图。
+    """
+    if mock or str(getattr(brief, "scenario", "") or "") == "color":
+        return {}
+    try:
+        concept = ideator.make_concept(
+            str(text or brief.goal or ""),
+            style=str(getattr(brief, "style", "") or ""),
+            scenario=str(getattr(brief, "scenario", "") or "style"),
+            prev=prev or (brief.extra or {}).get("concept"),
+            has_image=bool(brief.inputs),
+            chat_fn=chat_fn,
+        )
+    except Exception:
+        concept = {}
+    if concept:
+        extra = dict(brief.extra or {})
+        extra["concept"] = concept
+        brief.extra = extra
+    return concept
 
 
 def _on_plan(
@@ -987,7 +1010,6 @@ def _on_plan(
     input_path,
     compose_paths,
     style,
-    mode,
     hard_labels,
     goal,
     extra,
@@ -1001,7 +1023,6 @@ def _on_plan(
         brief = build_brief_from_form(
             goal=goal,
             style=style,
-            mode=mode,
             hard_labels=list(hard_labels or []),
             extra=extra,
             max_images=max_images,
@@ -1011,6 +1032,8 @@ def _on_plan(
             style_names=_style_names(),
             hotspot_id=hotspot_id,
         )
+        # 99 号：点「生成计划」也先给一个创意概念（真实模式才调，失败不影响排计划）
+        _attach_concept(brief, str(goal or brief.goal), mock=bool(mock_flag))
         runtime = AgentRuntime(mock=bool(mock_flag))
         card = runtime.prepare(brief)
     except (AgentUIError, BriefError, PlannerError, moderation.ModerationError) as exc:
@@ -1083,33 +1106,36 @@ def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
         names = _style_names()
         style = names[0] if names else ""
     goal = intent.goal or "把这张图做成作品"
+    extra = {"raw": goal, "extra_text": goal, "compose_prompt": goal}
+    concept = dict(getattr(intent, "concept", None) or {})
+    if concept:
+        extra["concept"] = concept
     return Brief(
         goal=goal,
         scenario=kind,
         style=style,
         style_hint=style,
-        mode="轻量" if kind in ("color", "element") else intent.mode,
+        mode="标准",
         hard_requirements=list(intent.hards),
         inputs=[str(image_path)],
         max_images=1 if kind in ("compose", "color", "element") else 2,
-        extra={"raw": goal, "extra_text": goal, "compose_prompt": goal},
+        extra=extra,
     )
 
 
 def _form_updates(intent: director.Intent):
-    """Intent → 右侧「创作草稿」5 个控件（场景/风格/强度/硬要求/描述）。"""
+    """Intent → 右侧「创作草稿」4 个控件（场景/风格/硬要求/描述）。99 号：强度档位已去掉。"""
     scene = SCENARIO_TO_SCENE.get(intent.scenario)
     labels = [HARD_VALUES[value] for value in intent.hards if value in HARD_VALUES]
     return (
         gr.update(value=scene) if scene else gr.update(),
         gr.update(value=intent.style) if intent.style else gr.update(),
-        gr.update(value=intent.mode),
         gr.update(value=labels) if labels else gr.update(),
         gr.update(value=intent.goal) if intent.goal else gr.update(),
     )
 
 
-NO_FORM = (gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+NO_FORM = (gr.update(),) * 4
 
 
 def _chat_history(history) -> list[dict]:
@@ -1148,26 +1174,33 @@ _COLOR_DELTA_RULES = (
     ("sharpness", ("锐", "清晰"), 10),
 )
 TWEAK_STYLE_VERBS = ("换成", "改成", "换个", "换一种", "换一下", "改用")
-TWEAK_MODE_WORDS = ("彻底", "狠一点", "重一点", "大改")
-TWEAK_LIGHT_WORDS = ("轻量", "轻一点")
+# 99 号：「换个创意 / 换个方向」= 风格不变，让创意总监重想一个概念
+TWEAK_CONCEPT_WORDS = ("换个创意", "换个方向", "换个点子", "换个梗", "重想一个", "换一个创意", "换个思路")
 CREATE_WORDS = ("画", "做", "生成", "来一张", "弄一张")
+
+# 99 号：用户明确松绑时，才把上一轮继承下来的硬要求去掉（「可以加字了」「构图随便改」）
+RELAX_HARD_WORDS = (
+    ("no_text", ("加字", "加点字", "加文字", "带点字", "加标题")),
+    ("no_face_change", ("可以改脸", "换脸也行", "改脸也可以")),
+    ("keep_composition", ("可以改构图", "构图随便", "改构图也行")),
+)
 
 # 出图后的最后一句：按场景给 2–3 个真能走的下一步（不复述参数）
 NEXT_STEPS = {
-    "style": "做好了这个风格不满意？可以直接说「再暖一点」「换成赛博朋克」「彻底一点」，我接着改。",
+    "style": "做好了这个风格不满意？可以直接说「再暖一点」「换成赛博朋克」「换个创意」，我接着改。",
     "color": "调好了。还想动就说「再亮一点」「饱和度低一些」，我在这张上继续。",
     "meme": "做好了。想换梗或换文字直接说，我重排一版。",
     "compose": "做好了。想换主角、换场景直接说，我重排一版。",
     "element": "做好了。想换元素风格直接说，我在这张上继续。",
 }
 
-# 98 号：没过评审时给的重试方向（只说真能走的路：「轻量一点」「换成水彩」都会被 _tweak_intent 接住）
+# 98 号：没过评审时给的重试方向（只说真能走的路：「换成水彩」「换个创意」都会被 _tweak_intent 接住）
 FAILED_NEXT = {
-    "style": "想再试一版可以说「轻量一点」或「换成水彩」，我按这张原图重新排计划。",
+    "style": "想再试一版可以说「换个创意」或「换成水彩」，我按这张原图重新排计划。",
     "color": "想换个调法可以说「亮一点」「对比强一点」，我在原图上重排一次。",
-    "meme": "想再试可以说「换一张底图」或换个说法，我重排一版。",
+    "meme": "想再试可以说「换个创意」或换个说法，我重排一版。",
     "compose": "想再试可以换一张参考图再说一次，我重排一版。",
-    "element": "想再试可以说「轻量一点」，我在这张原图上重排计划。",
+    "element": "想再试可以说「换个创意」，我在这张原图上重排计划。",
 }
 
 
@@ -1199,30 +1232,50 @@ def _color_deltas(text: str) -> dict:
     return deltas
 
 
+def _merge_hards(prev_hards, raw: str) -> tuple[str, ...]:
+    """99 号拍板：接话改默认继承上一轮的硬要求；本句新提到的追加；明确松绑的才去掉。"""
+    kept: list[str] = []
+    for item in prev_hards or []:
+        text = str(item or "").strip()
+        if text in HARD_VALUES and text not in kept:
+            kept.append(text)
+    for value in director.detect_hards(raw):
+        if value not in kept:
+            kept.append(value)
+    for value, words in RELAX_HARD_WORDS:
+        for word in words:
+            idx = raw.find(word)
+            if idx < 0:
+                continue
+            # 前面带着「不/别/勿/没」的是在强调要求（「不加字」），不是松绑
+            if any(neg in raw[max(0, idx - 3):idx] for neg in ("不", "别", "勿", "没")):
+                continue
+            if value in kept:
+                kept.remove(value)
+            break
+    return tuple(kept)
+
+
 def _tweak_intent(text: str, prev: dict):
-    """短句接话识别：换风格 / 调色 / 改强度；拿不准返回 None（交给 create/ask）。
+    """短句接话识别：换风格 / 换个创意 / 调色；拿不准返回 None（交给 create/ask）。
 
     演练模式不出网，director 的规则表里没有 tweak，这里补一层纯规则识别。
+    99 号：去掉「彻底一点 / 轻量一点」的档位切换（档位已取消）；接话改默认继承上一轮硬要求。
     """
     raw = str(text or "").strip()
     if not raw or len(raw) > 30:
         return None
-    # 98 号：带问号/疑问词的是提问（「彻底和轻量有什么区别？」），不是「彻底一点」的接话改
+    # 98 号：带问号/疑问词的是提问（「换成水彩和换成油画有什么区别？」），不是接话改
     if any(hint in raw for hint in director.QUESTION_HINTS):
         return None
 
     data = prev if isinstance(prev, dict) else {}
     prev_intent = dict(data.get("intent") or {})
-    # state 顶层记着「上一版实际开工用的风格/强度」：调色那轮 intent 里没有风格，
+    # state 顶层记着「上一版实际开工用的风格」：调色那轮 intent 里没有风格，
     # 光看 intent 会丢掉「水彩」，后续「换成赛博朋克」就写不出 水彩 → 赛博朋克
     prev_style = str(data.get("style") or prev_intent.get("style") or "")
-    prev_mode = str(data.get("mode") or prev_intent.get("mode") or "轻量")
-
-    mode = prev_mode
-    if any(word in raw for word in TWEAK_MODE_WORDS):
-        mode = "彻底"
-    elif any(word in raw for word in TWEAK_LIGHT_WORDS):
-        mode = "轻量"
+    prev_hards = data.get("hards") or prev_intent.get("hards") or []
+    hards = _merge_hards(prev_hards, raw)
 
     # 换风格：必须有「换成/改成/换个」这类动词 + 一个真实存在的风格名
     new_style = director.detect_style(raw)
@@ -1231,7 +1284,17 @@ def _tweak_intent(text: str, prev: dict):
             action="tweak",
             scenario="style",
             style=new_style,
-            mode=mode,
+            hards=hards,
+            goal=raw,
+        )
+
+    # 换个创意：风格不变，只让创意总监重想一个概念
+    if prev_style and any(word in raw for word in TWEAK_CONCEPT_WORDS):
+        return director.Intent(
+            action="tweak",
+            scenario="style",
+            style=prev_style,
+            hards=hards,
             goal=raw,
         )
 
@@ -1240,17 +1303,6 @@ def _tweak_intent(text: str, prev: dict):
         return director.Intent(
             action="tweak",
             scenario="color",
-            mode="轻量",
-            goal=raw,
-        )
-
-    # 改强度：只有上一版有风格时才有意义（调色是本地处理，没有强度）
-    if mode != prev_mode and prev_style:
-        return director.Intent(
-            action="tweak",
-            scenario="style",
-            style=prev_style,
-            mode=mode,
             goal=raw,
         )
     return None
@@ -1338,7 +1390,8 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     snapshot = tweaked.to_dict()
     prev_intent = dict(data.get("intent") or {})
     prev_style = str(data.get("style") or prev_intent.get("style") or "")
-    prev_mode = str(data.get("mode") or prev_intent.get("mode") or "轻量")
+    prev_hards = list(data.get("hards") or prev_intent.get("hards") or [])
+    prev_concept = dict(data.get("concept") or prev_intent.get("concept") or {})
     prev_result = str(data.get("result") or "")
     prev_image = str(data.get("image") or "") or str(chat_image_path or "")
 
@@ -1361,9 +1414,14 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     deltas = _color_deltas(text) if use_result else {}
     if use_result and not deltas:
         deltas = {"temperature": 10, "contrast": 5}
+    concept: dict = {}
 
     try:
         brief = _brief_from_intent(tweaked, str(base))
+        if not use_result:
+            # 先过敏感词，再找创意总监要概念（真实模式才调，失败不影响排计划）
+            moderation.check_brief(brief)
+            concept = _attach_concept(brief, text, prev=prev_concept, mock=bool(mock_flag))
         runtime = AgentRuntime(mock=bool(mock_flag))
         card = (
             _tweak_color_card(runtime, brief, deltas)
@@ -1419,9 +1477,14 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         moves = []
         if brief.style and brief.style != prev_style:
             moves.append(f"风格从 {prev_style or '上一版'} → {brief.style}")
-        if brief.mode != prev_mode:
-            moves.append(f"强度从 {prev_mode} → {brief.mode}")
-        tail = "，细节更足、慢一些" if brief.mode != prev_mode else ""
+        prev_title = str(prev_concept.get("title") or "")
+        new_title = str((concept or {}).get("title") or "")
+        if brief.style == prev_style and new_title and new_title != prev_title:
+            moves.append(
+                f"换个创意：《{prev_title}》→《{new_title}》"
+                if prev_title
+                else f"换个创意：《{new_title}》"
+            )
         # 出过成品：回原图重绘（成品上反复风格化会糊）；还没出图（改主意）：就在这张原图上做
         base_note = (
             "用原图重新渲染（在成品上反复风格化会糊）"
@@ -1430,7 +1493,7 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         )
         explain = (
             f"{'；'.join(moves) or '按你说的再出一版'}；"
-            f"{base_note}{tail}，预算 ¥{cost:.2f}。"
+            f"{base_note}，预算 ¥{cost:.2f}。"
         )
 
     past = past + [
@@ -1448,9 +1511,10 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         "plan": plan_text,
         # 上一张成品：下一轮调色继续往上叠；还没出过图就留空
         "result": prev_result if has_result else "",
-        # 上一版实际开工的风格/强度：调色轮 intent 里没有风格，靠这两项续上
+        # 上一版实际开工的风格/硬要求/创意：调色轮 intent 里没有这些，靠 state 续上
         "style": brief.style or prev_style,
-        "mode": brief.mode,
+        "hards": prev_hards if use_result else list(brief.hard_requirements),
+        "concept": concept or prev_concept,
     }
     return (
         past,
@@ -1475,8 +1539,8 @@ def _confirm_intent(text: str) -> bool:
 def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
     """对话区：解析意图 → 决定回话/出计划/回填表单（A4-2 六分支）。
 
-    返回 11 个值：chatbot, chat_in, chat_go, chat_tune, chat_state, chat_empty,
-    scenario_radio, style_dropdown, mode_radio, hard_group, goal_box。
+    返回 10 个值：chatbot, chat_in, chat_go, chat_tune, chat_state, chat_empty,
+    scenario_radio, style_dropdown, hard_group, goal_box。（99 号去掉了 mode_radio）
     mock 勾着就只走规则、不出网；create 有图时只排计划，点确认才出图。
     """
     text = str(message or "").strip()
@@ -1513,7 +1577,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
             gr.update(visible=False),
         ) + NO_FORM
 
-    # A4-6：短句接话（「再暖一点」「换成赛博朋克」「彻底一点」）→ 连续创作
+    # A4-6：短句接话（「再暖一点」「换成赛博朋克」「换个创意」）→ 连续创作
     # 98 号：还没有任何上下文（没图、没计划、没成品）时先要图，别回「参数改好了」
     tweaked = _tweak_intent(text, state)
     if tweaked is not None:
@@ -1572,6 +1636,14 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     if intent.action == "create":
         try:
             brief = _brief_from_intent(intent, str(chat_image_path))
+            # 先过敏感词（在花钱找创意之前）；创意没随意图带出来时，让创意总监单独补一个
+            moderation.check_brief(brief)
+            concept = dict((brief.extra or {}).get("concept") or {})
+            if not concept:
+                concept = _attach_concept(brief, text, mock=bool(mock_flag))
+                if concept:
+                    snapshot = dict(snapshot)
+                    snapshot["concept"] = concept
             runtime = AgentRuntime(mock=bool(mock_flag))
             card = runtime.prepare(brief)
         except moderation.ModerationError as exc:
@@ -1617,9 +1689,10 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
             "session": session_id,
             "image": str(chat_image_path),
             "plan": plan_text,
-            # A4-6：记住这一版的风格/强度，连续改时用来写「水彩 → 赛博朋克」
+            # A4-6：记住这一版的风格/硬要求/创意，连续改时用来写「水彩 → 赛博朋克」并继承限制
             "style": intent.style,
-            "mode": intent.mode,
+            "hards": list(brief.hard_requirements),
+            "concept": dict((brief.extra or {}).get("concept") or {}),
         }
         return (
             past,
@@ -1696,9 +1769,10 @@ def _on_tune(pending):
         action=str(snapshot.get("action") or "create"),
         scenario=str(snapshot.get("scenario") or ""),
         style=str(snapshot.get("style") or ""),
-        mode=str(snapshot.get("mode") or "轻量"),
+        mode="标准",
         hards=tuple(snapshot.get("hards") or ()),
         goal=str(snapshot.get("goal") or ""),
+        concept=dict(snapshot.get("concept") or {}),
     )
     return _form_updates(intent)
 
@@ -1729,12 +1803,13 @@ def _message_text(content) -> str:
 
 
 def _memory_record(intent, image, messages) -> dict:
-    """一条创作记忆：场景 + 风格 + 描述前 12 字做标签，其余留作回填。"""
+    """一条创作记忆：有创意名就用创意名，否则风格/场景 + 描述前 12 字做标签。"""
     data = intent if isinstance(intent, dict) else {}
     scenario = str(data.get("scenario") or "style").strip() or "style"
     style = str(data.get("style") or "").strip()
     goal = " ".join(str(data.get("goal") or "").split())
-    prefix = style or SCENARIO_TO_SCENE.get(scenario) or scenario
+    concept_title = str((data.get("concept") or {}).get("title") or "").strip()
+    prefix = concept_title or style or SCENARIO_TO_SCENE.get(scenario) or scenario
     tail = goal[:MEMORY_GOAL_CHARS] or "作品"
     now = datetime.now()
 
@@ -1752,9 +1827,10 @@ def _memory_record(intent, image, messages) -> dict:
         "ts": int(now.timestamp()),
         "scenario": scenario,
         "style": style,
-        "mode": str(data.get("mode") or "轻量"),
+        "mode": "标准",
         "hards": [str(item) for item in (data.get("hards") or [])],
         "goal": goal,
+        "concept": dict(data.get("concept") or {}),
         "image": str(image or ""),
         "messages": kept,
     }
@@ -1777,11 +1853,12 @@ def _memory_choices(memory) -> list[str]:
 
 
 def _memory_caption(record) -> str:
-    """缩略图的悬停文案：「风格 · 描述前 10 字」。"""
+    """缩略图的悬停文案：「创意名/风格 · 描述前 10 字」。"""
     data = record if isinstance(record, dict) else {}
     style = str(data.get("style") or "").strip()
     goal = " ".join(str(data.get("goal") or "").split())
-    prefix = style or SCENARIO_TO_SCENE.get(str(data.get("scenario") or ""), "") or "作品"
+    title = str((data.get("concept") or {}).get("title") or "").strip()
+    prefix = title or style or SCENARIO_TO_SCENE.get(str(data.get("scenario") or ""), "") or "作品"
     tail = goal[:MEMORY_CAPTION_CHARS]
     return f"{prefix} · {tail}" if tail else prefix
 
@@ -1868,8 +1945,8 @@ def _bind_guided(index: int):
 def _on_guided(index, history, scene, mock_flag, pending, memory):
     """A5-1 体验脚本：放示例图 → 开场白 → _on_chat 出计划 → _on_go_with_memory 直接出图。
 
-    返回 16 个值：chat_file, chat_in, chatbot, chat_go, chat_tune, chat_state, chat_empty,
-    scenario_radio, style_dropdown, mode_radio, hard_group, goal_box,
+    返回 15 个值：chat_file, chat_in, chatbot, chat_go, chat_tune, chat_state, chat_empty,
+    scenario_radio, style_dropdown, hard_group, goal_box,
     memory_store, memory_list, memory_hint, memory_title。
     """
     if not isinstance(index, int) or not 0 <= index < len(GUIDED_SCRIPTS):
@@ -1917,7 +1994,6 @@ def _on_guided(index, history, scene, mock_flag, pending, memory):
             chat[7],
             chat[8],
             chat[9],
-            chat[10],
             gr.update(),
             gr.update(),
             gr.update(),
@@ -1937,7 +2013,6 @@ def _on_guided(index, history, scene, mock_flag, pending, memory):
         chat[7],
         chat[8],
         chat[9],
-        chat[10],
         go[4],
         go[5],
         go[6],
@@ -1960,7 +2035,7 @@ def _on_new_chat():
 def _restore_from_record(record) -> tuple:
     """把一条记忆还原成「对话 + 表单」：不重跑、不写记忆。
 
-    返回 9 个值：chatbot, chat_empty, chat_tune, chat_go + 5 个表单回填。
+    返回 8 个值：chatbot, chat_empty, chat_tune, chat_go + 4 个表单回填。
     """
     data = record if isinstance(record, dict) else {}
     messages = [
@@ -1976,9 +2051,10 @@ def _restore_from_record(record) -> tuple:
         action="create",
         scenario=str(data.get("scenario") or "style"),
         style=str(data.get("style") or ""),
-        mode=str(data.get("mode") or "轻量"),
+        mode="标准",
         hards=tuple(data.get("hards") or ()),
         goal=str(data.get("goal") or ""),
+        concept=dict(data.get("concept") or {}),
     )
     return (
         messages,
@@ -1995,7 +2071,7 @@ def _on_pick_memory(evt: gr.SelectData, memory):
     if isinstance(index, (list, tuple)):
         index = index[0] if index else -1
     if not isinstance(index, int) or not 0 <= index < len(records):
-        return (gr.update(),) * 9
+        return (gr.update(),) * 8
     return _restore_from_record(records[index])
 
 
@@ -2118,7 +2194,6 @@ def build_agent_tab(memory_store=None) -> dict:
                         value=initial_style,
                         label="② 风格（必选）",
                     )
-                    mode_radio = gr.Radio(["轻量", "彻底"], value="轻量", label="② 强度")
                     hard_group = gr.CheckboxGroup(
                         list(HARD_OPTIONS),
                         value=["不改脸", "不加字"],
@@ -2177,7 +2252,7 @@ def build_agent_tab(memory_store=None) -> dict:
                         plan_btn = gr.Button("生成计划", variant="primary", scale=2)
                         run_btn = gr.Button("开始创作", variant="secondary", scale=2)
                     with gr.Row():
-                        downgrade_btn = gr.Button("按建议重来（轻量 + 1 张）", scale=0, visible=False)
+                        downgrade_btn = gr.Button("按建议重来（1 张）", scale=0, visible=False)
                         reset_btn = gr.Button("重置", scale=0)
 
                 with gr.Column(scale=7):
@@ -2198,7 +2273,8 @@ def build_agent_tab(memory_store=None) -> dict:
                     meta_md = gr.Markdown("")
                     with gr.Accordion("使用说明 · 名词解释", open=False):
                         gr.Markdown(
-                            "- **轻量 / 彻底**：轻量只重绘风格、保留构图；彻底允许改姿势和背景，失败率更高。\n"
+                            "- **创意概念**：每次创作前，助手先给一个有记忆点的创意（作品名 + 一句话梗/故事 + 画面要点），写进 prompt 再出图——做出来的不是只换了层画风。\n"
+                            "- **标准渲染**：后端调好的一套默认口径——主体身份、标志性特征与姿态保住，画风完整重译，背景、氛围与细节按画风重新经营；不用再选强度档位。\n"
                             "- **硬要求**：勾了就写进 prompt 的硬约束，评审会拿它判“不合格”。\n"
                             "- **演练模式**：勾着不花钱、不出网，只走流程；取消才真调模型。\n"
                             "- **第 1 次通过**：第一次生成就过评审，不需要重跑。\n"
@@ -2224,7 +2300,6 @@ def build_agent_tab(memory_store=None) -> dict:
             compose_files,
             compose_hint,
             style_dropdown,
-            mode_radio,
             max_images_slider,
             goal_box,
             auto_goal,
@@ -2240,7 +2315,6 @@ def build_agent_tab(memory_store=None) -> dict:
             compose_files,
             compose_hint,
             style_dropdown,
-            mode_radio,
             max_images_slider,
             goal_box,
             auto_goal,
@@ -2259,7 +2333,6 @@ def build_agent_tab(memory_store=None) -> dict:
             compose_files,
             compose_hint,
             style_dropdown,
-            mode_radio,
             max_images_slider,
             goal_box,
             auto_goal,
@@ -2273,7 +2346,6 @@ def build_agent_tab(memory_store=None) -> dict:
             input_image,
             compose_files,
             style_dropdown,
-            mode_radio,
             hard_group,
             goal_box,
             extra_box,
@@ -2296,7 +2368,7 @@ def build_agent_tab(memory_store=None) -> dict:
     downgrade_btn.click(
         _on_downgrade,
         inputs=[session_state],
-        outputs=[mode_radio, max_images_slider, status_md],
+        outputs=[max_images_slider, status_md],
     )
     run_btn.click(
         _on_run,
@@ -2319,7 +2391,6 @@ def build_agent_tab(memory_store=None) -> dict:
         chat_empty,
         scenario_radio,
         style_dropdown,
-        mode_radio,
         hard_group,
         goal_box,
     ]
@@ -2352,7 +2423,6 @@ def build_agent_tab(memory_store=None) -> dict:
         chat_empty,
         scenario_radio,
         style_dropdown,
-        mode_radio,
         hard_group,
         goal_box,
         agent_memory_store,
@@ -2393,7 +2463,7 @@ def build_agent_tab(memory_store=None) -> dict:
     chat_tune.click(
         _on_tune,
         inputs=[chat_state],
-        outputs=[scenario_radio, style_dropdown, mode_radio, hard_group, goal_box],
+        outputs=[scenario_radio, style_dropdown, hard_group, goal_box],
     )
     # A4-4：新对话 + 记忆列表（用 .input，程序化改 choices 不会误触还原）
     new_chat_btn.click(
@@ -2411,7 +2481,6 @@ def build_agent_tab(memory_store=None) -> dict:
             chat_go,
             scenario_radio,
             style_dropdown,
-            mode_radio,
             hard_group,
             goal_box,
         ],
@@ -2448,7 +2517,6 @@ def build_agent_tab(memory_store=None) -> dict:
         "input": input_image,
         "compose_files": compose_files,
         "style": style_dropdown,
-        "mode": mode_radio,
         "hard": hard_group,
         "hotspot": hotspot_dropdown,
         "hotspot_apply": hotspot_apply_btn,

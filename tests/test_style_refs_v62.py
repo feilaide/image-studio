@@ -63,7 +63,7 @@ class TestStyleRefsV62(unittest.TestCase):
         self.assertIn("不得把其中的具体人物、动物、花鸟、建筑、文字或构图照搬进结果", p["prompt"])
 
     def test_no_refs_prompt_identical(self):
-        expected = st.PROMPT_TEMPLATE_LIGHT.format(style="水彩", extra="")
+        expected = st.PROMPT_TEMPLATE_STANDARD.format(style="水彩", extra="")
         p = self._run(None)
         self.assertEqual(len(p["image"]), 1)
         self.assertEqual(p["prompt"], expected)

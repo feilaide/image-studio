@@ -4,6 +4,9 @@
 - `rule_compile` 纯函数、不联网；
 - 只有非 mock 且注入/可用对话模型时才调 LLM，失败一律静默回退规则编译；
 - 编译失败绝不冒泡（不能因为优化 prompt 把出图搞挂）。
+
+99 号：渲染口径改成单一「标准档」（主体保真 + 画风重译 + 背景/氛围按创意经营）；
+如果 brief.extra["concept"] 带了创意概念（title / hook / visual），写进构图与 user prompt。
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ SECTION_TAGS = ("主体", "画风", "构图", "光线", "禁止")
 SYSTEM_PROMPT = (
     "你是提示词工程师。只输出一个 JSON 对象，不要解释、不要代码块。"
     "字段固定为 subject、style_detail、composition、lighting、negative，值都是中文字符串。"
+    "渲染口径是标准档：主体身份与辨识度要保住，画风要完整重译（笔触/材质/色彩/光影都要换），"
+    "背景、氛围与配饰可按创意画面重新经营；negative 写不要文字水印 logo、不要多余人物、不要变形手脚。"
 )
 
 _REQUIRED_KEYS = ("subject", "style_detail", "composition", "lighting", "negative")
@@ -84,9 +89,22 @@ def _style_detail(style: str, style_prompt: str, scenario: str) -> str:
     return base
 
 
+def _concept(brief) -> dict:
+    """取 brief 上挂的创意概念（没有就返回空 dict）。"""
+    extra = getattr(brief, "extra", {}) or {}
+    concept = extra.get("concept") if isinstance(extra, dict) else None
+    if not isinstance(concept, dict):
+        return {}
+    return {
+        "title": str(concept.get("title") or "").strip(),
+        "hook": str(concept.get("hook") or "").strip(),
+        "visual": str(concept.get("visual") or "").strip(),
+    }
+
+
 def _subject(brief, scenario: str) -> str:
     if scenario == "style":
-        return "保留原图人物/主体的五官、发型与姿态，只改画风"
+        return "保留原图主体的身份、五官/毛色与标志性特征，姿态、朝向与位置不乱改"
     if scenario == "element":
         return "保留原有造型、配色和辨识特征，只画一个主体"
     if scenario == "meme":
@@ -99,7 +117,7 @@ def _subject(brief, scenario: str) -> str:
 
 def _composition(scenario: str) -> str:
     return {
-        "style": "保持原图构图",
+        "style": "主体位置稳定；背景、环境与氛围可按画风重新经营",
         "element": "单个主体居中，干净浅色背景",
         "meme": "主体突出，允许夸张表情与动作",
         "compose": "多元素自然融合，不堆砌",
@@ -108,7 +126,7 @@ def _composition(scenario: str) -> str:
 
 def _lighting(scenario: str) -> str:
     return {
-        "style": "与原图一致",
+        "style": "按画风重塑光影氛围，光线讲究、有层次",
         "element": "柔和均匀",
         "meme": "明亮",
         "compose": "与场景一致",
@@ -154,6 +172,11 @@ def rule_compile(brief, *, extra="", style_prompt="") -> CompiledPrompt:
     if event:
         composition += "；热点背景：" + event[:30]
 
+    # 99 号：创意画面（场景/道具/表情/光线氛围）直接进构图；没有创意就什么都不加
+    concept = _concept(brief)
+    if concept.get("visual"):
+        composition += "；创意画面：" + concept["visual"]
+
     extra_text = str(extra or "").strip()
     if extra_text:
         composition += "；补充：" + extra_text[:400]
@@ -190,6 +213,12 @@ def _user_prompt(brief, extra: str, style_prompt: str) -> str:
         f"参考图张数：{len(inputs)}",
         f"硬要求：{'、'.join(hards) if hards else '无'}",
     ]
+    concept = _concept(brief)
+    if concept.get("title") or concept.get("hook") or concept.get("visual"):
+        lines.append(
+            f"创意概念：《{concept.get('title', '')}》—— {concept.get('hook', '')}；"
+            f"画面要点：{concept.get('visual', '')}"
+        )
     if extra:
         lines.append(f"补充：{str(extra)[:400]}")
     if event:

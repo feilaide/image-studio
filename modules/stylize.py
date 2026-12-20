@@ -3,7 +3,11 @@
 用法：from modules.stylize import stylize
      result = stylize(pil_image, "日系动漫")
      # 或
-     result = stylize(pil_image, "古典油画", extra="光线更暗一些", mode="彻底")
+     result = stylize(pil_image, "古典油画", extra="光线更暗一些")
+
+99 号：取消「轻量 / 彻底」双档（用户反馈太抽象），只留一套后端调好的标准渲染口径
+PROMPT_TEMPLATE_STANDARD；`mode` 参数保留占位、不再区分档位。
+Agent 走 `full_prompt`（五段编译 + 创意画面），手动面板走标准模板。
 
 依赖：.env 中配置 ARK_API_KEY、ARK_BASE_URL、ARK_EP_SEEDREAM。
 """
@@ -33,24 +37,16 @@ RESPONSE_FORMAT = "b64_json"  # 直接拿 base64，避免下载 URL 的 24 小�
 WATERMARK = False      # 不加水印
 DEFAULT_SIZE = "2K"    # Seedream 4.0 可选值 1K/2K/4K，方式 1 用档位
 
-# —— 风格化提示词模板（轻量 vs 彻底）——
-PROMPT_TEMPLATE_LIGHT = (
-    "请以输入图片为底稿，保持画面构图、主体位置、姿势与镜头不变，"
-    "但必须完成完整的{style}画风转译——这不是局部微调，也不只是调色或加滤镜："
-    "重建画面的造型语言、线条与笔触、材质表现、色彩体系、光影关系和空间层次，"
-    "让整幅画真正成为{style}作品。"
-    "保留角色身份、面部特征与核心元素，严格遵循{style}的造型规律，"
-    "不要把所有风格统一成水墨或国画。"
-    "{extra}"
-)
-
-PROMPT_TEMPLATE_DEEP = (
-    "请以输入图片中的角色与元素为依据，做一次大胆而彻底的{style}重绘："
-    "保留角色身份、面部特征、发型、服装轮廓和标志性元素，"
-    "但允许改变人物的姿势、肢体动作与朝向，也可以改变镜头、构图和背景，"
-    "按补充要求重新组织画面。"
-    "必须改变造型语言与笔触/材质，不要只换颜色；"
-    "全程遵循{style}的造型规律，不要混入其他风格。"
+# —— 标准渲染口径（唯一档位，替代旧「轻量 / 彻底」）——
+# 99 号：普通用户要的是「我的图变成风格作品，还认得出、还好看、有内容」：
+# 主体身份/辨识度保住（不换脸）＋ 画风完整重译（不是滤镜）＋ 背景/氛围/细节放开经营（故事感、视觉冲击力）。
+PROMPT_TEMPLATE_STANDARD = (
+    "把输入图重绘成一幅完整、可以直接当作品发出去的{style}画作——不是滤镜，也不是局部描边："
+    "造型语言、线条与笔触、材质、色彩体系、光影关系和空间层次全部按{style}重译。"
+    "分寸这样把握：主体的身份与辨识度要保住（五官、毛色/发型、标志性特征），"
+    "主体的姿态、朝向和位置默认不变；背景、环境、光效、氛围与配饰细节可以放开按{style}重新经营，"
+    "有补充要求时按补充要求加入场景、道具与故事元素。"
+    "画面要有故事感、层次感和视觉冲击力，构图完整、细节耐看、光线讲究。"
     "{extra}"
 )
 
@@ -104,16 +100,18 @@ def _b64_to_image(b64_str: str):
         raise StylizeError(f"Base64 图片数据无法解析：{e}")
 
 
-def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量",
-            style_refs: list | None = None):
+def stylize(img, style_prompt: str, extra: str = "", mode: str | None = None,
+            style_refs: list | None = None, *, full_prompt: str = ""):
     """对图片执行 Seedream 图生图风格化重绘。
 
     参数:
         img:           PIL.Image 实例，输入图片
-        style_prompt:  风格关键词，如 "日系动漫"、"古典油画"
+        style_prompt:  风格关键词或风格描述词，如 "日系动漫"、"古典油画"
         extra:         用户补充描述，可选
-        mode:          "轻量" 或 "彻底"，控制重绘强度（靠 prompt 语义区分）
+        mode:          兼容旧调用的占位参数，已不区分档位（一律按标准渲染口径）
         style_refs:    风格样图（PIL.Image 或路径），最多用 2 张；打不开的跳过
+        full_prompt:   已编译好的完整提示词（Agent 的五段编译 + 创意画面），
+                       传了就直接用，不再套标准模板
 
     返回:
         PIL.Image，生成的结果图
@@ -150,9 +148,12 @@ def stylize(img, style_prompt: str, extra: str = "", mode: str = "轻量",
         except Exception:
             continue
 
-    # —— 组装提示词 ——
-    template = PROMPT_TEMPLATE_DEEP if mode == "彻底" else PROMPT_TEMPLATE_LIGHT
-    prompt = template.format(style=style_prompt, extra=extra.strip() or "")
+    # —— 组装提示词：Agent 传了编译好的完整 prompt 就原样用；否则套标准模板 ——
+    compiled = str(full_prompt or "").strip()
+    if compiled:
+        prompt = compiled
+    else:
+        prompt = PROMPT_TEMPLATE_STANDARD.format(style=style_prompt, extra=extra.strip() or "")
     if ref_urls:
         prompt += (
             f"\n\n另附 {len(ref_urls)} 张同风格质感参考图，只提取其色彩方案、笔触/材质、光影与画面质感；"

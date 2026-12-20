@@ -49,6 +49,11 @@ class LLMTest(unittest.TestCase):
                 "hards": ["no_text", "别改脸"],
                 "goal": "把主角和猫合成到雨夜街头",
                 "say": "按水彩合成，先看计划。",
+                "concept": {
+                    "title": "雨夜搭子",
+                    "hook": "社恐主角雨夜被一只猫强行收留",
+                    "visual": "霓虹反光的水洼里一人一猫并排蹲着",
+                },
             },
             ensure_ascii=False,
         )
@@ -60,15 +65,45 @@ class LLMTest(unittest.TestCase):
         self.assertEqual(intent.action, "create")
         self.assertEqual(intent.scenario, "compose")
         self.assertEqual(intent.style, "水彩")
-        self.assertEqual(intent.mode, "彻底")
+        # 99 号：LLM 就算回 mode=彻底 也一律归一到标准档
+        self.assertEqual(intent.mode, "标准")
         self.assertEqual(intent.hards, ("no_text",))  # 自然语言那条被丢弃
         self.assertEqual(intent.goal, "把主角和猫合成到雨夜街头")
         self.assertEqual(intent.say, "按水彩合成，先看计划。")
+        self.assertEqual(intent.concept["title"], "雨夜搭子")
+        self.assertIn("霓虹", intent.concept["visual"])
 
     # 98 号：真实对话里 LLM 没被要求也把 mode 判成「彻底」→ prompt 写死默认「轻量」、hards 没提就空
+    # 99 号：档位取消 → prompt 改成「create 必须给 concept、ask 给空对象」+ hards 默认空
     def test_intent_prompt_sets_mode_and_hards_defaults(self):
-        self.assertIn("没说「彻底/重一点/狠一点/大改」时 mode 填「轻量」", director.INTENT_SYSTEM)
-        self.assertIn("hards 只在用户明确提到时才填", director.INTENT_SYSTEM)
+        prompt = director.INTENT_SYSTEM
+        self.assertNotIn('"mode"', prompt)
+        self.assertIn("action=create 时必须给 concept", prompt)
+        self.assertIn("hards 只在用户明确提到时才填", prompt)
+        self.assertIn('"concept":{"title"', prompt)
+
+    def test_llm_concept_only_on_create(self):
+        payload = json.dumps(
+            {
+                "action": "ask",
+                "scenario": "",
+                "say": "水彩最稳。",
+                "concept": {"title": "不该保留", "hook": "x"},
+            },
+            ensure_ascii=False,
+        )
+        intent = director.parse_intent(
+            "水彩怎么样",
+            has_input=False,
+            chat_fn=lambda system, user, think=False: payload,
+        )
+        self.assertEqual(intent.action, "ask")
+        self.assertEqual(intent.concept, {})
+
+    def test_rule_create_has_no_concept(self):
+        intent = director.parse_intent("做一张水彩头像", has_input=True, mock=True)
+        self.assertEqual(intent.action, "create")
+        self.assertEqual(intent.concept, {})
 
     def test_llm_bad_json_falls_back(self):
         intent = director.parse_intent(

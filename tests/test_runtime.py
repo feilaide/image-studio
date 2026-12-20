@@ -167,8 +167,11 @@ class RetryTest(BaseCase):
 
         self.assertEqual(summary["status"], "done")
         self.assertEqual(spy.call_count, 2)
-        second_extra = spy.call_args_list[1].kwargs.get("extra", "")
-        self.assertIn("去掉文字", second_extra)
+        # 99 号：重试建议拼进 full_prompt（extra 参数留给热点/用户补充，不再重复）
+        second = spy.call_args_list[1].kwargs
+        self.assertIn("去掉文字", second.get("full_prompt", ""))
+        self.assertIn("补充：", second.get("full_prompt", ""))
+        self.assertEqual(second.get("extra", ""), "")
 
 
 class ControlTest(BaseCase):
@@ -279,9 +282,11 @@ class HotspotTest(BaseCase):
             summary = runtime.run(brief)
 
         self.assertEqual(summary["status"], "done")
-        extra = spy.call_args.kwargs.get("extra", "")
-        self.assertTrue(extra.startswith("暖色胶片；"))
-        self.assertIn("GEN vs BLG", extra)
+        # 99 号：标准渲染口径 + 五段 + 「补充：暖色胶片；热点…」都拼进 full_prompt
+        full_prompt = spy.call_args.kwargs.get("full_prompt", "")
+        self.assertTrue(full_prompt.startswith("把输入图重绘成一幅完整"))
+        self.assertIn("补充：暖色胶片；", full_prompt)
+        self.assertIn("GEN vs BLG", full_prompt)
 
     def test_compose_prompt_appends_hotspot(self):
         second = self.tmp / "second.png"

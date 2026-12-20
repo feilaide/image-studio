@@ -207,18 +207,30 @@ class MessagesTest(BaseCase):
         self.assertEqual(len(extra), 1)
         self.assertTrue(extra[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
-    # 98 号：硬要求「无」时 VLM 仍判了 no_face_change → prompt 明确「只能填硬要求里的项」+ 彻底允许改造型
+    # 98 号：硬要求「无」时 VLM 仍判了 no_face_change → prompt 明确「只能填硬要求里的项」
+    # 99 号：取消轻量/彻底 → 评审只按单一「标准渲染」口径说话
     def test_build_review_messages_hard_fail_rule(self):
         system, user, extra = build_review_messages(self.brief, self.valid)
         self.assertIn("硬失败规则：hard_fails 里只能填「硬要求」中列出的项", user)
         self.assertIn("硬要求为「无」时 hard_fails 必须是空数组", user)
-        self.assertIn("强度说明：", user)
-        self.assertIn("不得因为姿势/背景/造型变了判硬失败", user)
+        self.assertIn("渲染口径：标准渲染", user)
+        self.assertIn("不得因为背景、氛围或配饰变了就判硬失败", user)
+        self.assertNotIn("强度：", user)
+        self.assertNotIn("强度说明：", user)
 
-        bare = make_brief(hard_requirements=[], mode="彻底")
+        bare = make_brief(hard_requirements=[])
         _, bare_user, _ = build_review_messages(bare, self.valid)
         self.assertIn("硬要求：无", bare_user)
-        self.assertIn("强度：彻底", bare_user)
+        self.assertNotIn("轻量", bare_user)
+        self.assertNotIn("彻底", bare_user)
+
+    def test_build_review_messages_includes_concept(self):
+        brief = make_brief(hard_requirements=[])
+        brief.extra = dict(brief.extra or {})
+        brief.extra["concept"] = {"title": "机械打工犬", "hook": "被裁的柴犬等一单外卖", "visual": "霓虹雨夜便利店"}
+        _, user, _ = build_review_messages(brief, self.valid)
+        self.assertIn("创意概念：《机械打工犬》", user)
+        self.assertIn("霓虹雨夜便利店", user)
 
     def test_review_with_vlm_success(self):
         with patch.object(critic.gateway, "chat", return_value=verdict_json()):

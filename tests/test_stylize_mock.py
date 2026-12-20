@@ -52,7 +52,7 @@ def test_request_payload():
         })
 
     with patch("modules.stylize.requests.post", side_effect=fake_post):
-        result = stylize(fake_img, "日系动漫", extra="背景加樱花", mode="彻底")
+        result = stylize(fake_img, "日系动漫", extra="背景加樱花")
 
     # —— URL ——
     assert "images/generations" in captured["url"], f"URL 错误：{captured['url']}"
@@ -65,7 +65,10 @@ def test_request_payload():
     p = captured["json"]
     assert p["model"], "model 不能为空（应从 ARK_EP_SEEDREAM 读取）"
     assert "日系动漫" in p["prompt"], f"prompt 应包含风格名，实际：{p['prompt'][:50]}"
-    assert "彻底" in p["prompt"] or "大胆" in p["prompt"], f"彻底模式 prompt 应强调重绘力度"
+    # 99 号：只剩一套「标准渲染」口径 —— 重绘成完整画作 + 保住主体身份/姿态
+    assert "重绘成一幅完整" in p["prompt"], "标准口径应强调重绘成完整画作（不是滤镜）"
+    assert "主体的身份与辨识度要保住" in p["prompt"], "标准口径应强调主体身份保住"
+    assert "背景加樱花" in p["prompt"], "补充描述应拼进 prompt"
     assert isinstance(p["image"], list) and len(p["image"]) == 1, "image 应为单元素数组"
     assert p["image"][0].startswith("data:image/jpeg;base64,"), "image 应为 JPEG base64 data URL"
     assert p["size"] == "2K", f"size 应为 2K，实际 {p['size']}"
@@ -82,14 +85,14 @@ def test_request_payload():
           f"response_format={p['response_format']}, watermark={p['watermark']}")
 
 
-def test_mode_prompt_different():
-    """验证轻量 vs 彻底模式的 prompt 模板不同。"""
+def test_mode_is_single_standard():
+    """99 号：取消轻量/彻底 → 传什么 mode 都走同一套标准渲染口径，prompt 完全一致。"""
     from modules.stylize import stylize
 
-    prompts = {}
+    prompts = []
 
     def fake_post(url, json=None, headers=None, timeout=None):
-        prompts[json.get("mode", "")] = json["prompt"]
+        prompts.append(json["prompt"])
         return _make_mock_response(200, {
             "model": "ep-test",
             "created": 0,
@@ -98,20 +101,15 @@ def test_mode_prompt_different():
 
     with patch("modules.stylize.requests.post", side_effect=fake_post):
         stylize(fake_img, "水彩", mode="轻量")
-    p_light = prompts[""]
-
-    prompts.clear()
-    with patch("modules.stylize.requests.post", side_effect=fake_post):
         stylize(fake_img, "水彩", mode="彻底")
-    p_deep = prompts[""]
+        stylize(fake_img, "水彩")
 
-    assert p_light != p_deep, "轻量和彻底模式的 prompt 应该不同"
-    assert "微调" in p_light, "轻量模式应提到'微调'"
-    assert "大胆" in p_deep or "彻底" in p_deep, "彻底模式应提到'大胆重绘'"
+    assert len(prompts) == 3
+    assert prompts[0] == prompts[1] == prompts[2], "档位已取消，三种调用应得到同一套 prompt"
+    assert "重绘成一幅完整" in prompts[0], "应走标准渲染口径"
+    assert "微调" not in prompts[0] and "大胆" not in prompts[0], "不应再出现旧档位文案"
 
-    print(f"\n✅ 两档模式 prompt 确实不同：")
-    print(f"   轻量: ...{p_light[30:80]}...")
-    print(f"   彻底: ...{p_deep[30:80]}...")
+    print("\n✅ 旧「轻量 / 彻底」传参已归一为同一套标准渲染 prompt")
 
 
 def test_response_b64_json():
@@ -214,7 +212,7 @@ def main():
     print()
 
     test_request_payload()
-    test_mode_prompt_different()
+    test_mode_is_single_standard()
     test_response_b64_json()
     test_response_url()
     test_error_http_401()

@@ -99,7 +99,8 @@ def parse_brief(
 
     scenario = _detect_scenario(raw)
     style = detect_style(raw, style_names)
-    mode = "彻底" if any(word in raw for word in ("彻底", "深度", "重绘", "大改", "完全")) else "轻量"
+    # 99 号：不再区分轻量/彻底（用户说「彻底」也按标准渲染档走）
+    mode = "标准"
     hard_requirements = _detect_hard_requirements(raw)
     wants_text = any(word in raw for word in ("加字", "标题", "字幕")) and "no_text" not in hard_requirements
 
@@ -161,8 +162,10 @@ def validate_brief(brief: Brief) -> Brief:
         raise BriefError(f"不认识的场景：{scenario}")
     brief.scenario = scenario
 
-    if brief.mode not in ("轻量", "彻底"):
-        raise BriefError(f"不认识的模式：{brief.mode}")
+    if brief.mode not in ("标准", "轻量", "彻底"):
+        raise BriefError(f"不认识的渲染档：{brief.mode}")
+    # 99 号：取消轻量/彻底双档；旧记录/旧表单传进来的值一律归一到「标准」
+    brief.mode = "标准"
 
     style = (brief.style or "").strip()
     if scenario == "style":
@@ -218,17 +221,17 @@ def brief_summary(brief: Brief) -> str:
     if brief.scenario == "color":
         # 调色没有风格，也不调模型，别写“风格：未指定”
         summary = (
-            f"本地调色｜{brief.mode}｜{count} 张输入"
+            f"本地调色｜{count} 张输入"
             f"｜预算 ¥{brief.budget_cny:.2f} / {brief.max_images} 张"
         )
     elif brief.scenario == "meme":
         summary = (
-            f"{scene_name}｜风格：{style_name}｜{brief.mode}｜参考 {count} 张"
+            f"{scene_name}｜风格：{style_name}｜参考 {count} 张"
             f"｜预算 ¥{brief.budget_cny:.2f} / {brief.max_images} 张"
         )
     else:
         summary = (
-            f"{scene_name}｜风格：{style_name}｜{brief.mode}｜{count} 张输入"
+            f"{scene_name}｜风格：{style_name}｜{count} 张输入"
             f"｜预算 ¥{brief.budget_cny:.2f} / {brief.max_images} 张"
         )
     event = str((brief.hotspot or {}).get("event") or "").strip()
