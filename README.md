@@ -60,6 +60,7 @@ py app.py
 py -m agent.auto --count 3
 py -m agent.auto --count 3 --real --max-cost 1.0
 py -m agent.auto --topics "春樱湖景,赛博雨夜" --style 古典油画 --plan-only
+py -m agent.auto --topic "整句创作需求（不按逗号拆句，用 --topic；多条列表才用 --topics）" --style 水彩 --real
 # 或双击 自动创作.bat
 ```
 
@@ -131,8 +132,15 @@ $env:PYTHONPATH="."; py -m unittest discover -s tests -t tests
 set PYTHONPATH=. && py -m unittest discover -s tests -p "test_*.py"
 ```
 
-现状：**816 tests**，815 通过 + 1 个既知 error（`test_style_lab_mock` 依赖 `pytest`，本机未装时跳过即可）。
-全部测试离线运行，不调真实 API。
+现状：**821 tests**，820 通过 + 1 个既知 error（`test_style_lab_mock` 依赖 `pytest`，本机未装时跳过即可）。
+全部单元测试离线运行，不调真实 API。
+
+整站冒烟（可选，需要本机装了 Playwright + Edge）：
+
+```bash
+py app.py                     # 另一个窗口先把工作台跑起来（默认 7860）
+py e2e_smoke.py               # 走首屏对话层 / 导航 / 资产库 / 快捷入口 / footer / 溢出，共 20 项
+```
 
 ## 已知限制
 

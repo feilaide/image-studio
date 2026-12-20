@@ -278,6 +278,31 @@ class CliTest(unittest.TestCase):
             self.assertIn("预估", output)
             self.assertEqual(list(root.rglob("*")), [])
 
+    def test_cli_topic_flag_keeps_sentence_whole(self):
+        """--topic 是整句单条：带中文逗号/顿号也不拆成多条。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = auto.main(
+                    [
+                        "--topic",
+                        "黄昏湖畔，古典油画；不要文字",
+                        "--style",
+                        "古典油画",
+                        "--plan-only",
+                        "--out-dir",
+                        str(root),
+                        "--runs-dir",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(code, 0)
+            output = buffer.getvalue()
+            self.assertIn("选题 1 条", output)
+            self.assertIn("黄昏湖畔，古典油画；不要文字", output)
+
 
 if __name__ == "__main__":
     unittest.main()

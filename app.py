@@ -1949,6 +1949,8 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #view_switcher .style_compare_img img{
   object-fit:contain;
 }
+/* 隐藏 Gradio 原生页脚（Runs / 通过 API 使用 / 设置），避免从底部命令条右侧露出来 */
+footer{display:none!important}
 """
 
 # —— A4-1：Agent 两栏 + 全站浮动入口（不再是欢迎卡，见 A4-7）——
@@ -2230,14 +2232,16 @@ with gr.Blocks(title="Image Studio") as app:
             nav_elem_btn = gr.Button("🎭 元素角色库", elem_classes=["sidebar-nav"])
             nav_works_btn = gr.Button("🖼 作品库", elem_classes=["sidebar-nav"])
 
-            # 底部状态（只读）
+            # 底部状态（只读）：计数在构建时直接写入，不再留 "-" 占位
+            nav_style_n = len(style_lab.list_styles())
+            nav_elem_n = len(elements.list_elements())
             gr.Markdown("---")
             gr.Markdown(
-                """
+                f"""
                 <div style="font-size:12px; color:#58748E; line-height:1.7;">
                 当前模型：Seedream 4.0<br/>
-                风格数：<span id="nav-style-count">-</span><br/>
-                元素数：<span id="nav-elem-count">-</span>
+                风格数：<span id="nav-style-count">{nav_style_n}</span><br/>
+                元素数：<span id="nav-elem-count">{nav_elem_n}</span>
                 </div>
                 """.strip()
             )
@@ -2253,7 +2257,7 @@ with gr.Blocks(title="Image Studio") as app:
                 quick_style_btn = gr.Button("🖼 风格头像", variant="secondary", size="sm", scale=0)
                 quick_meme_btn = gr.Button("😂 梗图", variant="secondary", size="sm", scale=0)
                 quick_grid_btn = gr.Button("🧩 多格海报", variant="secondary", size="sm", scale=0)
-                gr.Markdown("不选也行，直接点下方模块。", elem_classes=["sec_note"], scale=1)
+                gr.Markdown("不选也行，直接点左侧模块。", elem_classes=["sec_note"], scale=1)
             with gr.Tabs(elem_id="main_tabs") as main_tabs:
 
                 # ============================================================

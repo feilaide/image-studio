@@ -489,7 +489,8 @@ def main(argv=None) -> int:
         description="自动创作：选题 → 批量出图 → 入作品库（默认演练模式，不花钱不出网）",
     )
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="选题条数（--topics 给定时忽略）")
-    parser.add_argument("--topics", default="", help="手输选题，逗号/分号/顿号分隔")
+    parser.add_argument("--topics", default="", help="手输选题，逗号/分号/顿号分隔（整句需求请改用 --topic，不会被拆分）")
+    parser.add_argument("--topic", default="", help="单条选题：整句照原样使用，不按逗号/顿号拆分（适合自然语言创作需求）")
     parser.add_argument("--direction", default="rotate", choices=("rotate",) + DIRECTION_IDS)
     parser.add_argument("--style", default="rotate", help="rotate 或某个内置风格名")
     parser.add_argument("--input", dest="input_path", default="", help="指定底图（默认按选题关键词挑样例）")
@@ -501,10 +502,13 @@ def main(argv=None) -> int:
     parser.add_argument("--runs-dir", dest="runs_dir", default="", help="运行目录（测试/隔离用）")
     args = parser.parse_args(argv)
 
+    # --topic 是整句单条（不拆分）；--topics 才是逗号/顿号分隔的多条列表
+    single = str(args.topic or "").strip()
+    topics_arg = [single] if single else (args.topics or None)
     try:
         manifest = run_batch(
             args.count,
-            topics=args.topics or None,
+            topics=topics_arg,
             direction=args.direction,
             style=args.style,
             input_path=args.input_path or None,
