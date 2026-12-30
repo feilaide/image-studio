@@ -17,6 +17,7 @@ SCENARIOS = {
     "element": "元素风格化",
     "meme": "梗图",
     "color": "智能调色",
+    "create": "自由创作",
 }
 SCENARIO_KEYS = list(SCENARIOS)
 
@@ -40,10 +41,17 @@ class Brief:
     avoid: list[str] = field(default_factory=list)
     style_hint: str = ""
     output_size: str = "2K"
+    # 105 号：规范画幅（键见 agent.brief.ASPECT_SIZES）；空串 = 沿用 output_size 默认方图
+    aspect: str = ""
     budget_cny: float = 1.0
     max_images: int = 3
     source_image: str | None = None
     wants_text: bool = False
+    # 107 号：成品字幕（后期本地叠加；空 = 不加字）
+    caption: str = ""
+    caption_style: str = "subtitle"
+    # 108 号：组图分镜 [{title?, visual, caption?, caption_style?, extra?, style?, size?}]
+    shots: list[dict] = field(default_factory=list)
     extra: dict = field(default_factory=dict)
     # A1-1 追加：精确风格名、硬要求、多输入、时限、热点
     # 99 号：mode 不再区分轻量/彻底，固定「标准」（旧数据里的值在 validate_brief 里归一到标准）

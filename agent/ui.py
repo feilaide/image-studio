@@ -19,7 +19,7 @@ from agent import hotspot as hotspot_mod
 from agent import chat as chat_mod
 from agent import director, ideator, scout
 from agent import moderation, policy
-from agent.brief import BriefError, parse_brief, validate_brief
+from agent.brief import BriefError, detect_aspect, parse_brief, validate_brief
 from agent.contracts import Brief, Plan, Step
 from agent.planner import PlannerError
 from agent.runtime import AgentRuntime
@@ -715,7 +715,11 @@ def format_summary(summary: dict) -> str:
             else:
                 parts.append(f"第 {row.get('attempt')} 次通过（{score} 分）")
         final_name = Path(str(summary.get("final"))).name if summary.get("final") else ""
-        if final_name:
+        finals = [str(item) for item in (summary.get("finals") or [])]
+        if len(finals) > 1:
+            # 108 号：组图一张卡里说清楚「一共几张」
+            parts.append(f"成品：{len(finals)} 张（{Path(finals[0]).name} 等）")
+        elif final_name:
             parts.append(f"成品：{final_name}")
         line = " · ".join(parts)
         if verdict.get("method") == "mock" or summary.get("mock"):
@@ -1229,7 +1233,9 @@ def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
     if kind in ("style", "element") and not style:
         names = _style_names()
         style = names[0] if names else ""
-    goal = intent.goal or "把这张图做成作品"
+    # 106 号：自由创作可以没有参考图，别把 None 变成 "None" 字符串
+    has_image = bool(str(image_path or "").strip())
+    goal = intent.goal or ("按描述创作一张图" if kind == "create" else "把这张图做成作品")
     extra = {"raw": goal, "extra_text": goal, "compose_prompt": goal}
     concept = dict(getattr(intent, "concept", None) or {})
     if concept:
@@ -1241,8 +1247,9 @@ def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
         style_hint=style,
         mode="标准",
         hard_requirements=list(intent.hards),
-        inputs=[str(image_path)],
-        max_images=1 if kind in ("compose", "color", "element") else 2,
+        inputs=[str(image_path)] if has_image else [],
+        max_images=1 if kind in ("compose", "color", "element", "create") else 2,
+        aspect=str(getattr(intent, "aspect", "") or "") or detect_aspect(goal),
         extra=extra,
     )
 
@@ -1542,7 +1549,7 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     swap_note = ""
 
     try:
-        brief = _brief_from_intent(tweaked, str(base))
+        brief = _brief_from_intent(tweaked, base or "")
         if not use_result:
             # 先过敏感词，再找创意总监要概念（真实模式才调，失败不影响排计划）
             moderation.check_brief(brief)
@@ -1764,7 +1771,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     # ③ create 且有图：直接出计划，等确认
     if intent.action == "create":
         try:
-            brief = _brief_from_intent(intent, str(chat_image_path))
+            brief = _brief_from_intent(intent, chat_image_path or "")
             # 先过敏感词（在花钱找创意之前）；创意没随意图带出来时，让创意总监单独补一个
             moderation.check_brief(brief)
             concept = dict((brief.extra or {}).get("concept") or {})
@@ -1822,7 +1829,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
         state = {
             "intent": snapshot,
             "session": session_id,
-            "image": str(chat_image_path),
+            "image": str(chat_image_path or ""),
             "plan": plan_text,
             # A4-6：记住这一版的风格/硬要求/创意，连续改时用来写「水彩 → 赛博朋克」并继承限制
             "style": intent.style,

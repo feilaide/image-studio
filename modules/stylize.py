@@ -101,7 +101,7 @@ def _b64_to_image(b64_str: str):
 
 
 def stylize(img, style_prompt: str, extra: str = "", mode: str | None = None,
-            style_refs: list | None = None, *, full_prompt: str = ""):
+            style_refs: list | None = None, *, full_prompt: str = "", size: str | None = None):
     """对图片执行 Seedream 图生图风格化重绘。
 
     参数:
@@ -112,6 +112,7 @@ def stylize(img, style_prompt: str, extra: str = "", mode: str | None = None,
         style_refs:    风格样图（PIL.Image 或路径），最多用 2 张；打不开的跳过
         full_prompt:   已编译好的完整提示词（Agent 的五段编译 + 创意画面），
                        传了就直接用，不再套标准模板
+        size:          出图尺寸（1K/2K/4K 或 "宽x高"）；105 号新增，不传沿用 DEFAULT_SIZE
 
     返回:
         PIL.Image，生成的结果图
@@ -167,7 +168,7 @@ def stylize(img, style_prompt: str, extra: str = "", mode: str | None = None,
         "model": ARK_EP_SEEDREAM,
         "prompt": prompt,
         "image": [data_url] + ref_urls,             # 首张为输入图，其后为风格样图
-        "size": DEFAULT_SIZE,
+        "size": str(size or "").strip() or DEFAULT_SIZE,
         "sequential_image_generation": "disabled", # 只要 1 张
         "response_format": RESPONSE_FORMAT,
         "watermark": WATERMARK,

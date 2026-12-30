@@ -112,6 +112,8 @@ def _subject(brief, scenario: str) -> str:
         return f"主角是{role}" if role else "主角"
     if scenario == "compose":
         return "第 1 张为主角，其余为场景/元素"
+    if scenario == "create":
+        return "按用户描述原创完整画面（人物/场景/道具/构图都按描述经营）"
     return "按用户描述生成画面"
 
 
@@ -121,6 +123,7 @@ def _composition(scenario: str) -> str:
         "element": "单个主体居中，干净浅色背景",
         "meme": "主体突出，允许夸张表情与动作",
         "compose": "多元素自然融合，不堆砌",
+        "create": "按描述构图，主体突出",
     }.get(scenario, "按用户描述构图")
 
 
@@ -130,6 +133,7 @@ def _lighting(scenario: str) -> str:
         "element": "柔和均匀",
         "meme": "明亮",
         "compose": "与场景一致",
+        "create": "按描述",
     }.get(scenario, "自然光")
 
 
@@ -137,7 +141,7 @@ def _negative(scenario: str) -> str:
     base = "不要任何文字、水印、字幕、logo；不要多余人物；不要变形的手脚"
     if scenario == "element":
         return base + "；不要背景残留"
-    if scenario == "meme":
+    if scenario in ("meme", "create"):
         return base + "；不要真实品牌 logo"
     return base
 

@@ -1,4 +1,4 @@
-"""产品能力地图：9 项能力的统一中文视图，供计划卡与 Agent 自检。
+"""产品能力地图：10 项能力的统一中文视图，供计划卡与 Agent 自检。
 
 只读 agent/policy.py 的静态注册表，不做网络/文件 I/O。
 """
@@ -14,12 +14,13 @@ class CapabilityError(Exception):
 
 STATUS_LABELS = {"ready": "可用", "beta": "可用（需复核）", "planned": "未实现"}
 
-# 产品对用户展示的 9 项能力，顺序即表格顺序
+# 产品对用户展示的 10 项能力，顺序即表格顺序
 NAMES = {
     "style.transfer": "整图风格化",
     "style.element": "元素风格化",
     "workshop.compose": "多元素合成",
     "meme.generate": "梗图生成",
+    "image.create": "自由创作（文生图）",
     "caption.draw": "画面加字",
     "color.adjust": "智能调色",
     "trend.fetch": "热点抓取",
@@ -34,7 +35,7 @@ def name_of(function_id: str) -> str:
 
 
 def rows() -> list[dict]:
-    """9 项能力的扁平摘要，顺序稳定（按 NAMES 的插入顺序）。"""
+    """10 项能力的扁平摘要，顺序稳定（按 NAMES 的插入顺序）。"""
     result: list[dict] = []
     for function_id, name in NAMES.items():
         spec = policy.CAPABILITIES.get(function_id)

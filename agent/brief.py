@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from agent.contracts import SCENARIOS, Brief
@@ -26,6 +27,14 @@ SCENARIO_RULES = (
     ("meme", ("梗图", "表情包", "meme")),
     ("compose", ("合成", "拼在一起", "多元素", "组合", "拼图")),
     ("element", ("元素", "单个元素", "只改这个元素")),
+    # 106 号：从零画/做一张图（没有原图也能创作）；放在最后，写了「梗图」仍然走 meme
+    (
+        "create",
+        (
+            "画一张", "画张", "画个", "帮我画", "做一张", "做张", "做一张图",
+            "生成一张", "创作一张", "原创", "宣传图", "海报", "壁纸", "封面",
+        ),
+    ),
 )
 
 # 硬要求识别：值 → 触发词，顺序即输出顺序
@@ -46,10 +55,94 @@ INPUT_COUNTS = {
     "element": (1, 1),
     "color": (1, 1),
     "compose": (1, 3),
-    "meme": (1, 2),
+    # 106 号：梗图 / 自由创作允许 0 张参考图（纯文字出图）
+    "meme": (0, 2),
+    "create": (0, 3),
 }
 
 BUDGET_MESSAGE = "预算超出单次上限：最多 4 张 / ¥2.00 / 600 秒"
+
+# 107 号：后期叠字幕的样式（对应 modules/caption.py 的 style）
+CAPTION_STYLES = ("subtitle", "bar", "bubble", "free")
+
+# 108 号：组图张数区间（与单次 max_images ≤ 4 对齐）
+SHOT_LIMITS = (2, 4)
+
+
+def normalize_shots(shots) -> list[dict]:
+    """组图分镜归一：只留 dict、字段裁剪；visual 为空直接报错（第几张要写清楚）。"""
+    if not isinstance(shots, (list, tuple)):
+        return []
+    result: list[dict] = []
+    for index, item in enumerate(shots, start=1):
+        if not isinstance(item, dict):
+            continue
+        visual = str(item.get("visual") or "").strip()[:400]
+        if not visual:
+            raise BriefError(f"组图第 {index} 张缺少画面描述（visual）")
+        caption_style = str(item.get("caption_style") or "subtitle").strip()
+        result.append(
+            {
+                "title": str(item.get("title") or "").strip()[:12],
+                "visual": visual,
+                "caption": str(item.get("caption") or "").strip()[:60],
+                "caption_style": caption_style if caption_style in CAPTION_STYLES else "subtitle",
+                "extra": str(item.get("extra") or "").strip()[:200],
+                "style": str(item.get("style") or "").strip(),
+                "size": str(item.get("size") or "").strip(),
+            }
+        )
+    return result
+
+# 105 号：画幅 → 火山方舟官方 2K 档位尺寸（比例相同、总像素在 Seedream 允许区间内）
+ASPECT_SIZES = {
+    "1:1": "2048x2048", "4:3": "2304x1728", "3:4": "1728x2304",
+    "16:9": "2848x1600", "9:16": "1600x2848", "3:2": "2496x1664",
+    "2:3": "1664x2496", "21:9": "3136x1344",
+}
+
+# 关键词 → 画幅；顺序即优先级（「开屏」比「竖屏」更具体，先判）
+ASPECT_KEYWORDS = (
+    ("9:16", ("开屏",)),
+    ("3:4", ("竖屏", "竖图", "竖版", "竖构图", "纵向", "手机壁纸", "手机竖屏", "抖音图文", "某音图文")),
+    ("16:9", ("横屏", "横图", "横版", "横构图", "宽屏", "电脑壁纸")),
+    ("1:1", ("方图", "方形", "正方形", "头像")),
+)
+
+# 数字 + 分隔符（:：xX×*/ 或「比」）+ 数字
+_ASPECT_PATTERN = re.compile(r"(\d{1,2})\s*[:：xX×*/比]\s*(\d{1,2})")
+
+
+def normalize_aspect(value: str) -> str:
+    """把 `3：4` / `3x4` / `3×4` / `3*4` / `3/4` / `3比4` 归一成 `3:4`；不认识的返回空串。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\s+", "", text)
+    text = re.sub(r"[:：xX×*/比]", ":", text)
+    return text if text in ASPECT_SIZES else ""
+
+
+def detect_aspect(text: str) -> str:
+    """从一句话里认画幅：显式数字比例优先，其次关键词；认不出返回空串。"""
+    content = str(text or "")
+    for match in _ASPECT_PATTERN.finditer(content):
+        key = normalize_aspect(f"{match.group(1)}:{match.group(2)}")
+        if key:
+            return key
+    for key, words in ASPECT_KEYWORDS:
+        if any(word in content for word in words):
+            return key
+    return ""
+
+
+def resolved_size(brief: Brief, fallback: str = "2K") -> str:
+    """Brief → 实际出图尺寸：有合法画幅走档位表，否则沿用 output_size。"""
+    aspect = normalize_aspect(getattr(brief, "aspect", "") or "")
+    if aspect:
+        return ASPECT_SIZES[aspect]
+    return str(brief.output_size or fallback)
+
 
 
 def _library_style_names() -> list[str]:
@@ -134,6 +227,7 @@ def parse_brief(
         source_image=paths[0] if paths else None,
         wants_text=wants_text,
         output_size="2K",
+        aspect=detect_aspect(raw),
         extra={"raw": raw, "extra_text": raw},
     )
 
@@ -172,7 +266,7 @@ def validate_brief(brief: Brief) -> Brief:
         if not style:
             raise BriefError("缺少风格：请说明想要哪种风格")
         _ensure_style_exists(style)
-    elif scenario in ("compose", "element") and style:
+    elif scenario in ("compose", "element", "create") and style:
         _ensure_style_exists(style)
     brief.style = style
 
@@ -197,6 +291,8 @@ def validate_brief(brief: Brief) -> Brief:
     low, high = INPUT_COUNTS.get(scenario, (1, 4))
     if not (low <= len(resolved) <= high):
         scene_name = SCENARIOS[scenario]
+        if low == 0:
+            raise BriefError(f"{scene_name}最多 {high} 张参考图，当前 {len(resolved)} 张")
         if low == high:
             raise BriefError(f"{scene_name}需要 {low} 张输入图，当前 {len(resolved)} 张")
         raise BriefError(f"{scene_name}需要 {low}–{high} 张输入图，当前 {len(resolved)} 张")
@@ -210,6 +306,36 @@ def validate_brief(brief: Brief) -> Brief:
 
     brief.inputs = resolved
     brief.source_image = resolved[0] if resolved else None
+
+    # 107 号：字幕（后期叠加）—— 硬要求「不加字」优先，静默清空
+    brief.caption = str(getattr(brief, "caption", "") or "").strip()[:120]
+    if brief.caption_style not in CAPTION_STYLES:
+        brief.caption_style = "subtitle"
+    if "no_text" in brief.hard_requirements:
+        brief.caption = ""
+
+    # 108 号：组图分镜规则（2–4 张，且不超过本次张数上限）
+    brief.shots = normalize_shots(getattr(brief, "shots", []) or [])
+    if brief.shots:
+        count = len(brief.shots)
+        if not (SHOT_LIMITS[0] <= count <= SHOT_LIMITS[1]):
+            raise BriefError(f"组图需要 2–4 张，当前 {count} 张")
+        if count > int(brief.max_images):
+            raise BriefError(
+                f"组图 {count} 张超过本次张数上限 {brief.max_images}（请调大 max_images）"
+            )
+
+    # 105 号：画幅归一；不认识的直接报错，别让下游拿到脏值
+    raw_aspect = str(getattr(brief, "aspect", "") or "").strip()
+    if not raw_aspect:
+        brief.aspect = ""
+    else:
+        normalized = normalize_aspect(raw_aspect)
+        if not normalized:
+            raise BriefError(
+                f"不认识的画幅：{raw_aspect}（可选：{'、'.join(ASPECT_SIZES)}）"
+            )
+        brief.aspect = normalized
     return brief
 
 
@@ -229,6 +355,12 @@ def brief_summary(brief: Brief) -> str:
             f"{scene_name}｜风格：{style_name}｜参考 {count} 张"
             f"｜预算 ¥{brief.budget_cny:.2f} / {brief.max_images} 张"
         )
+    elif brief.scenario == "create":
+        # 106 号：自由创作可以 0 张参考图，写成「参考」而不是「输入」
+        summary = (
+            f"{scene_name}｜风格：{brief.style or '按描述'}｜{count} 张参考"
+            f"｜预算 ¥{brief.budget_cny:.2f} / {brief.max_images} 张"
+        )
     else:
         summary = (
             f"{scene_name}｜风格：{style_name}｜{count} 张输入"
@@ -237,4 +369,13 @@ def brief_summary(brief: Brief) -> str:
     event = str((brief.hotspot or {}).get("event") or "").strip()
     if event:
         summary += f"｜热点：{event[:20]}"
+    aspect = normalize_aspect(getattr(brief, "aspect", "") or "")
+    if aspect:
+        summary += f"｜画幅 {aspect}"
+    caption = str(getattr(brief, "caption", "") or "").strip()
+    if caption:
+        summary += f"｜字幕：{caption[:12]}"
+    shots = getattr(brief, "shots", None) or []
+    if shots:
+        summary += f"｜组图 {len(shots)} 张"
     return summary

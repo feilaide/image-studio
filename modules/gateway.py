@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -198,21 +199,36 @@ def new_run(
     return context
 
 
-def _mock_image(prompt: str, task: str) -> Image.Image:
-    """768×768 竖渐变图；颜色由 prompt 的 sha1 决定，同 prompt 同图。"""
+def _mock_dims(size: str = "2K") -> tuple[int, int]:
+    """105 号：把 "宽x高" 按比例缩到最长边 768（8 的倍数）；档位/解析失败一律 768×768。"""
+    text = str(size or "").strip().lower().replace("×", "x")
+    match = re.fullmatch(r"(\d{2,5})x(\d{2,5})", text)
+    if not match:
+        return (768, 768)
+    width, height = int(match.group(1)), int(match.group(2))
+    if width <= 0 or height <= 0:
+        return (768, 768)
+    ratio = 768 / max(width, height)
+    scaled_w = max(8, int(round(width * ratio / 8)) * 8)
+    scaled_h = max(8, int(round(height * ratio / 8)) * 8)
+    return (scaled_w, scaled_h)
+
+
+def _mock_image(prompt: str, task: str, size: str = "2K") -> Image.Image:
+    """768 长边的渐变占位图（按 size 的比例）；颜色由 prompt 的 sha1 决定，同 prompt 同图。"""
     digest = hashlib.sha1((prompt or "").encode("utf-8")).hexdigest()
     seed = bytes.fromhex(digest[:6])
     top = (60 + seed[0] % 120, 70 + seed[1] % 110, 100 + seed[2] % 120)
     bottom = (min(255, top[0] + 110), min(255, top[1] + 95), min(255, top[2] + 70))
 
-    size = 768
-    img = Image.new("RGB", (size, size))
+    width, height = _mock_dims(size)
+    img = Image.new("RGB", (width, height))
     draw = ImageDraw.Draw(img)
-    for y in range(size):
-        ratio = y / (size - 1)
+    for y in range(height):
+        ratio = y / max(1, height - 1)
         color = tuple(int(top[i] + (bottom[i] - top[i]) * ratio) for i in range(3))
-        draw.line([(0, y), (size, y)], fill=color)
-    draw.rectangle([16, 16, size - 16, size - 16], outline=(255, 255, 255), width=2)
+        draw.line([(0, y), (width, y)], fill=color)
+    draw.rectangle([16, 16, width - 16, height - 16], outline=(255, 255, 255), width=2)
     draw.text((32, 32), "MOCK", fill=(255, 255, 255))
     draw.text((32, 56), str(task)[:40], fill=(255, 255, 255))
     draw.text((32, 80), digest[:8], fill=(255, 255, 255))
@@ -264,26 +280,29 @@ def stylize(
     full_prompt: str = "",
     task: str = "style.transfer",
     model: str | None = None,
+    size: str | None = None,
 ):
     """整图风格化：只允许 Seedream 接入点。
 
     99 号：`mode` 仅保留兼容；`full_prompt` 是 Agent 编译好的完整提示词（五段+创意画面）。
+    105 号：`size` 透传给 Seedream（"2K" 或 "1728x2304"），mock 占位图也按此比例。
     """
     spec = policy.resolve_model(task, model)
     if spec.provider != "seedream":
         raise GatewayError(f"stylize 仅支持 Seedream 接入点，当前：{spec.provider}")
 
+    size_label = str(size or "2K").strip() or "2K"
     refs = list(style_refs or [])
     run.budget.check("image", spec.unit_cost_cny)
     prompt_chars = len(str(full_prompt or "") or style_prompt or "") + len(extra or "")
     started = time.time()
 
     if run.mock:
-        result = _mock_image(f"{style_prompt}|{extra}|{full_prompt}", task)
+        result = _mock_image(f"{style_prompt}|{extra}|{full_prompt}", task, size=size_label)
         seconds = time.time() - started
         run.budget.spend("image", 0.0)
         _record(
-            run, task=task, spec=spec, kind="image", refs=len(refs), size="2K",
+            run, task=task, spec=spec, kind="image", refs=len(refs), size=size_label,
             ok=True, seconds=seconds, cost_cny=0.0, prompt_chars=prompt_chars,
         )
         return result
@@ -293,11 +312,11 @@ def stylize(
     try:
         result = stylize_mod.stylize(
             img, style_prompt, extra=extra, mode=mode, style_refs=style_refs,
-            full_prompt=full_prompt,
+            full_prompt=full_prompt, size=size_label,
         )
     except Exception as exc:
         _record(
-            run, task=task, spec=spec, kind="image", refs=len(refs), size="2K",
+            run, task=task, spec=spec, kind="image", refs=len(refs), size=size_label,
             ok=False, seconds=time.time() - started, cost_cny=0.0,
             prompt_chars=prompt_chars, error=str(exc),
         )
@@ -306,7 +325,7 @@ def stylize(
     seconds = time.time() - started
     run.budget.spend("image", spec.unit_cost_cny)
     _record(
-        run, task=task, spec=spec, kind="image", refs=len(refs), size="2K",
+        run, task=task, spec=spec, kind="image", refs=len(refs), size=size_label,
         ok=True, seconds=seconds, cost_cny=spec.unit_cost_cny, prompt_chars=prompt_chars,
     )
     return result
@@ -332,7 +351,7 @@ def generate(
     started = time.time()
 
     if run.mock:
-        result = _mock_image(prompt, task)
+        result = _mock_image(prompt, task, size=size)
         seconds = time.time() - started
         run.budget.spend("image", 0.0)
         _record(

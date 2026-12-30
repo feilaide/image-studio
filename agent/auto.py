@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from agent import hotspot, ideator, policy, scout
-from agent.brief import Brief, BriefError
+from agent.brief import Brief, BriefError, detect_aspect, normalize_aspect
 from agent.runtime import AgentRuntime
 from modules import style_lab
 
@@ -164,7 +164,7 @@ def _pick_style(topic: dict, style: str, index: int, names: set[str]) -> str:
     return DEFAULT_STYLE_ROTATION[int(index) % len(DEFAULT_STYLE_ROTATION)]
 
 
-def build_brief(topic: dict, *, image=None, style="", index=0) -> Brief:
+def build_brief(topic: dict, *, image=None, style="", index=0, aspect="") -> Brief:
     """把一条选题变成可直接排计划的安全 Brief（风格化 / 1 张 / 标准渲染）。"""
     data = topic if isinstance(topic, dict) else {}
     picked = _pick_style(data, style, index, _style_names())
@@ -202,6 +202,7 @@ def build_brief(topic: dict, *, image=None, style="", index=0) -> Brief:
             "compose_prompt": data.get("extra") or "",
         },
         output_size="2K",
+        aspect=normalize_aspect(aspect) or detect_aspect(goal),
         source_image=str(img),
     )
 
@@ -251,6 +252,7 @@ def run_batch(
     exclude_ids=(),
     plan_only=False,
     use_history=False,
+    aspect="",
 ) -> dict:
     """跑一批：选题 → 预算闸门 → 逐条 prepare/run → manifest。单条失败不中断。"""
     base = Path(runs_root) if runs_root else PROJECT_ROOT / "runs"
@@ -313,7 +315,9 @@ def run_batch(
 
         try:
             style_arg = "" if str(style) == "rotate" else str(style)
-            brief = build_brief(topic, image=input_path, style=style_arg, index=index)
+            brief = build_brief(
+                topic, image=input_path, style=style_arg, index=index, aspect=aspect
+            )
             # 99/101 号：真实模式下先读图画像 → 定路线 → 写概念 → 自检；失败不阻断
             if not mock and not plan_only:
                 text_core = f"{topic.get('event', '')} {brief.goal}".strip()
@@ -572,6 +576,10 @@ def main(argv=None) -> int:
     parser.add_argument("--topic", default="", help="单条选题：整句照原样使用，不按逗号/顿号拆分（适合自然语言创作需求）")
     parser.add_argument("--direction", default="rotate", choices=("rotate",) + DIRECTION_IDS)
     parser.add_argument("--style", default="rotate", help="rotate 或某个内置风格名")
+    parser.add_argument(
+        "--aspect", default="",
+        help="画幅：1:1/3:4/4:3/9:16/16:9/3:2/2:3/21:9，不填则从选题文字里认",
+    )
     parser.add_argument("--input", dest="input_path", default="", help="指定底图（默认按选题关键词挑样例）")
     parser.add_argument("--real", action="store_true", help="真出图（默认演练：不花钱、不出网）")
     parser.add_argument("--max-cost", dest="max_cost", type=float, default=1.0, help="本批预估花费上限（¥）")
@@ -597,6 +605,7 @@ def main(argv=None) -> int:
             runs_root=args.runs_dir or None,
             plan_only=args.plan_only,
             use_history=not args.no_dedupe,
+            aspect=args.aspect,
         )
     except BriefError as exc:
         print(f"自动创作失败：{exc}")

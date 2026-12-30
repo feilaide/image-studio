@@ -229,11 +229,12 @@ class PlanTest(BaseCase):
 
 
 class CapabilityTest(unittest.TestCase):
-    def test_rows_nine(self):
+    def test_rows_ten(self):
         rows = capabilities.rows()
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 10)
         ids = [row["id"] for row in rows]
         self.assertIn("meme.generate", ids)
+        self.assertIn("image.create", ids)
         labels = {row["id"]: row["status_label"] for row in rows}
         self.assertEqual(labels["style.element"], "可用（需复核）")
         self.assertEqual(set(rows[0]), {

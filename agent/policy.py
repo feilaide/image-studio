@@ -101,6 +101,7 @@ TASK_ROUTES: dict[str, str] = {
     "style.element": "seedream-4.0",      # 单元素风格化（尚未实现）
     "workshop.compose": "seedream-4.0",   # 角色+场景+元素合成
     "meme.generate": "seedream-4.0",      # 梗图生成
+    "image.create": "seedream-4.0",       # 106 号：自由创作（0–3 张参考图）
     "poster.text": "seedream-4.0",        # 带字成品
     "review.image": "ark-chat",           # 出图后回看
     "plan.text": "ark-chat",              # 规划/改提示词
@@ -174,6 +175,19 @@ CAPABILITIES: dict[str, FunctionSpec] = {
         unit_cost_cny=0.12,
         failure_modes=("文字残留", "角色不一致", "元素漏画"),
         suitable_for=("梗图", "表情包", "多参考拼贴"),
+    ),
+    "image.create": FunctionSpec(
+        id="image.create",
+        module="agent/runtime.py + modules/gateway.py",
+        entry="gateway.generate",
+        status="beta",
+        inputs=("文字描述", "0–3 张参考图"),
+        outputs=("成图",),
+        limits={"refs": "0-3", "size": "1K/2K/4K 或 宽x高"},
+        latency_s=(20, 90),
+        unit_cost_cny=0.12,
+        failure_modes=("主体漂移", "元素漏画", "文字乱码"),
+        suitable_for=("从零创作", "文字/参考图生图"),
     ),
     "caption.draw": FunctionSpec(
         id="caption.draw",

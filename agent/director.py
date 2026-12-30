@@ -15,13 +15,15 @@ import re
 from dataclasses import dataclass, field
 
 from agent import ideator
+from agent.brief import detect_aspect, normalize_aspect
 from modules import ark_chat, style_lab
 
 # §4.1 原文照抄：schema 写死枚举，模型才不会自由发挥（宽松 prompt 实测 26 秒且不可用）
 INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要解释、不要代码块。字段：
 {"action":"create"或"ask",
-"scenario":必须是 style/compose/color/meme/element 之一，问功能时留空串,
+"scenario":必须是 style/compose/color/meme/element/create 之一，问功能时留空串,
 "style":内置风格名之一（3D皮克斯/古典油画/吉卜力手绘/国风工笔/日系动漫/水彩/电影感/赛博朋克），没提到就留空串,
+"aspect":只能是空串或 1:1/4:3/3:4/16:9/9:16/3:2/2:3/21:9 之一（没提到留空串）,
 "hards":数组，元素只能取 no_face_change/no_text/keep_composition/no_extra_limbs,
 "goal":"一句可执行的中文描述",
 "say":"回给用户的一句话",
@@ -29,10 +31,12 @@ INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要
 规则：
 - action=create 时必须给 concept；action=ask 时 concept 给空对象 {}。
 - hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。
+- aspect 只按用户明说的来：说竖图/竖屏但没给数字优先 3:4，说横图/横屏优先 16:9，明确说了数字比例以数字为准；没提就留空串。
+- 用户要你从零创作/画一张/做张图，且没给参考图 → scenario=create（create 不需要参考图）。
 - concept 要贴题、有网感：别只写「把 X 换成 Y 风格」，要给主体一个身份/场景/小故事或反差；头像写真类不出恶搞梗，把创意放在光影氛围质感上；不低俗、不涉政、不出现真人明星和真实品牌 logo、不要要求画面里出现文字。"""
 
 ACTIONS = ("ask", "create", "tweak")
-SCENARIO_VALUES = ("style", "compose", "color", "meme", "element")
+SCENARIO_VALUES = ("style", "compose", "color", "meme", "element", "create")
 HARD_VALUES = ("no_face_change", "no_text", "keep_composition", "no_extra_limbs")
 NEEDS_IMAGE = ("style", "compose", "element")
 RENDER_MODE = "标准"
@@ -44,6 +48,14 @@ SCENARIO_WORDS = (
     ("color", ("调色", "色调", "亮一点", "暗一点", "饱和度")),
     ("meme", ("梗图", "梗", "表情包", "搞笑")),
     ("element", ("元素", "角色", "贴纸", "立绘")),
+    # 106 号：从零画/做一张图；放在最后，「梗」仍然先命中 meme
+    (
+        "create",
+        (
+            "画一张", "画张", "画个", "帮我画", "做一张", "做张", "生成一张",
+            "原创", "宣传图", "海报", "壁纸", "封面",
+        ),
+    ),
 )
 HARD_WORDS = (
     ("no_face_change", ("不改脸", "别变脸")),
@@ -80,6 +92,7 @@ class Intent:
     action: str
     scenario: str = ""
     style: str = ""
+    aspect: str = ""
     mode: str = RENDER_MODE
     hards: tuple[str, ...] = ()
     goal: str = ""
@@ -92,6 +105,7 @@ class Intent:
             "action": self.action,
             "scenario": self.scenario,
             "style": self.style,
+            "aspect": self.aspect,
             "mode": self.mode,
             "hards": list(self.hards),
             "goal": self.goal,
@@ -168,7 +182,8 @@ def intent_from_rules(text: str, *, has_input: bool = False) -> Intent:
     if action == "create" and pure_question:
         action = "ask"
     if action == "create" and not scenario:
-        scenario = "style"
+        # 106 号：没图也能从零创作；有图按风格化处理
+        scenario = "style" if has_input else "create"
     if action == "ask":
         scenario = ""
     hard = detect_hards(raw)
@@ -177,6 +192,7 @@ def intent_from_rules(text: str, *, has_input: bool = False) -> Intent:
         action=action,
         scenario=scenario,
         style=style,
+        aspect=detect_aspect(raw),
         mode=RENDER_MODE,
         hards=hard,
         goal=raw[:120],
@@ -243,7 +259,8 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
     if action not in ACTIONS:
         action = "create" if (scenario or style) else "ask"
     if action == "create" and not scenario:
-        scenario = "style" if style else ""
+        # 106 号：模型没给场景时，有图按风格化、没图按自由创作兜底
+        scenario = "style" if has_input else "create"
     if action == "create" and not scenario:
         action = "ask"
     if action == "ask":
@@ -259,6 +276,7 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
         action=action,
         scenario=scenario,
         style=style,
+        aspect=normalize_aspect(str(data.get("aspect") or "")) or detect_aspect(raw),
         mode=RENDER_MODE,
         hards=hards,
         goal=goal,

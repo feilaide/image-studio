@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 from agent import critic, hotspot as hotspot_mod, moderation, planner, promptsmith, tools
-from agent.brief import brief_summary, validate_brief
+from agent.brief import brief_summary, resolved_size, validate_brief
 from agent.contracts import SCENARIOS, Brief, Plan, Step, StepResult
 from agent.executor import Executor
 from agent.runs import RunStore
@@ -113,6 +113,9 @@ class AgentRuntime:
             "workshop.compose": self._handle_compose,
             "color.adjust": self._handle_color,
             "meme.generate": self._handle_meme,
+            "image.create": self._handle_create,
+            "caption.draw": self._handle_caption,
+            "series.render": self._handle_series,
             "critic": self._handle_critic,
             "deliver": self._handle_deliver,
         }
@@ -140,6 +143,16 @@ class AgentRuntime:
             "style": self.brief.style,
             "has_input": bool(self.brief.inputs),
             "summary": brief_summary(self.brief),
+            # 105 号：画幅（规范键，空串=方图）与实际出图尺寸
+            "aspect": self.brief.aspect,
+            "size": resolved_size(self.brief),
+            # 107 号：后期字幕（空 = 不加字）
+            "caption": self.brief.caption,
+            # 108 号：组图分镜摘要
+            "shots": [
+                {"title": shot.get("title", ""), "caption": shot.get("caption", "")}
+                for shot in (self.brief.shots or [])
+            ],
             # 99 号：创意概念（作品名 / 一句话梗 / 画面要点），计划卡最前面展示
             "concept": dict((self.brief.extra or {}).get("concept") or {}),
             "steps": [
@@ -233,6 +246,15 @@ class AgentRuntime:
             # 99 号：不再有轻量/彻底 → summary 不再带 mode 字段
             "steps": steps,
             "final": str(artifacts.get("final") or ""),
+            # 108 号：组图整组交付（单张时就是 [final]）
+            "finals": [
+                str(p)
+                for p in (
+                    artifacts.get("finals")
+                    or ([artifacts["final"]] if artifacts.get("final") else [])
+                )
+            ],
+            "shots": list(artifacts.get("shots") or []),
             "compare": str(artifacts.get("compare") or ""),
             "verdict": dict(verdict),
             "attempts": attempt_rows,
@@ -255,6 +277,8 @@ class AgentRuntime:
         style = str(params.get("style") or (brief.style if brief else ""))
         extra = str(params.get("extra") or "")
         inputs = params.get("inputs") or (brief.inputs if brief else [])
+        # 105 号：画幅/尺寸透传到出图（params 优先，其次按 brief 的画幅算）
+        size = str(params.get("size") or (resolved_size(brief) if brief is not None else "2K"))
         rows: list[dict] = []
 
         # 用户原话在前，热点块在后；无热点时 extra 不变
@@ -291,7 +315,8 @@ class AgentRuntime:
                 # 99 号：标准渲染口径 + 五段（含创意画面）+ 补充（热点 / 上一轮评审建议）拼成完整 prompt
                 full_prompt = build_render_prompt(style, sections, extra)
                 img = gateway.stylize(
-                    ctx, source, style_prompt, extra="", style_refs=refs, full_prompt=full_prompt
+                    ctx, source, style_prompt, extra="", style_refs=refs,
+                    full_prompt=full_prompt, size=size,
                 )
                 path = self.store.artifact_path(ctx.run_id, f"attempt_{attempt}")
                 img.convert("RGB").save(path, quality=95)
@@ -541,7 +566,7 @@ class AgentRuntime:
         )
 
     def _handle_meme(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
-        """梗图：1–2 张参考图，meme_single 拼 prompt，走 meme.generate 任务。"""
+        """梗图：0–2 张参考图，meme_single 拼 prompt，走 meme.generate 任务。"""
         params = step.params or {}
         brief = self.brief
         rows: list[dict] = []
@@ -549,10 +574,8 @@ class AgentRuntime:
         if brief is None or self.store is None:
             return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
 
+        # 106 号：梗图允许 0 张参考图（纯文字梗图），不再直接判失败
         inputs = params.get("inputs") or brief.inputs
-        if not inputs:
-            return StepResult(ok=False, note="没有输入图", data={"attempts": rows})
-
         extra_text = str((brief.extra or {}).get("extra_text") or "")
         size = str(params.get("size") or brief.output_size or "2K")
 
@@ -571,7 +594,7 @@ class AgentRuntime:
             prompt = brief.goal + (f"\n补充：{extra_text}" if extra_text else "")
 
         try:
-            refs = [Image.open(str(item)).convert("RGB") for item in inputs[:2]]
+            refs = [Image.open(str(item)).convert("RGB") for item in inputs[:2]] if inputs else None
             image = gateway.generate(ctx, prompt, refs=refs, size=size, task="meme.generate")
             path = self.store.artifact_path(ctx.run_id, "meme")
             image.convert("RGB").save(path, quality=95)
@@ -604,9 +627,257 @@ class AgentRuntime:
         except Exception as exc:
             return StepResult(ok=False, note=str(exc), data={"attempts": rows})
 
+    def _handle_create(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """106 号：自由创作——0~3 张参考图，风格可空，纯文字也能出图。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        inputs = params.get("inputs") or brief.inputs
+        body = str(params.get("prompt") or brief.goal).strip()
+        # 自由创作没有原图可比，描述必须进提示词：extra 为空就用 goal 顶上
+        extra_text = str((brief.extra or {}).get("extra_text") or "").strip() or body
+        size = str(params.get("size") or resolved_size(brief))
+
+        style = str(params.get("style") or brief.style or "").strip()
+        style_prompt = ""
+        if style:
+            try:
+                style_prompt = style_lab.get_style_prompt(style) or ""
+            except Exception:
+                style_prompt = ""
+
+        compiled = promptsmith.compile_prompt(ctx, brief, extra=extra_text, style_prompt=style_prompt)
+        prompt = compiled.to_prompt()
+        self._prompt_source = compiled.source
+        if not prompt:  # 兜底：编译为空时用原字符串模板
+            body = str(params.get("prompt") or brief.goal)
+            prompt = body + (f"\n补充：{extra_text}" if extra_text else "")
+
+        try:
+            refs = [Image.open(str(item)).convert("RGB") for item in inputs[:3]] if inputs else None
+            image = gateway.generate(ctx, prompt, refs=refs, size=size, task="image.create")
+            path = self.store.artifact_path(ctx.run_id, "create")
+            image.convert("RGB").save(path, quality=95)
+
+            verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+            rows.append(
+                {
+                    "attempt": 1,
+                    "image": str(path),
+                    "passed": bool(verdict.passed),
+                    "score": verdict.score,
+                    "hard_fails": list(verdict.hard_fails),
+                    "method": verdict.method,
+                }
+            )
+            self._attempts = rows
+            self._verdict = verdict
+            self._image = str(path)
+
+            if verdict.passed:
+                return StepResult(
+                    note=f"创作完成（{verdict.method}）",
+                    data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+                )
+            return StepResult(
+                ok=False,
+                note="评审未通过：" + ("、".join(critic.hard_fail_labels(verdict)) or "未达通过线"),
+                data={"image": str(path), "verdict": verdict.to_dict(), "attempts": rows},
+            )
+        except Exception as exc:
+            return StepResult(ok=False, note=str(exc), data={"attempts": rows})
+
+    def _handle_caption(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """107 号：把字幕后期叠到成品上（纯本地 PIL，零网络零成本）。
+
+        返回 `{"image": 新路径}`，执行器会把它并进 artifacts，
+        后面的 critic / deliver 自动改用叠字后的图。
+        """
+        params = step.params or {}
+        image_path = artifacts.get("image")
+        text = str(params.get("text") or "").strip()
+        style = str(params.get("style") or "subtitle").strip() or "subtitle"
+
+        if self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief")
+        if not image_path or not Path(str(image_path)).is_file():
+            return StepResult(ok=False, note="没有可叠字幕的成品")
+        if not text:
+            return StepResult(note="没有字幕文字，跳过")
+
+        try:
+            from modules import caption as caption_mod
+
+            img = Image.open(str(image_path)).convert("RGB")
+            out = caption_mod.draw_caption(img, text, style=style)
+            path = self.store.artifact_path(ctx.run_id, "captioned")
+            out.convert("RGB").save(path, quality=95)
+        except Exception as exc:
+            return StepResult(ok=False, note=f"叠字幕失败：{exc}")
+
+        return StepResult(
+            note=f"已叠字幕：「{text[:14]}」",
+            data={"image": str(path), "caption_image": str(path), "caption": text},
+        )
+
+    def _handle_series(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
+        """108 号：组图——逐张生成（可带每张自己的字幕），单张失败不中断整组。"""
+        params = step.params or {}
+        brief = self.brief
+        rows: list[dict] = []
+
+        if brief is None or self.store is None:
+            return StepResult(ok=False, note="运行时尚未准备 brief", data={"attempts": rows})
+
+        shots = [dict(item) for item in (params.get("shots") or [])]
+        inputs = params.get("inputs") or brief.inputs
+        style = str(params.get("style") or brief.style or "")
+        size = str(params.get("size") or resolved_size(brief))
+        task = planner.SCENARIO_TO_FUNCTION.get(brief.scenario, "") or "style.transfer"
+
+        try:
+            refs = [Image.open(str(p)).convert("RGB") for p in inputs[:3]] if inputs else None
+        except Exception as exc:
+            return StepResult(ok=False, note=f"参考图打不开：{exc}", data={"attempts": rows})
+
+        # 每组共享的 brief 去掉整组概念，避免把同一段「创意画面」塞进每一张
+        sub = Brief.from_dict(brief.to_dict())
+        sub.extra = {k: v for k, v in (brief.extra or {}).items() if k != "concept"}
+
+        for index, shot in enumerate(shots, start=1):
+            try:
+                visual = str(shot.get("visual") or "").strip()
+                shot_extra = "；".join(
+                    part for part in (visual, str(shot.get("extra") or "").strip()) if part
+                )
+                shot_style = str(shot.get("style") or style or "").strip()
+                style_prompt = ""
+                if shot_style:
+                    try:
+                        style_prompt = style_lab.get_style_prompt(shot_style) or ""
+                    except Exception:
+                        style_prompt = ""
+
+                compiled = promptsmith.compile_prompt(
+                    ctx, sub, extra=shot_extra, style_prompt=style_prompt
+                )
+                prompt = compiled.to_prompt() or shot_extra
+                self._prompt_source = compiled.source
+
+                image = gateway.generate(
+                    ctx,
+                    prompt,
+                    refs=refs,
+                    size=str(shot.get("size") or size or "2K"),
+                    task=task,
+                )
+                path = self.store.artifact_path(ctx.run_id, f"shot_{index}")
+                image = image.convert("RGB")
+                caption = str(shot.get("caption") or "").strip()
+                if caption:
+                    from modules import caption as caption_mod
+
+                    image = caption_mod.draw_caption(
+                        image, caption, style=str(shot.get("caption_style") or "subtitle")
+                    )
+                image.save(path, quality=95)
+
+                verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+                rows.append(
+                    {
+                        "attempt": index,
+                        "shot": index,
+                        "title": str(shot.get("title") or ""),
+                        "caption": caption,
+                        "image": str(path),
+                        "passed": bool(verdict.passed),
+                        "score": verdict.score,
+                        "hard_fails": list(verdict.hard_fails),
+                        "method": verdict.method,
+                    }
+                )
+            except Exception as exc:
+                rows.append(
+                    {
+                        "attempt": index,
+                        "shot": index,
+                        "title": str(shot.get("title") or ""),
+                        "image": "",
+                        "passed": False,
+                        "error": str(exc),
+                    }
+                )
+
+        self._attempts = rows
+        images = [row["image"] for row in rows if row.get("image")]
+        if not images:
+            first_error = next((row.get("error") for row in rows if row.get("error")), "")
+            return StepResult(
+                ok=False,
+                note="组图一张都没出成：" + str(first_error),
+                data={"attempts": rows, "shots": rows},
+            )
+
+        done_rows = [row for row in rows if row.get("image")]
+        scores = [row["score"] for row in done_rows if row.get("score") is not None]
+        hard_fails: list[str] = []
+        for row in done_rows:
+            for item in row.get("hard_fails") or []:
+                if item not in hard_fails:
+                    hard_fails.append(item)
+        aggregate = {
+            "passed": all(bool(row.get("passed")) for row in done_rows),
+            "score": round(sum(scores) / len(scores), 1) if scores else None,
+            "hard_fails": hard_fails,
+            "reasons": [],
+            "suggestions": [],
+            "details": {},
+            "method": "series",
+        }
+        return StepResult(
+            note=f"组图 {len(images)}/{len(shots)} 张完成",
+            data={
+                "images": images,
+                "shots": rows,
+                "attempts": rows,
+                "image": images[0],
+                "verdict": aggregate,
+            },
+        )
+
     def _handle_critic(self, ctx: gateway.RunContext, step: Step, artifacts: dict) -> StepResult:
         """记录评审结论，不再调用模型。"""
         payload = artifacts.get("verdict")
+        image_path = str(artifacts.get("image") or "")
+        caption_image = str(artifacts.get("caption_image") or "")
+        # 107 号：成品叠过字幕就重新评一次——别拿叠字前的结论给叠字后的成品
+        if caption_image and caption_image == image_path and self.brief is not None:
+            verdict = critic.evaluate(
+                ctx, caption_image, self.brief, reviewer=self.reviewer
+            )
+            self._verdict = verdict
+            payload = verdict.to_dict()
+            if not verdict.passed:
+                labels = critic.hard_fail_labels(verdict)
+                return StepResult(
+                    ok=False,
+                    note="评审未通过：" + ("、".join(labels) or "未达通过线"),
+                    data={"verdict": payload},
+                )
+            note = (
+                f"评审通过（{verdict.score} 分）"
+                if verdict.score is not None
+                else "本地体检通过（未做画面评审）"
+            )
+            return StepResult(
+                note=note,
+                data={"verdict": payload, "reviewed": verdict.method in ("vlm", "injected")},
+            )
+
         if not isinstance(payload, dict) or not payload:
             return StepResult(ok=False, note="缺少评审记录")
 
@@ -641,17 +912,31 @@ class AgentRuntime:
             label = "作品"
         safe_style = re.sub(r'[\\/:*?"<>|\s]+', "_", label).strip("_") or "作品"
 
+        # 108 号：组图一次交付多张；没有 images 就走原来的单张分支
+        series = [
+            str(p) for p in (artifacts.get("images") or []) if p and Path(str(p)).is_file()
+        ]
         try:
             # 104：演练模式单独放 _mock/，作品库扫不到；真实模式路径不变
             target_dir = self.outputs_dir / "_mock" if ctx.mock else self.outputs_dir
             target_dir.mkdir(parents=True, exist_ok=True)
-            final = target_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
-            image = Image.open(str(image_path)).convert("RGB")
-            image.save(final, quality=95)
+            if series:
+                finals = []
+                for index, src in enumerate(series, start=1):
+                    dest = target_dir / f"agent_{ctx.run_id}_{safe_style}_{index:02d}.jpg"
+                    Image.open(src).convert("RGB").save(dest, quality=95)
+                    finals.append(str(dest))
+                image = Image.open(series[0]).convert("RGB")
+                note = f"已保存 {len(finals)} 张：{Path(finals[0]).name} 等"
+            else:
+                final = target_dir / f"agent_{ctx.run_id}_{safe_style}.jpg"
+                image = Image.open(str(image_path)).convert("RGB")
+                image.save(final, quality=95)
+                finals = [str(final)]
+                note = f"已保存：{final.name}"
         except Exception as exc:
             return StepResult(ok=False, note=f"成品保存失败：{exc}")
 
-        note = f"已保存：{final.name}"
         compare = ""
         try:
             source = None
@@ -674,5 +959,10 @@ class AgentRuntime:
 
         return StepResult(
             note=note,
-            data={"final": str(final), "compare": compare, "image": str(image_path)},
+            data={
+                "final": finals[0],
+                "finals": finals,
+                "compare": compare,
+                "image": str(image_path),
+            },
         )

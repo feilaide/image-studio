@@ -283,6 +283,13 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
             lines.append(
                 "路线：美感大片——评审时看「质感、光影、构图是否高级，别堆无关道具」"
             )
+    # 107 号：后期叠的字属于预期内容，别当成画面文字瑕疵
+    caption = str(getattr(brief, "caption", "") or "").strip()
+    if caption:
+        lines.append(
+            f"后期字幕：成品上的字幕「{caption}」是后期叠加的，属于预期内容——"
+            "不要把它当画面文字瑕疵，clean 维度不要因此扣分；重点看字幕和画面是否互补。"
+        )
     lines += [
         "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",
         "渲染口径：标准渲染——主体身份/辨识度与姿态应保住；画风要完整重译（笔触/材质/色彩/光影）；"

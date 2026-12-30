@@ -12,13 +12,14 @@ class RuleTest(unittest.TestCase):
     """§4.2 规则兜底（mock=True 时不出网）。"""
 
     def test_rule_style_scene(self):
-        intent = director.parse_intent("做一张国风工笔的图", mock=True)
+        # 106 号：有图 + 明确「改成」→ 仍走风格化（自由创作只管从零画）
+        intent = director.parse_intent("把这张图改成国风工笔", has_input=True, mock=True)
         self.assertEqual(intent.scenario, "style")
         self.assertEqual(intent.style, "国风工笔")
         self.assertEqual(intent.action, "create")
 
     def test_rule_missing_image(self):
-        intent = director.parse_intent("做一张国风工笔的图", has_input=False, mock=True)
+        intent = director.parse_intent("改成国风工笔", has_input=False, mock=True)
         self.assertIn("参考图", intent.missing)
         self.assertEqual(intent.action, "create")
 
@@ -113,7 +114,9 @@ class LLMTest(unittest.TestCase):
         )
         self.assertIn(intent.action, ("ask", "create"))
         self.assertEqual(intent.style, "水彩")
-        self.assertIn("参考图", intent.missing)
+        # 106 号：「做一张水彩」没有参考图也走自由创作，不再拦「缺参考图」
+        self.assertEqual(intent.scenario, "create")
+        self.assertEqual(intent.missing, ())
 
     # A5-2：带风格名的纯问句 → ask，不再回「先给我一张图」
     def test_rule_style_question_is_ask(self):

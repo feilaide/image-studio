@@ -15,7 +15,7 @@ NEGATIONS = ("不", "别", "勿", "没", "免")
 _FALSE_FRIENDS = ("特别", "区别", "类别", "分别", "告别", "个别")
 
 from agent import capabilities, hotspot as hotspot_mod, policy
-from agent.brief import validate_brief
+from agent.brief import resolved_size, validate_brief
 from agent.contracts import Brief, Plan, Step
 
 
@@ -30,18 +30,23 @@ SCENARIO_TO_FUNCTION = {
     "element": "style.element",
     "meme": "meme.generate",
     "color": "color.adjust",
+    "create": "image.create",
 }
 
-# A2-1：接入工坊合成（单方案）；A2-5：接入智能调色与梗图
+# A2-1：接入工坊合成（单方案）；A2-5：接入智能调色与梗图；106 号：接入自由创作
 SUPPORTED_FUNCTIONS = {
     "style.transfer",
     "style.element",
     "workshop.compose",
     "color.adjust",
     "meme.generate",
+    "image.create",
 }
 
-IMAGE_KINDS = ("style.transfer", "style.element", "workshop.compose", "meme.generate")
+IMAGE_KINDS = ("style.transfer", "style.element", "workshop.compose", "meme.generate", "image.create")
+
+# 108 号：组图只支持这三个场景（其余场景没有「一套」的语义）
+SERIES_SCENARIOS = ("style", "meme", "create")
 
 COLOR_KEYS = ("temperature", "brightness", "contrast", "saturation", "sharpness", "vignette")
 
@@ -121,6 +126,31 @@ def plan(brief: Brief) -> Plan:
             "本轮支持整图风格化、多元素合成、智能调色、梗图与元素风格化。"
         )
 
+    # 108 号：组图一次 run 出 2–4 张，评审在 handler 内逐张做，所以只有两步
+    if len(getattr(brief, "shots", []) or []) >= 2:
+        if brief.scenario not in SERIES_SCENARIOS:
+            raise PlannerError("组图暂只支持 风格化 / 梗图 / 自由创作 三个场景")
+        shots = [dict(item) for item in brief.shots]
+        series_step = Step(
+            id="series",
+            kind="series.render",
+            title=f"组图「{_clip(brief.goal, 16)}」·{len(shots)} 张",
+            detail=" / ".join(
+                f"{index}.{_clip(shot.get('title') or shot.get('visual') or '', 10)}"
+                for index, shot in enumerate(shots, start=1)
+            ),
+            params={
+                "shots": shots,
+                "inputs": list(brief.inputs),
+                "style": brief.style,
+                "size": resolved_size(brief),
+                "extra": str((brief.extra or {}).get("extra_text") or ""),
+                "hard_requirements": list(brief.hard_requirements),
+                "hotspot": dict(brief.hotspot or {}),
+            },
+        )
+        return Plan(steps=[series_step, _deliver_step()])
+
     if function_id == "style.element":
         extra_text = (brief.extra or {}).get("extra_text", "")
         image_step = Step(
@@ -131,7 +161,7 @@ def plan(brief: Brief) -> Plan:
             params={
                 "inputs": list(brief.inputs),
                 "style": brief.style,
-                "size": brief.output_size or "1K",
+                "size": resolved_size(brief, "1K"),
                 "extra": extra_text,
                 "hard_requirements": list(brief.hard_requirements),
                 "hotspot": dict(brief.hotspot or {}),
@@ -164,7 +194,7 @@ def plan(brief: Brief) -> Plan:
                 "prompt": str((brief.extra or {}).get("compose_prompt") or brief.goal),
                 "inputs": list(brief.inputs),
                 "style": brief.style,
-                "size": brief.output_size or "2K",
+                "size": resolved_size(brief),
                 "hard_requirements": list(brief.hard_requirements),
                 "hotspot": dict(brief.hotspot or {}),
             },
@@ -179,7 +209,23 @@ def plan(brief: Brief) -> Plan:
                 "prompt": str((brief.extra or {}).get("compose_prompt") or brief.goal),
                 "inputs": list(brief.inputs),
                 "style": brief.style,
-                "size": brief.output_size or "2K",
+                "size": resolved_size(brief),
+                "hard_requirements": list(brief.hard_requirements),
+                "hotspot": dict(brief.hotspot or {}),
+            },
+        )
+    elif function_id == "image.create":
+        # 106 号：自由创作——0~3 张参考图、风格可空，纯文字也能出图
+        image_step = Step(
+            id="create",
+            kind="image.create",
+            title=f"创作「{_clip(brief.goal, 24)}」",
+            detail=f"{len(brief.inputs)} 张参考图；风格：{brief.style or '按描述'}",
+            params={
+                "prompt": str((brief.extra or {}).get("compose_prompt") or brief.goal),
+                "inputs": list(brief.inputs),
+                "style": brief.style,
+                "size": resolved_size(brief),
                 "hard_requirements": list(brief.hard_requirements),
                 "hotspot": dict(brief.hotspot or {}),
             },
@@ -194,13 +240,30 @@ def plan(brief: Brief) -> Plan:
             params={
                 "style": brief.style,
                 "extra": extra_text,
+                "size": resolved_size(brief),
                 "inputs": list(brief.inputs),
                 "hard_requirements": list(brief.hard_requirements),
                 "hotspot": dict(brief.hotspot or {}),
             },
         )
 
-    return Plan(steps=[image_step, _critic_step(brief), _deliver_step()])
+    # 107 号：字幕走后期本地叠加，插在出图与评审之间（调色没有图可叠）
+    steps = [image_step]
+    caption = str(getattr(brief, "caption", "") or "").strip()
+    if caption and "no_text" not in brief.hard_requirements and function_id != "color.adjust":
+        caption_style = str(getattr(brief, "caption_style", "") or "subtitle")
+        steps.append(
+            Step(
+                id="caption",
+                kind="caption.draw",
+                title="叠加字幕",
+                detail=f"「{_clip(caption, 16)}」·{caption_style}",
+                params={"text": caption, "style": caption_style},
+            )
+        )
+    steps.append(_critic_step(brief))
+    steps.append(_deliver_step())
+    return Plan(steps=steps)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -247,6 +310,16 @@ def estimate(plan_obj: Plan) -> dict:
     high = None
 
     for step in plan_obj.steps:
+        # 108 号：组图一步出 N 张，按 N 倍计张数与花费
+        if step.kind == "series.render":
+            count = max(1, len((step.params or {}).get("shots") or []))
+            spec = policy.CAPABILITIES.get("style.transfer")
+            images += count
+            cost += count * float(policy.MODELS["seedream-4.0"].unit_cost_cny)
+            base_low, base_high = spec.latency_s if spec is not None else (20, 90)
+            low = base_low * count if low is None else min(low, base_low * count)
+            high = base_high * count if high is None else max(high, base_high * count)
+            continue
         spec = policy.CAPABILITIES.get(step.kind)
         if spec is None:
             continue
