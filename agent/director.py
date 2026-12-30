@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from agent import ideator
+from agent import ideator, series_director
 from agent.brief import detect_aspect, normalize_aspect
 from modules import ark_chat, style_lab
 
@@ -24,6 +24,7 @@ INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要
 "scenario":必须是 style/compose/color/meme/element/create 之一，问功能时留空串,
 "style":内置风格名之一（3D皮克斯/古典油画/吉卜力手绘/国风工笔/日系动漫/水彩/电影感/赛博朋克），没提到就留空串,
 "aspect":只能是空串或 1:1/4:3/3:4/16:9/9:16/3:2/2:3/21:9 之一（没提到留空串）,
+"shots":0~4 的整数（用户说「一组/组图/套图/发某音图文/几张」→ 3；明确说几张就填几；没说留 0）,
 "hards":数组，元素只能取 no_face_change/no_text/keep_composition/no_extra_limbs,
 "goal":"一句可执行的中文描述",
 "say":"回给用户的一句话",
@@ -33,6 +34,7 @@ INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要
 - hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。
 - aspect 只按用户明说的来：说竖图/竖屏但没给数字优先 3:4，说横图/横屏优先 16:9，明确说了数字比例以数字为准；没提就留空串。
 - 用户要你从零创作/画一张/做张图，且没给参考图 → scenario=create（create 不需要参考图）。
+- shots 只在用户要「一组/套图/多张」时才填：说「一组/组图/套图/发某音图文/几张」填 3，明确说几张就填几，根本没提就填 0。
 - concept 要贴题、有网感：别只写「把 X 换成 Y 风格」，要给主体一个身份/场景/小故事或反差；头像写真类不出恶搞梗，把创意放在光影氛围质感上；不低俗、不涉政、不出现真人明星和真实品牌 logo、不要要求画面里出现文字。"""
 
 ACTIONS = ("ask", "create", "tweak")
@@ -93,6 +95,8 @@ class Intent:
     scenario: str = ""
     style: str = ""
     aspect: str = ""
+    # 110 号：0=单张；2~4=组图张数
+    shots: int = 0
     mode: str = RENDER_MODE
     hards: tuple[str, ...] = ()
     goal: str = ""
@@ -106,6 +110,7 @@ class Intent:
             "scenario": self.scenario,
             "style": self.style,
             "aspect": self.aspect,
+            "shots": self.shots,
             "mode": self.mode,
             "hards": list(self.hards),
             "goal": self.goal,
@@ -193,6 +198,7 @@ def intent_from_rules(text: str, *, has_input: bool = False) -> Intent:
         scenario=scenario,
         style=style,
         aspect=detect_aspect(raw),
+        shots=series_director.detect_shots(raw),
         mode=RENDER_MODE,
         hards=hard,
         goal=raw[:120],
@@ -272,11 +278,17 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
         concept = ideator.normalize_concept(data.get("concept"))
 
     missing = _missing_for(scenario, has_input) if action == "create" else ()
+    try:
+        parsed_shots = int(data.get("shots") or 0)
+    except (TypeError, ValueError):
+        parsed_shots = 0
+    shots = parsed_shots if 2 <= parsed_shots <= 4 else series_director.detect_shots(raw)
     return Intent(
         action=action,
         scenario=scenario,
         style=style,
         aspect=normalize_aspect(str(data.get("aspect") or "")) or detect_aspect(raw),
+        shots=shots,
         mode=RENDER_MODE,
         hards=hards,
         goal=goal,

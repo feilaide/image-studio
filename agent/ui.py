@@ -17,7 +17,7 @@ import gradio as gr
 
 from agent import hotspot as hotspot_mod
 from agent import chat as chat_mod
-from agent import director, ideator, scout
+from agent import director, ideator, researcher, scout, series_director
 from agent import moderation, policy
 from agent.brief import BriefError, detect_aspect, parse_brief, validate_brief
 from agent.contracts import Brief, Plan, Step
@@ -622,6 +622,19 @@ def format_plan(card: dict) -> str:
             lines.append(f"> 画面：{visual}")
         lines.append("")
     lines += [f"**计划**：{card.get('summary', '')}", ""]
+    shots = card.get("shots") or []
+    if shots:
+        # 110 号：组图先给分镜表，再列执行步骤
+        lines.append(f"**分镜（{len(shots)} 张）**：")
+        for index, shot in enumerate(shots, start=1):
+            title = str(shot.get("title") or "").strip()
+            visual = str(shot.get("visual") or "").strip()[:26]
+            caption = str(shot.get("caption") or "").strip()
+            row = f"{index}. {title}｜画面：{visual}" if title else f"{index}. 画面：{visual}"
+            if caption:
+                row += f"｜字幕：{caption}"
+            lines.append(row)
+        lines.append("")
     for index, step in enumerate(steps, start=1):
         detail = step.get("detail") or ""
         lines.append(f"{index}. {step.get('title', '')}（{detail}）")
@@ -707,7 +720,15 @@ def format_summary(summary: dict) -> str:
     if status == "done":
         parts = [f"**{label}**", _produced_label(summary)]
         passed = [row for row in attempts if row.get("passed")]
-        if passed:
+        finals = [str(item) for item in (summary.get("finals") or [])]
+        series_mode = len(finals) > 1 or bool(summary.get("shots"))
+        if series_mode:
+            # 110 号验收修复：组图的 attempts 是「第几张」不是「第几次」——改说“x/y 张过审”，别说成“第 3 次通过”
+            rows = [row for row in attempts if row.get("image")]
+            if rows:
+                ok = sum(1 for row in rows if row.get("passed"))
+                parts.append(f"{ok}/{len(rows)} 张过审")
+        elif passed:
             row = passed[-1]
             score = row.get("score")
             if score is None:
@@ -715,7 +736,6 @@ def format_summary(summary: dict) -> str:
             else:
                 parts.append(f"第 {row.get('attempt')} 次通过（{score} 分）")
         final_name = Path(str(summary.get("final"))).name if summary.get("final") else ""
-        finals = [str(item) for item in (summary.get("finals") or [])]
         if len(finals) > 1:
             # 108 号：组图一张卡里说清楚「一共几张」
             parts.append(f"成品：{len(finals)} 张（{Path(finals[0]).name} 等）")
@@ -1226,7 +1246,7 @@ SCENARIO_TO_SCENE = {
 HARD_VALUES = {value: label for label, value in HARD_OPTIONS.items()}
 
 
-def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
+def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool = False) -> Brief:
     """Intent → Brief（对话出图走这条，不经过表单）。"""
     kind = intent.scenario or "style"
     style = intent.style
@@ -1240,6 +1260,19 @@ def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
     concept = dict(getattr(intent, "concept", None) or {})
     if concept:
         extra["concept"] = concept
+
+    base_max = 1 if kind in ("compose", "color", "element", "create") else 2
+    count = int(getattr(intent, "shots", 0) or 0)
+    shots: list[dict] = []
+    max_images = base_max
+    # 110 号：用户要「一组/3 张」时，由套图导演写分镜（梗库能命中就先吃梗卡）
+    if count >= 2 and kind in ("create", "meme", "style"):
+        lore = researcher.research(goal, mock=bool(mock))
+        shots = series_director.make_shots(
+            goal, count=count, concept=concept, lore=lore, mock=bool(mock)
+        )
+        max_images = max(base_max, count)
+
     return Brief(
         goal=goal,
         scenario=kind,
@@ -1248,8 +1281,9 @@ def _brief_from_intent(intent: director.Intent, image_path: str) -> Brief:
         mode="标准",
         hard_requirements=list(intent.hards),
         inputs=[str(image_path)] if has_image else [],
-        max_images=1 if kind in ("compose", "color", "element", "create") else 2,
+        max_images=max_images,
         aspect=str(getattr(intent, "aspect", "") or "") or detect_aspect(goal),
+        shots=shots,
         extra=extra,
     )
 
@@ -1549,7 +1583,7 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
     swap_note = ""
 
     try:
-        brief = _brief_from_intent(tweaked, base or "")
+        brief = _brief_from_intent(tweaked, base or "", mock=bool(mock_flag))
         if not use_result:
             # 先过敏感词，再找创意总监要概念（真实模式才调，失败不影响排计划）
             moderation.check_brief(brief)
@@ -1771,7 +1805,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     # ③ create 且有图：直接出计划，等确认
     if intent.action == "create":
         try:
-            brief = _brief_from_intent(intent, chat_image_path or "")
+            brief = _brief_from_intent(intent, chat_image_path or "", mock=bool(mock_flag))
             # 先过敏感词（在花钱找创意之前）；创意没随意图带出来时，让创意总监单独补一个
             moderation.check_brief(brief)
             concept = dict((brief.extra or {}).get("concept") or {})

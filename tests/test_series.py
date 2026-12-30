@@ -205,6 +205,30 @@ class FormatSummaryTest(BaseCase):
         text = ui.format_summary(summary)
         self.assertIn("3 张", text)
 
+    def test_series_summary_says_pass_count_not_attempt(self):
+        """110 号验收修复：组图的 attempts 是分镜序号，摘要要写「x/y 张过审」而不是「第 3 次通过」。"""
+        from agent import ui
+
+        summary = {
+            "status": "done",
+            "final": str(self.tmp / "agent_r_水彩_01.jpg"),
+            "finals": [
+                str(self.tmp / "agent_r_水彩_01.jpg"),
+                str(self.tmp / "agent_r_水彩_02.jpg"),
+                str(self.tmp / "agent_r_水彩_03.jpg"),
+            ],
+            "shots": [{"shot": i, "image": str(self.tmp / f"s{i}.jpg")} for i in (1, 2, 3)],
+            "attempts": [
+                {"attempt": i, "shot": i, "image": str(self.tmp / f"s{i}.jpg"), "passed": True, "score": None}
+                for i in (1, 2, 3)
+            ],
+            "verdict": {"method": "series"},
+            "mock": True,
+        }
+        text = ui.format_summary(summary)
+        self.assertIn("3/3 张过审", text)
+        self.assertNotIn("次通过", text)
+
 
 if __name__ == "__main__":
     unittest.main()

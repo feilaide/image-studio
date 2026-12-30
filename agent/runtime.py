@@ -150,7 +150,11 @@ class AgentRuntime:
             "caption": self.brief.caption,
             # 108 号：组图分镜摘要
             "shots": [
-                {"title": shot.get("title", ""), "caption": shot.get("caption", "")}
+                {
+                    "title": shot.get("title", ""),
+                    "caption": shot.get("caption", ""),
+                    "visual": str(shot.get("visual", ""))[:60],
+                }
                 for shot in (self.brief.shots or [])
             ],
             # 99 号：创意概念（作品名 / 一句话梗 / 画面要点），计划卡最前面展示

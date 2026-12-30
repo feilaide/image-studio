@@ -1,22 +1,21 @@
-# 108 号交付：组图（series）—— `Brief.shots` 契约 + `series.render` + 整组交付
+# 110 号交付：套图导演 + 对话接线（「来一组/3 张」→ 自动写分镜 → 计划卡分镜表）
 
-status: success（`shots` 给 2–4 张分镜就能一次 run 出整组，单张可带自己的字幕；单张失败不中断、整组交付 `finals`；936 → **949 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest；全程 mock，未调 API）
+status: success（一句话里的「一组/3 张」被识别成组图张数，套图导演写出 2–4 张分镜，计划卡展示「分镜（N 张）」；960 → **974 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest；全程 mock）
 
 ## changed_files
 
 | 文件 | 改动 |
 |---|---|
-| `agent/contracts.py` | `Brief` 加 `shots: list[dict]`（`{title?, visual, caption?, caption_style?, extra?, style?, size?}`） |
-| `agent/brief.py` | 新增 `SHOT_LIMITS=(2,4)`、`normalize_shots`（只留 dict、title≤12 / visual≤400 / caption≤60 / extra≤200、样式非法回落 subtitle、**visual 为空抛「组图第 N 张缺少画面描述」**）；`validate_brief` 校验 2–4 张且不超过 `max_images`；`brief_summary` 追加「｜组图 N 张」 |
-| `agent/planner.py` | 新增 `SERIES_SCENARIOS=("style","meme","create")`；`plan()` 在能力检查后若有 ≥2 shots 直接返回 `[series.render, deliver]`（非三场景抛 `PlannerError`）；`estimate()` 对 `series.render` 按张数 N 累加张数/成本/时延（不往 `policy.CAPABILITIES` 加，能力表仍 10 项） |
-| `agent/runtime.py` | handlers 注册 `series.render → _handle_series`；**新增 `_handle_series`**（逐张编译 prompt、去掉整组 `concept` 避免每张重复同一段创意、可按 `shot["style"]/["size"]` 覆盖、有 caption 就本地叠字后再存、逐张 critic、单张异常只记一行继续）；`_handle_deliver` 支持整组（`agent_{run_id}_{style}_01/02/03.jpg`，对照图仍只对第 1 张，mock 仍落 `_mock/`）；`summary()` 加 `finals` / `shots`；`plan_card()` 加 `shots` |
-| `agent/ui.py` | `format_summary`：`done` 且 `finals` 多于 1 张时显示「成品：N 张（xxx.jpg 等）」，单张不变 |
-| `tests/test_series.py` | **新增 13 条**：校验 4（3 张通过 / 第 2 张缺 visual / 5 张 / 超 max_images）、计划 3（两步 + estimate 3 张 ¥0.36 / color 拒绝 / 无 shots 老行为不变）、运行时 5（style 3 张含第 2 张字幕 + 文件名 `_01/_02/_03`、create 0 输入、meme 0 输入、中间一张失败、全失败）、`format_summary` 1 |
+| `agent/series_director.py` | **新增**：`SERIES_HINT_WORDS`、`SERIES_SYSTEM`、`detect_shots`（「三张/3张/3 张」优先，只有「组图/一组/套图」按 3；「一张/画个海报」→0）、`make_shots`（规则版确定性产出 封面／展开／反转／收尾，吃 concept.hook/visual 与梗卡 points/must_include/captions；LLM 版解析 JSON 数组，乱码/异常回退规则版，数量不足用规则版补齐）、`_extract_array` / `_clean_shots` |
+| `agent/director.py` | `Intent` 加 `shots: int = 0`（`to_dict` 同步）；`INTENT_SYSTEM` 加 `shots` 字段与同义说明；`intent_from_rules` 用 `series_director.detect_shots`；`intent_from_json` clamp 0~4 再回落文本识别 |
+| `agent/ui.py` | `_brief_from_intent(..., *, mock=False)`：`shots>=2` 且场景 ∈ create/meme/style 时先 `researcher.research` 再 `series_director.make_shots`，`max_images = max(base, n)`；`_on_chat` / `_tweak_reply` 传 `mock=bool(mock_flag)`；`format_plan` 在「计划」与 steps 之间插入「**分镜（N 张）**：1. 封面｜画面：…｜字幕：…」（无 shots 时输出与之前一字不差） |
+| `agent/runtime.py` | `plan_card()` 的 `shots` 每项补 `visual`（截 60 字），保留 title / caption |
+| `tests/test_series_director.py` | **新增 14 条**：张数识别 1、分镜生成 5（规则版 3 张 + 通过校验 / 梗卡落地（灭建国、扎啤杯/小浣熊）/ count=1→2 与 4 张收尾 / LLM 数组解析 / 乱码与异常回退）、导演意图 3（规则 / JSON / 无组图词）、Brief 与计划卡 3（3 张 → `series.render`、无 shots 保持单张、plan_card.shots 带 visual）、对话接线 2（「3 张」出分镜表、单图流程无「分镜」） |
 
-未动：单张各 handler 逻辑（`_handle_style` 仅保留 105 的 size 传递）、`outputs/` 现有 36 个文件、UI 组图入口（109+）；未 commit / push。
+未改：108 的 `_handle_series` / `_handle_deliver`、`auto.py`、critic 审梗与「改第 N 张」；未 commit / push。
 
 ## 验收
 
-1. `py -3.13 -m unittest tests.test_series` → **Ran 13 tests … OK**。
-2. 全量：`Ran 949 tests in 63.461s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件，仓库内无 `outputs/_mock/`。
-3. 全程 mock：runtime `mock=True` + 临时 runs/outputs；未起服务、未调真实 API。
+1. `py -3.13 -m unittest tests.test_series_director` → **Ran 14 tests … OK**。
+2. 全量：`Ran 974 tests in 27.508s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件。
+3. 全程 mock：`_on_chat` 走 mock=True 规则路径、套图导演只走规则版；未起服务、未调 API。
