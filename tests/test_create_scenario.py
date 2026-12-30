@@ -154,12 +154,12 @@ class DirectorCreateTest(BaseCase):
         intent = director.Intent(
             action="create", scenario="create", goal="画一张诸葛青梗图"
         )
-        brief = _brief_from_intent(intent, "")
+        brief = _brief_from_intent(intent, "", mock=True)
         self.assertEqual(brief.inputs, [])
         self.assertEqual(brief.scenario, "create")
 
         # None 也不能变成 ["None"]
-        self.assertEqual(_brief_from_intent(intent, None).inputs, [])
+        self.assertEqual(_brief_from_intent(intent, None, mock=True).inputs, [])
 
 
 class ChatCreateTest(BaseCase):

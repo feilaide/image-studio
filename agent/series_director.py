@@ -12,6 +12,7 @@ import json
 import re
 
 from agent import researcher
+from modules import ark_chat
 
 SERIES_HINT_WORDS = (
     "组图", "一组", "套图", "几张", "九宫格", "图文", "多张", "系列图",
@@ -149,13 +150,17 @@ def make_shots(
     mock: bool = False,
     chat_fn=None,
 ) -> list[dict]:
-    """goal + 概念 + 梗卡 → 2~4 张分镜（规则版确定性；真实模式可问模型）。"""
+    """goal + 概念 + 梗卡 → 2~4 张分镜（规则版确定性；真实模式可问模型）。
+
+    mock 永不出网；真实模式没注入 chat_fn 时默认用方舟 chat，失败/乱码回退规则版。
+    """
     count = max(2, min(4, int(count or 3)))
     goal_text = str(goal or "").strip()
     concept_data = dict(concept or {})
     lore_data = dict(lore or {})
 
-    if not mock and chat_fn is not None:
+    caller = chat_fn or (None if mock else ark_chat.call_ark_chat)
+    if caller is not None:
         user = "\n".join(
             part
             for part in (
@@ -175,7 +180,7 @@ def make_shots(
             if part
         )
         try:
-            items = _clean_shots(_extract_array(chat_fn(SERIES_SYSTEM, user)), count)
+            items = _clean_shots(_extract_array(caller(SERIES_SYSTEM, user)), count)
         except Exception:
             items = []
         if len(items) >= 2:

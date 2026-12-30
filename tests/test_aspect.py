@@ -215,14 +215,14 @@ class IntentAspectTest(BaseCase):
             action="create", scenario="style", style="水彩", aspect="16:9",
             goal="把这张图改成水彩，做横图",
         )
-        brief = _brief_from_intent(intent, str(self.image))
+        brief = _brief_from_intent(intent, str(self.image), mock=True)
         self.assertEqual(brief.aspect, "16:9")
 
         # intent 没带画幅时，从 goal 里再认一次
         fallback = director.Intent(
             action="create", scenario="style", style="水彩", goal="做成竖图的宣传照"
         )
-        self.assertEqual(_brief_from_intent(fallback, str(self.image)).aspect, "3:4")
+        self.assertEqual(_brief_from_intent(fallback, str(self.image), mock=True).aspect, "3:4")
 
 
 if __name__ == "__main__":

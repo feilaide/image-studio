@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest.mock import patch
 
 from agent import researcher
 
@@ -55,7 +56,9 @@ class ResearchTest(unittest.TestCase):
 
     def test_miss_returns_empty(self):
         self.assertEqual(researcher.research("今天天气不错", mock=True), {})
-        self.assertEqual(researcher.research("今天天气不错", mock=False, chat_fn=None), {})
+        # 真实模式但模型返回 None（没配 key / 失败）→ 空卡，不抛
+        with patch.object(researcher.ark_chat, "call_ark_chat", return_value=None):
+            self.assertEqual(researcher.research("今天天气不错"), {})
 
     def test_llm_path(self):
         payload = json.dumps(

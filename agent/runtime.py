@@ -148,6 +148,8 @@ class AgentRuntime:
             "size": resolved_size(self.brief),
             # 107 号：后期字幕（空 = 不加字）
             "caption": self.brief.caption,
+            # 111 号：命中梗库时的梗要素卡（没有就是空 dict）
+            "lore": dict((self.brief.extra or {}).get("lore") or {}),
             # 108 号：组图分镜摘要
             "shots": [
                 {
@@ -748,9 +750,11 @@ class AgentRuntime:
         except Exception as exc:
             return StepResult(ok=False, note=f"参考图打不开：{exc}", data={"attempts": rows})
 
-        # 每组共享的 brief 去掉整组概念，避免把同一段「创意画面」塞进每一张
+        # 每组共享的 brief 去掉整组概念与梗卡，避免把同一段「创意画面 / 画面要有」塞进每一张
         sub = Brief.from_dict(brief.to_dict())
-        sub.extra = {k: v for k, v in (brief.extra or {}).items() if k != "concept"}
+        sub.extra = {
+            k: v for k, v in (brief.extra or {}).items() if k not in ("concept", "lore")
+        }
 
         for index, shot in enumerate(shots, start=1):
             try:

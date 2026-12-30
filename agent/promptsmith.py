@@ -102,6 +102,25 @@ def _concept(brief) -> dict:
     }
 
 
+def _lore(brief) -> dict:
+    """111 号：取 brief 上挂的梗要素卡（没有就返回空 dict）。"""
+    extra = getattr(brief, "extra", {}) or {}
+    lore = extra.get("lore") if isinstance(extra, dict) else None
+    if not isinstance(lore, dict):
+        return {}
+    return {
+        "title": str(lore.get("title") or "").strip(),
+        "gist": str(lore.get("gist") or "").strip(),
+        "points": [str(item).strip() for item in (lore.get("points") or []) if str(item).strip()],
+        "must_include": [
+            str(item).strip() for item in (lore.get("must_include") or []) if str(item).strip()
+        ],
+        "captions": [
+            str(item).strip() for item in (lore.get("captions") or []) if str(item).strip()
+        ],
+    }
+
+
 def _subject(brief, scenario: str) -> str:
     if scenario == "style":
         return "保留原图主体的身份、五官/毛色与标志性特征，姿态、朝向与位置不乱改"
@@ -181,6 +200,13 @@ def rule_compile(brief, *, extra="", style_prompt="") -> CompiledPrompt:
     if concept.get("visual"):
         composition += "；创意画面：" + concept["visual"]
 
+    # 111 号：梗要素卡——要点与「画面要有」进构图；没有梗就什么都不加
+    lore = _lore(brief)
+    if lore.get("points"):
+        composition += "；梗要点：" + "；".join(lore["points"][:2])
+    if lore.get("must_include"):
+        composition += "；画面要有：" + "、".join(lore["must_include"][:4])
+
     extra_text = str(extra or "").strip()
     if extra_text:
         composition += "；补充：" + extra_text[:400]
@@ -225,6 +251,18 @@ def _user_prompt(brief, extra: str, style_prompt: str) -> str:
         )
     if extra:
         lines.append(f"补充：{str(extra)[:400]}")
+    lore = _lore(brief)
+    if lore and (lore.get("title") or lore.get("points") or lore.get("must_include")):
+        parts = [f"梗要素卡：《{lore['title']}》" if lore.get("title") else "梗要素卡"]
+        if lore.get("gist"):
+            parts[0] += f"—— {lore['gist']}"
+        if lore.get("points"):
+            parts.append("要点：" + "；".join(lore["points"][:2]))
+        if lore.get("must_include"):
+            parts.append("画面要有：" + "、".join(lore["must_include"][:4]))
+        if lore.get("captions"):
+            parts.append("字幕备选：" + " / ".join(lore["captions"][:3]))
+        lines.append("；".join(parts)[:300])
     if event:
         lines.append(f"热点事件：{event[:30]}")
     lines.append("请只输出 JSON：subject / style_detail / composition / lighting / negative。")

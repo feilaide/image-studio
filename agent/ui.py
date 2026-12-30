@@ -602,9 +602,15 @@ def style_warning(style: str, has_input: bool) -> str:
 
 
 def format_plan(card: dict) -> str:
-    """计划卡 Markdown（99 号：最前面先亮创意概念，再列计划）。"""
+    """计划卡 Markdown（99 号：最前面先亮创意概念，再列计划；111 号：命中的梗先解释一句）。"""
     steps = card.get("steps") or []
     lines: list[str] = []
+    lore = card.get("lore") or {}
+    if isinstance(lore, dict) and lore.get("title"):
+        card_text = researcher.format_card(lore)
+        if card_text:
+            lines.append(card_text)
+            lines.append("")
     concept = card.get("concept") or {}
     if isinstance(concept, dict) and (concept.get("title") or concept.get("hook")):
         title = str(concept.get("title") or "").strip()
@@ -1261,13 +1267,26 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
     if concept:
         extra["concept"] = concept
 
+    # 111 号：梗卡无条件算一次（单张 / 组图都吃），命中就挂进 extra
+    lore = researcher.research(goal, mock=bool(mock))
+    if lore:
+        extra["lore"] = lore
+
+    # 111 号：用户要字幕（或本身是梗图）时，从梗卡字幕里自动取第一条
+    wants_text = any(
+        word in goal for word in ("字幕", "配字", "文案", "标题", "加字", "配个字")
+    ) or kind == "meme"
+    caption = ""
+    if lore and wants_text and "no_text" not in (intent.hards or ()):
+        caps = [str(item).strip() for item in (lore.get("captions") or []) if str(item).strip()]
+        caption = caps[0][:60] if caps else ""
+
     base_max = 1 if kind in ("compose", "color", "element", "create") else 2
     count = int(getattr(intent, "shots", 0) or 0)
     shots: list[dict] = []
     max_images = base_max
-    # 110 号：用户要「一组/3 张」时，由套图导演写分镜（梗库能命中就先吃梗卡）
+    # 110 号：用户要「一组/3 张」时，由套图导演写分镜（复用上面那份梗卡）
     if count >= 2 and kind in ("create", "meme", "style"):
-        lore = researcher.research(goal, mock=bool(mock))
         shots = series_director.make_shots(
             goal, count=count, concept=concept, lore=lore, mock=bool(mock)
         )
@@ -1284,6 +1303,9 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
         max_images=max_images,
         aspect=str(getattr(intent, "aspect", "") or "") or detect_aspect(goal),
         shots=shots,
+        caption=caption,
+        caption_style="subtitle",
+        wants_text=bool(wants_text),
         extra=extra,
     )
 

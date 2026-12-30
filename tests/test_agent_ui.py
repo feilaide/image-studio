@@ -1445,6 +1445,7 @@ class ChatDialogV98Test(unittest.TestCase):
         with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
              patch("agent.ui.ideator.make_concept", return_value=idea) as make, \
              patch("agent.ui.ideator.review_concept", return_value=(5, [])), \
+             patch("agent.ui.researcher.research", return_value={}), \
              patch("agent.ui.AgentRuntime", side_effect=self._factory):
             out = ui._on_chat(text, [], "风格化", False, str(self.source))
 
@@ -1461,6 +1462,7 @@ class ChatDialogV98Test(unittest.TestCase):
         rule_intent = director.intent_from_rules(text, has_input=True)
         with patch("agent.ui.director.parse_intent", return_value=rule_intent), \
              patch("agent.ui.ideator.make_concept", side_effect=RuntimeError("网络超时")), \
+             patch("agent.ui.researcher.research", return_value={}), \
              patch("agent.ui.AgentRuntime", side_effect=self._factory):
             out = ui._on_chat(text, [], "风格化", False, str(self.source))
 
@@ -1478,7 +1480,8 @@ class ChatDialogV98Test(unittest.TestCase):
         new_idea = {"title": "赛博加班猫", "hook": "凌晨三点还在改需求", "visual": "工位上趴着一只电路猫"}
         with patch("agent.ui.AgentRuntime", side_effect=self._factory), \
              patch("agent.ui.ideator.make_concept", return_value=new_idea) as make, \
-             patch("agent.ui.ideator.review_concept", return_value=(5, [])):
+             patch("agent.ui.ideator.review_concept", return_value=(5, [])), \
+             patch("agent.ui.researcher.research", return_value={}):
             out = ui._on_chat("换个创意", [], "风格化", False, str(self.source), prev)
 
         make.assert_called_once()

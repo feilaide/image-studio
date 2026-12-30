@@ -13,6 +13,8 @@ import json
 import re
 from pathlib import Path
 
+from modules import ark_chat
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LORE_PATH = PROJECT_ROOT / "data" / "meme_lore" / "lore.json"
 
@@ -108,17 +110,24 @@ def _as_list(value, limit: int = 6) -> list[str]:
 
 
 def research(text: str, *, mock: bool = False, chat_fn=None, lore_path=None) -> dict:
-    """文字 → 梗要素卡：先查梗库，没命中再按真实模式问模型（mock 永不出网）。"""
+    """文字 → 梗要素卡：先查梗库；没命中再问模型。
+
+    - mock 永不出网；
+    - 真实模式默认用方舟 chat（没配 key / 失败都静默回空卡）。
+    """
     matched = match_lore(text, load_lore(lore_path))
     if matched:
         return lore_card(matched[0])
 
-    if mock or chat_fn is None:
+    if mock:
         return {}
 
+    caller = chat_fn or ark_chat.call_ark_chat
     try:
-        answer = chat_fn(LORE_SYSTEM, f"用户说：{text}")
+        answer = caller(LORE_SYSTEM, f"用户说：{text}")
     except Exception:
+        return {}
+    if not answer:
         return {}
 
     data = _extract_json(answer)
