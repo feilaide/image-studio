@@ -55,6 +55,22 @@ class ParseShotEditTest(unittest.TestCase):
             {"index": 2, "action": "caption", "value": ""},
         )
 
+    def test_caption_value_may_contain_redraw_words(self):
+        # 字幕内容里带「重画」不能把改字幕误判成重画（114 验收发现）
+        self.assertEqual(
+            series_director.parse_shot_edit("第2张字幕改成：重画后的新字幕"),
+            {"index": 2, "action": "caption", "value": "重画后的新字幕"},
+        )
+        self.assertEqual(
+            series_director.parse_shot_edit("第2张字幕 重画版"),
+            {"index": 2, "action": "caption", "value": "重画版"},
+        )
+        # 重画词在字幕词前面 → 仍按重画走
+        self.assertEqual(
+            series_director.parse_shot_edit("重画第2张，字幕改成：韩立稳"),
+            {"index": 2, "action": "redraw", "value": "字幕改成：韩立稳"},
+        )
+
 
 class SeriesRawTest(unittest.TestCase):
     def setUp(self):
@@ -228,11 +244,13 @@ class ChatSeriesFlowTest(unittest.TestCase):
         self.assertIn("要改成什么", str(out[0][-1]["content"]))
         self.assertEqual(out[4], state)
 
-    def test_redraw_not_implemented(self):
+    def test_redraw_now_plans_single_shot(self):
+        # 114 号起「重画第 N 张」不再回「还没接上」，而是排一个单张计划等确认
         history, state = self._make_series_state()
-        out = ui._on_chat("第2张重画", history, ui.SCENE_STYLE, True, None, state)
-        self.assertIn("还没接上", str(out[0][-1]["content"]))
-        self.assertEqual(out[4], state)
+        with patch("agent.ui.AgentRuntime", side_effect=self._factory):
+            out = ui._on_chat("第2张重画", history, ui.SCENE_STYLE, True, None, state)
+        self.assertIn("只重画第 2 张", str(out[0][-1]["content"]))
+        self.assertEqual(out[4]["replace_shot"], 2)
 
 
 if __name__ == "__main__":

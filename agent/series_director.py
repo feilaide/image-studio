@@ -55,12 +55,22 @@ def parse_shot_edit(text: str) -> dict | None:
 
     tail = content[match.end():].strip(_SHOT_TRIM)
 
-    if any(word in content for word in SHOT_EDIT_REDRAW_WORDS):
+    # 「字幕改成：重画后的新字幕」这种字幕内容里带「重画」→ 按字幕走（谁的关键词在前听谁的）；
+    # 「重画第 2 张，字幕改成…」重画词在前 → 仍按重画走。
+    redraw_at = min(
+        (content.find(word) for word in SHOT_EDIT_REDRAW_WORDS if word in content),
+        default=-1,
+    )
+    caption_at = min(
+        (content.find(word) for word in SHOT_EDIT_CAPTION_WORDS if word in content),
+        default=-1,
+    )
+    if redraw_at >= 0 and not (0 <= caption_at < redraw_at):
         for word in SHOT_EDIT_REDRAW_WORDS:
             tail = tail.replace(word, "")
         return {"index": index, "action": "redraw", "value": tail.strip(_SHOT_TRIM)}
 
-    if any(word in content for word in SHOT_EDIT_CAPTION_WORDS):
+    if caption_at >= 0:
         found = _CAPTION_SET.search(content)
         if found:
             value = found.group(1).strip().strip("“”\"'「」『』《》 ")

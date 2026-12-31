@@ -1740,8 +1740,14 @@ SHOT_EDIT_NONE_REPLY = (
 )
 
 
-def _shot_edit_reply(edit: dict, state: dict, past: list, user_bubble: dict):
-    """113 号：组图「改第 N 张字幕」——本地 PIL 重叠，立即生效，不重新出图不花钱。"""
+def _shot_edit_reply(
+    edit: dict, state: dict, past: list, user_bubble: dict, mock_flag: bool = False
+):
+    """113 号：组图「改第 N 张字幕」——本地 PIL 重叠，立即生效，不重新出图不花钱。
+
+    114 号：`redraw` 改成「只重画那一张」——先排单张计划（要用户点确认），
+    确认后由 `_on_go` 覆盖回 `finals[N-1]`。
+    """
     shots = [dict(row) for row in (state.get("shots") or []) if isinstance(row, dict)]
     finals = [str(p) for p in (state.get("finals") or [])]
     index = int(edit.get("index") or 0)
@@ -1762,8 +1768,85 @@ def _shot_edit_reply(edit: dict, state: dict, past: list, user_bubble: dict):
         return _stay(SHOT_EDIT_NONE_REPLY)
     if not (1 <= index <= len(shots)):
         return _stay(f"这组只有 {len(shots)} 张：第 1~{len(shots)} 张，改哪一张？")
+
     if edit.get("action") == "redraw":
-        return _stay("重画单张这个版本还没接上（下一版就支持）；现在可以先说「第 N 张字幕改成…」。")
+        snapshot = dict(state.get("intent") or {})
+        shot = shots[index - 1]
+        base_visual = str(shot.get("visual") or "").strip()
+        extra_tweak = str(edit.get("value") or "").strip()
+        base_goal = str(snapshot.get("goal") or "").strip() or "按描述创作"
+        intent = director.Intent(
+            action="create",
+            scenario=str(snapshot.get("scenario") or "create"),
+            style=str(state.get("style") or snapshot.get("style") or ""),
+            aspect=str(snapshot.get("aspect") or ""),
+            mode="标准",
+            hards=tuple(state.get("hards") or snapshot.get("hards") or ()),
+            goal=base_goal,
+            concept={},  # 组图概念不套到单张（本张 visual 更具体）
+        )
+        try:
+            brief = _brief_from_intent(
+                intent, str(state.get("image") or ""), mock=bool(mock_flag)
+            )
+            redraw_goal = f"{base_goal}；只重画第 {index} 张：{base_visual}" + (
+                f"；{extra_tweak}" if extra_tweak else ""
+            )
+            brief.goal = redraw_goal
+            brief.shots = []
+            brief.max_images = 1
+            brief.caption = str(shot.get("caption") or "")
+            brief.caption_style = str(shot.get("caption_style") or "subtitle")
+            brief.wants_text = bool(brief.caption)
+            brief.extra = dict(brief.extra or {})
+            brief.extra.pop("concept", None)
+            brief.extra["raw"] = redraw_goal
+            brief.extra["extra_text"] = redraw_goal
+            brief.extra["compose_prompt"] = redraw_goal
+            if state.get("lore"):
+                brief.extra["lore"] = dict(state.get("lore") or {})
+            moderation.check_brief(brief)
+            runtime = AgentRuntime(mock=bool(mock_flag))
+            card = runtime.prepare(brief)
+        except moderation.ModerationError as exc:
+            return _stay(MODERATION_REPLY.format(exc=exc))
+        except (AgentUIError, BriefError, PlannerError) as exc:
+            return _stay(f"重画这步还差点信息：{exc}")
+
+        session_id = uuid.uuid4().hex
+        remember_runtime(session_id, runtime)
+        plan_text = format_plan(card)
+        left = max(0, len(shots) - 1)
+        reply = past + [
+            user_bubble,
+            {
+                "role": "assistant",
+                "content": (
+                    f"只重画第 {index} 张（其他 {left} 张不动）——我打算这么干：\n"
+                    f"{plan_text}\n\n确认就点下面的按钮。"
+                ),
+            },
+        ]
+        new_state = dict(state)
+        new_state.update(
+            {
+                "intent": intent.to_dict(),
+                "session": session_id,
+                "plan": plan_text,
+                "style": brief.style,
+                "hards": list(brief.hard_requirements),
+                "concept": {},
+                "replace_shot": index,
+            }
+        )
+        return (
+            reply,
+            "",
+            gr.update(visible=True, value=GO_LABEL),
+            gr.update(visible=False),
+            new_state,
+            gr.update(visible=False),
+        ) + NO_FORM
 
     value = str(edit.get("value") or "").strip()[:60]
     if not value:
@@ -1855,7 +1938,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     # 113 号：组图改第 N 张（本版：改字幕，本地重叠立即生效）
     shot_edit = series_director.parse_shot_edit(text)
     if shot_edit is not None:
-        return _shot_edit_reply(shot_edit, state, past, user_bubble)
+        return _shot_edit_reply(shot_edit, state, past, user_bubble, mock_flag)
 
     # A4-6：短句接话（「再暖一点」「换成赛博朋克」「换个创意」）→ 连续创作
     # 98 号：还没有任何上下文（没图、没计划、没成品）时先要图，别回「参数改好了」
@@ -2026,7 +2109,66 @@ def _on_go(history, pending):
     ]
     scenario = str((state.get("intent") or {}).get("scenario") or "style")
     past.append({"role": "assistant", "content": format_summary(summary)})
-    if done:
+
+    # 114 号：重画第 N 张——把这次单张成品覆盖回组图里那一张，其它张不动
+    replace_index = int(state.get("replace_shot") or 0)
+    replaced = 0
+    replaced_path = ""
+    if (
+        done
+        and replace_index
+        and 1 <= replace_index <= len(state.get("finals") or [])
+        and (state.get("shots") or [])
+    ):
+        try:
+            from PIL import Image as _Image
+
+            src = str(summary.get("final") or image)
+            target_final = str((state.get("finals") or [])[replace_index - 1])
+            if not (src and Path(src).is_file() and target_final):
+                raise RuntimeError("没拿到重画后的成品")
+            _Image.open(src).convert("RGB").save(target_final, quality=95)
+            # 临时成品（outputs/agent_<新run>_<风格>.jpg）别留在作品库里
+            try:
+                src_parent = Path(src).resolve().parent
+                out_dir = Path(runtime.outputs_dir).resolve()
+                if (
+                    Path(src).resolve() != Path(target_final).resolve()
+                    and src_parent in (out_dir, out_dir / "_mock")
+                ):
+                    Path(src).unlink()
+            except Exception:
+                pass
+            rows = [dict(r) for r in (state.get("shots") or []) if isinstance(r, dict)]
+            row = dict(rows[replace_index - 1])
+            raw_new = str(attempts[-1].get("image") or "") if attempts else ""
+            row["image"] = target_final
+            row["raw"] = raw_new if raw_new and Path(raw_new).is_file() else target_final
+            if attempts:
+                row["passed"] = bool(attempts[-1].get("passed"))
+                row["score"] = attempts[-1].get("score")
+            rows[replace_index - 1] = row
+            state = dict(state)
+            state["shots"] = rows
+            replaced = replace_index
+            replaced_path = target_final
+        except Exception as exc:
+            past.append(
+                {"role": "assistant", "content": f"第 {replace_index} 张替换没成：{exc}"}
+            )
+
+    if done and replaced:
+        past.append(
+            {"role": "assistant", "content": [{"type": "image", "path": replaced_path}]}
+        )
+        past.append(
+            {
+                "role": "assistant",
+                "content": f"第 {replaced} 张重画好了，已替换原来那一张（其他张没动）。",
+            }
+        )
+        past.append({"role": "assistant", "content": SERIES_NEXT_STEP})
+    elif done:
         show = finals if len(finals) > 1 else (
             [image] if image and Path(image).is_file() else []
         )
@@ -2060,13 +2202,24 @@ def _on_go(history, pending):
     state = dict(state)
     state["session"] = ""
     state["result"] = image if done else ""
-    # 113 号：组图成功时把整组记进 state（后面「改第 N 张」要用）
-    if done and len(finals) > 1:
+    if replaced:
+        # 114 号：组图的 3 个 finals 保持原样，这次单张的临时 finals 不写进来
+        state["replace_shot"] = 0
+        state["replaced"] = replaced
+    elif done and len(finals) > 1:
+        # 113 号：组图成功时把整组记进 state（后面「改第 N 张 / 重画第 N 张」要用）
         state["finals"] = finals
-        state["shots"] = [
-            dict(row) for row in (summary.get("shots") or []) if isinstance(row, dict)
-        ]
+        rows = [dict(row) for row in (summary.get("shots") or []) if isinstance(row, dict)]
         brief_obj = getattr(runtime, "brief", None)
+        # 114 号：把分镜的 visual / title 合并进 rows，「重画第 N 张」才有本张画面可吃
+        plan_shots = list(getattr(brief_obj, "shots", None) or [])
+        for position, row in enumerate(rows):
+            if position >= len(plan_shots):
+                break
+            for key in ("title", "visual"):
+                if not row.get(key) and plan_shots[position].get(key):
+                    row[key] = plan_shots[position][key]
+        state["shots"] = rows
         state["lore"] = (
             dict(((getattr(brief_obj, "extra", None) or {}).get("lore") or {}))
             if brief_obj is not None
@@ -2217,7 +2370,8 @@ def _on_go_with_memory(history, pending, memory):
     out = _on_go(history, pending)
     state = dict(out[3] or {})
     record = None
-    if state.get("result"):
+    # 114 号：重画是把原组图里的某张换掉，不算新作品——别让创作记忆多一条重复记录
+    if state.get("result") and not state.get("replaced"):
         record = _memory_record(dict(state.get("intent") or {}), state.get("result"), past[-2:])
     memory_now = _memory_push(memory, record)
     items = _memory_items(memory_now)
