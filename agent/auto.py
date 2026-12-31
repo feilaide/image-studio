@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from agent import hotspot, ideator, policy, scout
+from agent import hotspot, ideator, policy, researcher, scout, series_director
 from agent.brief import Brief, BriefError, detect_aspect, normalize_aspect
 from agent.runtime import AgentRuntime
 from modules import style_lab
@@ -164,9 +164,67 @@ def _pick_style(topic: dict, style: str, index: int, names: set[str]) -> str:
     return DEFAULT_STYLE_ROTATION[int(index) % len(DEFAULT_STYLE_ROTATION)]
 
 
-def build_brief(topic: dict, *, image=None, style="", index=0, aspect="") -> Brief:
-    """把一条选题变成可直接排计划的安全 Brief（风格化 / 1 张 / 标准渲染）。"""
+def _shot_count(goal: str, shots) -> int:
+    """组图张数：显式 2~4 优先（>4 收到 4，1 = 强制单张）；0/空 = 从文字里认「一组/3 张/组图」。"""
+    try:
+        want = int(shots or 0)
+    except (TypeError, ValueError):
+        want = 0
+    if want == 1:
+        return 0
+    if want >= 2:
+        return min(4, want)
+    detected = series_director.detect_shots(goal)
+    return detected if detected >= 2 else 0
+
+
+def build_brief(
+    topic: dict, *, image=None, style="", index=0, aspect="", shots=0, mock=True
+) -> Brief:
+    """把一条选题变成可直接排计划的安全 Brief。
+
+    单张（默认）：风格化 / 1 张 / 样例底图，行为与以前一致；
+    115 号：`shots` 或文字里要「一组/3 张」时走组图自由创作（0 张参考图 + 分镜 + 梗卡）。
+    """
     data = topic if isinstance(topic, dict) else {}
+    goal = str(data.get("goal") or "").strip()[:500] or "围绕眼前的热点做一张有传播点的图"
+    aspect_value = normalize_aspect(aspect) or detect_aspect(goal)
+
+    count = _shot_count(goal, shots)
+    if count >= 2:
+        lore = researcher.research(goal, mock=bool(mock))
+        storyboard = series_director.make_shots(
+            goal, count=count, concept={}, lore=lore, mock=bool(mock)
+        )
+        explicit = str(style or "").strip()
+        names = _style_names()
+        picked = (
+            explicit
+            if (explicit and explicit != "rotate" and (not names or explicit in names))
+            else ""
+        )
+        # 组图是自由创作：不套风格轮换，风格只认显式指定（听需求/梗卡）
+        extra = {"raw": goal, "extra_text": goal, "compose_prompt": goal}
+        if lore:
+            extra["lore"] = lore
+        return Brief(
+            goal=goal,
+            scenario="create",
+            style=picked,
+            style_hint=picked,
+            mode="标准",
+            hard_requirements=[],
+            inputs=[],
+            max_images=count,
+            max_seconds=300,
+            budget_cny=min(2.0, round(0.2 * count, 2)),
+            hotspot=dict(data.get("hotspot") or {}),
+            extra=extra,
+            output_size="2K",
+            aspect=aspect_value,
+            shots=storyboard,
+        )
+
     picked = _pick_style(data, style, index, _style_names())
 
     if image:
@@ -183,7 +241,6 @@ def build_brief(topic: dict, *, image=None, style="", index=0, aspect="") -> Bri
             raise BriefError(f"找不到底图：{img}")
 
     hards = ["no_face_change"] if "portrait" in img.name else []
-    goal = str(data.get("goal") or "").strip()[:500] or "围绕眼前的热点做一张有传播点的图"
     return Brief(
         goal=goal,
         scenario="style",
@@ -202,7 +259,7 @@ def build_brief(topic: dict, *, image=None, style="", index=0, aspect="") -> Bri
             "compose_prompt": data.get("extra") or "",
         },
         output_size="2K",
-        aspect=normalize_aspect(aspect) or detect_aspect(goal),
+        aspect=aspect_value,
         source_image=str(img),
     )
 
@@ -253,6 +310,7 @@ def run_batch(
     plan_only=False,
     use_history=False,
     aspect="",
+    shots=0,
 ) -> dict:
     """跑一批：选题 → 预算闸门 → 逐条 prepare/run → manifest。单条失败不中断。"""
     base = Path(runs_root) if runs_root else PROJECT_ROOT / "runs"
@@ -302,24 +360,50 @@ def run_batch(
             "image": "",
             "run_id": "",
             "final": "",
+            # 115 号：组图（1 = 单张；>=2 = 组图张数）
+            "shot_count": 0,
+            "finals": [],
+            "storyboard": [],
             "attempts": 0,
             "images_used": 0,
             "cost_cny": 0.0,
             "seconds": 0.0,
             "error": "",
         }
-        if estimated + unit > float(max_cost) + 1e-9:
-            item.update({"status": "skipped", "reason": "预算不足"})
-            items.append(item)
-            continue
 
         try:
             style_arg = "" if str(style) == "rotate" else str(style)
             brief = build_brief(
-                topic, image=input_path, style=style_arg, index=index, aspect=aspect
+                topic,
+                image=input_path,
+                style=style_arg,
+                index=index,
+                aspect=aspect,
+                shots=shots,
+                mock=bool(mock),
             )
-            # 99/101 号：真实模式下先读图画像 → 定路线 → 写概念 → 自检；失败不阻断
-            if not mock and not plan_only:
+            storyboard = [
+                dict(shot) for shot in (brief.shots or []) if isinstance(shot, dict)
+            ]
+            group = len(storyboard) >= 2
+            est = unit * (len(storyboard) if group else 1)
+            # 115 号：预算闸门挪到「知道这条要出几张」之后
+            if estimated + est > float(max_cost) + 1e-9:
+                item.update({"status": "skipped", "reason": "预算不足"})
+                items.append(item)
+                continue
+            item["shot_count"] = len(storyboard) if group else 1
+            if group:
+                item["storyboard"] = [
+                    {
+                        "index": position,
+                        "title": str(shot.get("title") or ""),
+                        "caption": str(shot.get("caption") or ""),
+                    }
+                    for position, shot in enumerate(storyboard, start=1)
+                ]
+            # 99/101 号：真实模式下先读图画像 → 定路线 → 写概念 → 自检；组图不跑（分镜本身就是创意）
+            if not mock and not plan_only and not group:
                 text_core = f"{topic.get('event', '')} {brief.goal}".strip()
                 subject = None
                 try:
@@ -389,11 +473,11 @@ def run_batch(
                     item["concept"] = str(concept.get("title") or "")
                     item["route"] = str(concept.get("route") or "")
             item["style"] = brief.style
-            item["image"] = Path(brief.inputs[0]).name
-            estimated += unit
+            item["image"] = Path(brief.inputs[0]).name if brief.inputs else ""
+            estimated += est
 
             if plan_only:
-                item.update({"status": "planned", "estimate_cny": round(unit, 2)})
+                item.update({"status": "planned", "estimate_cny": round(est, 2)})
                 items.append(item)
                 continue
 
@@ -405,12 +489,20 @@ def run_batch(
             runtime.prepare(brief)
             summary = runtime.run()
             final = str(summary.get("final") or "")
-            ok = summary.get("status") == "done" and Path(final).is_file()
+            finals = [str(p) for p in (summary.get("finals") or []) if str(p)]
+            if not finals and final:
+                finals = [final]
+            ok = (
+                summary.get("status") == "done"
+                and bool(finals)
+                and all(Path(p).is_file() for p in finals)
+            )
             item.update(
                 {
                     "status": "done" if ok else "failed",
                     "run_id": summary.get("run_id", ""),
                     "final": final,
+                    "finals": finals,
                     "attempts": len(summary.get("attempts") or []),
                     "images_used": summary.get("images_used", 0),
                     "cost_cny": summary.get("cost_used_cny", 0.0),
@@ -418,6 +510,12 @@ def run_batch(
                     "error": summary.get("error", ""),
                 }
             )
+            if group:
+                item["shots"] = [
+                    {key: row.get(key) for key in ("shot", "title", "caption", "passed", "score")}
+                    for row in (summary.get("shots") or [])
+                    if isinstance(row, dict)
+                ]
         except Exception as exc:  # 单条失败不打断整批
             item.update({"status": "failed", "error": str(exc)})
         items.append(item)
@@ -481,8 +579,10 @@ def format_plan(manifest: dict) -> str:
             _topic_head(item),
             f"方向：{item.get('direction_label') or '自由命题'}",
             f"风格：{item.get('style') or '—'}",
-            f"底图：{item.get('image') or '—'}",
         ]
+        if int(item.get("shot_count") or 0) >= 2:
+            parts.append(f"分镜：{int(item.get('shot_count'))} 张")
+        parts.append(f"底图：{item.get('image') or '—'}")
         if data.get("plan_only"):
             parts.append(f"预估 ¥{float(item.get('estimate_cny') or 0):.2f}")
         lines.append(" ｜ ".join(parts))
@@ -523,9 +623,11 @@ def format_manifest(manifest: dict) -> str:
             _topic_head(item),
             f"方向：{item.get('direction_label') or '自由命题'}",
             f"风格：{item.get('style') or '—'}",
-            f"底图：{item.get('image') or '—'}",
-            f"状态：{_STATUS_TEXT.get(status, status or '—')}",
         ]
+        if int(item.get("shot_count") or 0) >= 2:
+            parts.append(f"分镜：{int(item.get('shot_count'))} 张")
+        parts.append(f"底图：{item.get('image') or '—'}")
+        parts.append(f"状态：{_STATUS_TEXT.get(status, status or '—')}")
         if item.get("concept"):
             route_text = _ROUTE_TEXT.get(str(item.get("route") or ""), "")
             parts.insert(
@@ -539,6 +641,16 @@ def format_manifest(manifest: dict) -> str:
         elif item.get("reason"):
             parts.append(f"原因：{item['reason']}")
         lines.append(" ｜ ".join(parts))
+
+        storyboard = [row for row in (item.get("storyboard") or []) if isinstance(row, dict)]
+        if len(storyboard) >= 2:
+            rows = []
+            for row in storyboard:
+                title = str(row.get("title") or "")
+                caption = str(row.get("caption") or "")
+                head = f"{row.get('index')}.{title}" if title else str(row.get("index"))
+                rows.append(f"{head}《{caption}》" if caption else head)
+            lines.append("    分镜：" + " ".join(rows))
 
     totals = data.get("totals") or {}
     done = int(totals.get("done") or 0)
@@ -554,7 +666,14 @@ def format_manifest(manifest: dict) -> str:
     seconds = sum(float(item.get("seconds") or 0.0) for item in items)
     lines.append(f"完成：{' · '.join(summary)} ｜ 实际花费 ¥{cost:.2f}{cost_note} ｜ 用时 {seconds:.1f}s")
 
-    finals = [item["final"] for item in items if item.get("final")]
+    finals: list[str] = []
+    for item in items:
+        # 115 号：组图把整组 finals 都铺开（单张仍是那 1 条，行为不变）
+        finals.extend(
+            str(p)
+            for p in (item.get("finals") or ([item["final"]] if item.get("final") else []))
+            if str(p)
+        )
     if finals:
         lines.append("成品（已进作品库 outputs/）：")
         lines.extend(f"  - {_relative(path)}" for path in finals)
@@ -579,6 +698,10 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--aspect", default="",
         help="画幅：1:1/3:4/4:3/9:16/16:9/3:2/2:3/21:9，不填则从选题文字里认",
+    )
+    parser.add_argument(
+        "--shots", type=int, default=0,
+        help="组图张数 2~4（0=从选题文字里自动认「一组/3张/组图」；1=强制单张）",
     )
     parser.add_argument("--input", dest="input_path", default="", help="指定底图（默认按选题关键词挑样例）")
     parser.add_argument("--real", action="store_true", help="真出图（默认演练：不花钱、不出网）")
@@ -606,6 +729,7 @@ def main(argv=None) -> int:
             plan_only=args.plan_only,
             use_history=not args.no_dedupe,
             aspect=args.aspect,
+            shots=args.shots,
         )
     except BriefError as exc:
         print(f"自动创作失败：{exc}")
