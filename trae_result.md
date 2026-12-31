@@ -1,23 +1,19 @@
-# 111 号交付：梗卡接入创作链（单张 / 组图都吃梗 + 计划卡「我理解的梗」+ 真实模式默认读梗）
+# 112 号交付：critic 审梗口径（单张看梗落地 / 组图按本张分镜评）
 
-status: success（`Brief.extra["lore"]` 单张组图都挂上；`promptsmith` 构图/编译素材带「梗要点 / 画面要有」；有字幕诉求时自动从 `lore.captions` 取一条；计划卡顶部先解释「我理解的梗」；`researcher` / `series_director` 真实模式默认走方舟 chat，mock 永不出网；974 → **988 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest）
+status: success（评审提示里现在有「梗要素卡 + 梗要点 + 画面要有 + 梗落地口径」，intent 维度可按梗落地打分；组图逐张用「本张分镜 + 本张字幕」的 brief 评审，整组 brief 不被改；988 → **997 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest）
 
 ## changed_files
 
 | 文件 | 改动 |
 |---|---|
-| `agent/researcher.py` | 引入 `from modules import ark_chat`；`research` 未命中时 `if mock: return {}`，`caller = chat_fn or ark_chat.call_ark_chat`，`None` / 异常 / 解析失败 / 无 title → `{}`；docstring 写明「mock 永不出网，真实模式默认方舟 chat，失败静默回空卡」 |
-| `agent/series_director.py` | 引入 `ark_chat`；`caller = chat_fn or (None if mock else ark_chat.call_ark_chat)`，`if caller is not None` 才走模型（失败/不足仍回退规则版） |
-| `agent/ui.py` | `_brief_from_intent`：梗卡**无条件**算一次并挂进 `extra["lore"]`（组图分支复用，不再重复调用）；`wants_text` = 字幕/配字/文案/标题/加字等词或 `kind=="meme"`；有 lore + wants_text + 非 `no_text` 时 `caption = lore.captions[0][:60]`；`Brief(...)` 补 `caption` / `caption_style="subtitle"` / `wants_text`；`format_plan` 在「创意」块**之前**插入 `researcher.format_card(card["lore"])`（无 lore 输出与之前一字不差） |
-| `agent/promptsmith.py` | 新增 `_lore(brief)`；`rule_compile` 的 composition 追加「梗要点：…」「画面要有：…」；`_user_prompt` 追加一行「梗要素卡：《…》—— …；要点：…；画面要有：…；字幕备选：…」（≤300 字，空字段跳过） |
-| `agent/runtime.py` | `_handle_series` 的 `sub.extra` 同时剔除 `concept` 与 `lore`（组图已落到每张 visual，避免每张重复）；`plan_card()` 新增 `"lore"` |
-| `tests/test_lore_wiring.py` | **新增 13 条**：单张吃梗 4（诸葛青字幕、无字幕词不硬塞、meme 自动取、`no_text` 清空）、promptsmith 3（构图含「梗要点/画面要有」、无梗回归不变、`_user_prompt` 含梗卡行）、runtime 2（create+lore+caption 四步跑通且计划卡/`format_plan` 有「我理解的梗」、组图编译时 `extra` 已无 `lore`/`concept`）、真实模式兜底 3（research `None`→`{}` / JSON→llm 卡、make_shots `None`→规则版 / JSON→按 title 解析）、对话回归 1（一句「一组3张」同时出「我理解的梗」与「分镜（3 张）」） |
-| `tests/test_researcher.py` / `tests/test_series_director.py` / `tests/test_agent_ui.py` / `tests/test_aspect.py` / `tests/test_create_scenario.py` | 跟随新签名/新默认：`research` 真实模式用例改 patch `ark_chat.call_ark_chat`；mock=False 的 UI 用例补 patch `agent.ui.researcher.research`；`_brief_from_intent` 调用补 `mock=True`，保证测试永不出网 |
+| `agent/critic.py` | 新增 `_lore(brief)`（读 `extra["lore"]`，缺/坏/空壳 → `{}`）与 `_shot(brief)`（读 `extra["shot"]`，index/total 容错，空 → `{}`）；`build_review_messages` 在「创意概念」块之后、`后期字幕` 之前插入：① 有 shot → 「本张是组图中的第 i/n 张「标题」：本张要画的是——…」+「组图评审口径：只评这一张…」；② 有 lore → 「梗要素卡：《…》—— …」+「梗要点：…」+「画面要有：…」+「字幕备选：…」+ 口径行（组图用「梗落地口径（组图）：至少 1 个主要元素…」，单张用「一半以上才算落地…」，都点名 intent 1~2 分规则） |
+| `agent/runtime.py` | `_handle_series` 逐张评审改用 `Brief.from_dict(brief.to_dict())` 克隆的 `shot_brief`：`goal` 追加「；本张分镜：标题——visual」、`caption/caption_style/wants_text` 换成本张、`extra` 去掉 `concept` 保留 `lore` 并新增 `shot{index,total,title,visual,caption}`；整组 `self.brief` 不动 |
+| `tests/test_critic_lore.py` | **新增 9 条**：单张带 lore（含梗卡/画面要有/梗落地口径/intent 1~2 分，不含组图口径）、无 lore 回归一字不差、组图 shot+lore（第 2/3 张、标题、银月偷瞄、组图口径、不含「一半以上」、后期字幕仍在）、shot 无 lore、`_lore`/`_shot` 防御与不抛；运行时 3 条（逐张 fake reviewer 收到 index 1/2、total 2、本张字幕、无 concept 有 lore、goal 含「本张分镜」、caption_style=subtitle；原 brief 未被改；第 2 张评审不通过只影响该张、finals 仍 2 张）；单张路径梗卡仍在 1 条 |
 
-未改：`agent/critic.py`（审梗在 112）、`_handle_series` 的生成/评审逻辑（只动 `sub.extra` 那一处）；未 commit / push。
+未改：`WEIGHTS` / `PASS_LINE` / `RUBRIC_LINES` / `HARD_LABELS` / `parse_verdict`、`promptsmith` / `researcher` / `series_director` / `planner` / `ui`、单张三条 handler 的评审调用；未 commit / push。
 
 ## 验收
 
-1. `py -3.13 -m unittest tests.test_lore_wiring` → **Ran 13 tests … OK**。
-2. 全量：`Ran 988 tests in 38.941s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件。
-3. 零出网：所有真实模式用例都 patch 了 `ark_chat.call_ark_chat`（或 `agent.ui.researcher.research`），未发真实请求、未起服务。
+1. `py -3.13 -m unittest tests.test_critic_lore` → **Ran 9 tests … OK**。
+2. 全量：`Ran 997 tests in 84.959s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件。
+3. 全程 mock / 离线：评审走注入的假 reviewer 或 `mock=True`，未调真实 VLM、未起服务。

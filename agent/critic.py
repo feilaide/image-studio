@@ -257,6 +257,49 @@ def _image_data_url(image_path: str | Path) -> str:
     return f"data:image/jpeg;base64,{encoded}"
 
 
+def _lore(brief) -> dict:
+    """112 号：取 brief.extra["lore"] 梗要素卡（缺/空壳 → {}）。"""
+    extra = getattr(brief, "extra", {}) or {}
+    lore = extra.get("lore") if isinstance(extra, dict) else None
+    if not isinstance(lore, dict):
+        return {}
+    data = {
+        "title": str(lore.get("title") or "").strip(),
+        "gist": str(lore.get("gist") or "").strip(),
+        "points": [str(x).strip() for x in (lore.get("points") or []) if str(x).strip()],
+        "must_include": [
+            str(x).strip() for x in (lore.get("must_include") or []) if str(x).strip()
+        ],
+        "captions": [str(x).strip() for x in (lore.get("captions") or []) if str(x).strip()],
+    }
+    if not any(data.values()):
+        return {}
+    return data
+
+
+def _shot(brief) -> dict:
+    """112 号：组图逐张评审时 brief.extra["shot"] 里带的本张分镜（没有/空 → {}）。"""
+    extra = getattr(brief, "extra", {}) or {}
+    shot = extra.get("shot") if isinstance(extra, dict) else None
+    if not isinstance(shot, dict):
+        return {}
+    try:
+        index = int(shot.get("index") or 0)
+        total = int(shot.get("total") or 0)
+    except (TypeError, ValueError):
+        index, total = 0, 0
+    data = {
+        "index": index,
+        "total": total,
+        "title": str(shot.get("title") or "").strip(),
+        "visual": str(shot.get("visual") or "").strip(),
+        "caption": str(shot.get("caption") or "").strip(),
+    }
+    if not (data["index"] or data["title"] or data["visual"]):
+        return {}
+    return data
+
+
 def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, str, list]:
     """拼评审消息：system、user、附图。"""
     labels = [f"{HARD_LABELS.get(item, item)}（{item}）" for item in brief.hard_requirements]
@@ -284,6 +327,41 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
                 "路线：美感大片——评审时看「质感、光影、构图是否高级，别堆无关道具」"
             )
     # 107 号：后期叠的字属于预期内容，别当成画面文字瑕疵
+    shot = _shot(brief)
+    if shot:
+        where = f"第 {shot['index']}/{shot['total']} 张"
+        title = f"「{shot['title']}」" if shot["title"] else ""
+        lines.append(f"本张是组图中的{where}{title}：本张要画的是——{shot['visual']}")
+        lines.append(
+            "组图评审口径：只评这一张——按「本张要画的是什么」和本张字幕评画面是否成立、"
+            "风格是否统一、能不能看懂在讲什么；整组的梗由各张分镜 + 字幕分担，"
+            "不要要求所有梗要素都出现在同一张里。"
+        )
+    lore = _lore(brief)
+    if lore:
+        head = f"梗要素卡：《{lore['title']}》" if lore["title"] else "梗要素卡"
+        if lore["gist"]:
+            head += f"—— {lore['gist']}"
+        lines.append(head)
+        if lore["points"]:
+            lines.append("梗要点：" + "；".join(lore["points"][:2]))
+        if lore["must_include"]:
+            lines.append("画面要有：" + "、".join(lore["must_include"][:4]))
+        if lore["captions"]:
+            lines.append("字幕备选：" + " / ".join(lore["captions"][:3]))
+        if shot:
+            lines.append(
+                "梗落地口径（组图）：看本张有没有把梗的至少 1 个主要元素画出来、能不能联想到这个梗；"
+                "一个都没有、也看不出梗 → intent 只能给 1~2 分，reasons 点名缺了哪个元素，"
+                "suggestions 写下一轮本张怎么补；梗落地且画面过得去 → intent 给 4~5 分。"
+            )
+        else:
+            lines.append(
+                "梗落地口径：这张图的核心是「梗」——先看「画面要有」里出现了几个（一半以上才算落地），"
+                "再看画面能不能让人一眼联想到这个梗、和字幕是否互补；梗完全没落地 → intent 只能给 1~2 分，"
+                "reasons 点名缺了哪个元素，suggestions 写下一轮怎么补；"
+                "梗落地且画面过得去 → intent 给 4~5 分。"
+            )
     caption = str(getattr(brief, "caption", "") or "").strip()
     if caption:
         lines.append(

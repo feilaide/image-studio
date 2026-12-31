@@ -794,7 +794,29 @@ class AgentRuntime:
                     )
                 image.save(path, quality=95)
 
-                verdict = critic.evaluate(ctx, path, brief, reviewer=self.reviewer)
+                # 112 号：逐张评审用「本张分镜」的 brief，整组 brief 不动
+                shot_brief = Brief.from_dict(brief.to_dict())
+                base_goal = str(brief.goal or "").strip() or str(
+                    (brief.extra or {}).get("raw") or ""
+                ).strip()
+                shot_title = str(shot.get("title") or "").strip()
+                shot_brief.goal = f"{base_goal}；本张分镜：{shot_title}——{visual}".strip("；")
+                shot_brief.caption = caption
+                shot_brief.caption_style = str(shot.get("caption_style") or "subtitle")
+                shot_brief.wants_text = bool(caption)
+                shot_extra = {
+                    k: v for k, v in (brief.extra or {}).items() if k != "concept"
+                }
+                shot_extra["shot"] = {
+                    "index": index,
+                    "total": len(shots),
+                    "title": shot_title,
+                    "visual": visual,
+                    "caption": caption,
+                }
+                shot_brief.extra = shot_extra
+
+                verdict = critic.evaluate(ctx, path, shot_brief, reviewer=self.reviewer)
                 rows.append(
                     {
                         "attempt": index,
