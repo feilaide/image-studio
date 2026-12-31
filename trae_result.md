@@ -1,19 +1,20 @@
-# 112 号交付：critic 审梗口径（单张看梗落地 / 组图按本张分镜评）
+# 113 号交付：组图看全 / 会话记住整组 / 「第 N 张字幕改成…」立即生效
 
-status: success（评审提示里现在有「梗要素卡 + 梗要点 + 画面要有 + 梗落地口径」，intent 维度可按梗落地打分；组图逐张用「本张分镜 + 本张字幕」的 brief 评审，整组 brief 不被改；988 → **997 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest）
+status: success（组图跑完一次贴出全部成品、state 记住 `finals/shots/lore`、说「第 2 张字幕改成「…」」本地 PIL 重叠立即生效、不重新出图不花钱；997 → **1011 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest）
 
 ## changed_files
 
 | 文件 | 改动 |
 |---|---|
-| `agent/critic.py` | 新增 `_lore(brief)`（读 `extra["lore"]`，缺/坏/空壳 → `{}`）与 `_shot(brief)`（读 `extra["shot"]`，index/total 容错，空 → `{}`）；`build_review_messages` 在「创意概念」块之后、`后期字幕` 之前插入：① 有 shot → 「本张是组图中的第 i/n 张「标题」：本张要画的是——…」+「组图评审口径：只评这一张…」；② 有 lore → 「梗要素卡：《…》—— …」+「梗要点：…」+「画面要有：…」+「字幕备选：…」+ 口径行（组图用「梗落地口径（组图）：至少 1 个主要元素…」，单张用「一半以上才算落地…」，都点名 intent 1~2 分规则） |
-| `agent/runtime.py` | `_handle_series` 逐张评审改用 `Brief.from_dict(brief.to_dict())` 克隆的 `shot_brief`：`goal` 追加「；本张分镜：标题——visual」、`caption/caption_style/wants_text` 换成本张、`extra` 去掉 `concept` 保留 `lore` 并新增 `shot{index,total,title,visual,caption}`；整组 `self.brief` 不动 |
-| `tests/test_critic_lore.py` | **新增 9 条**：单张带 lore（含梗卡/画面要有/梗落地口径/intent 1~2 分，不含组图口径）、无 lore 回归一字不差、组图 shot+lore（第 2/3 张、标题、银月偷瞄、组图口径、不含「一半以上」、后期字幕仍在）、shot 无 lore、`_lore`/`_shot` 防御与不抛；运行时 3 条（逐张 fake reviewer 收到 index 1/2、total 2、本张字幕、无 concept 有 lore、goal 含「本张分镜」、caption_style=subtitle；原 brief 未被改；第 2 张评审不通过只影响该张、finals 仍 2 张）；单张路径梗卡仍在 1 条 |
+| `agent/runtime.py` | `_handle_series`：有字幕时先把**没叠字的底图**存成 `shot_{i}_raw`，再在它上面叠字幕另存 `shot_{i}`；`rows` 新增 `raw` 与 `caption_style`（无字幕时 `raw == image`）；生成/评审逻辑未动 |
+| `agent/series_director.py` | 新增 `SHOT_NUM_CN` / `SHOT_EDIT_REDRAW_WORDS` / `SHOT_EDIT_CAPTION_WORDS` / `_SHOT_REF` / `_SHOT_TRIM` / `_CAPTION_SET` 与 `parse_shot_edit`（找「第 N 张」→ 数字或中文数字；重画词优先；再认字幕词，`改成/改为/换成/变成/换为/写作/写为/写` 取其后文字并去引号，没有就取「第 N 张」之后剩余文字并删词；都不命中 → `None`） |
+| `agent/ui.py` | 新增常量 `SERIES_NEXT_STEP`（组图的「改第 N 张」用法）；`_on_go`：`done` 时按 `finals` 贴**整组**（>1 张一次贴全）并给 `SERIES_NEXT_STEP`，失败分支与单张分支行为不变；state 结尾在 `len(finals) > 1` 时记 `finals` / `shots` / `lore`；新增 `SHOT_EDIT_NONE_REPLY` 与 `_shot_edit_reply`（校验无组图上下文 / 序号越界 / redraw 未支持 / 空字幕追问 / 底图缺失；成功时从 `raw` 重叠、覆盖 `finals[index-1]`、同步 `shots[index-1].caption`、贴新图、返回 10 元组）；`_on_chat` 在⓪打字确认之后、`_tweak_intent` 之前接 `parse_shot_edit` |
+| `tests/test_shot_edit.py` | **新增 14 条**：规则版 4（4 个字幕样例含「没有改成」的口语式、两个 redraw、3 个 `None`、空字幕值为空）、底图 2（2 张带字 → 每行有 `raw` 且与 `image` 像素不同、`caption_style=subtitle`；无字 → `raw == image`）、对话 8（`_on_go` 贴 3 张 + 文案含「第 2 张字幕改成」+ state 记全组 + `lore.id`；单张仍 1 张且含「再暖一点」；改第 2 张只变那张、第 1 张字节不变、`finals`/`lore` 不变；连改两次都成功；越界提示「这组只有 3 张」且 state 不变；无上下文提示「没有一组图可以改」；空字幕追问「要改成什么」；`第2张重画` 回「还没接上」且 state 不变） |
 
-未改：`WEIGHTS` / `PASS_LINE` / `RUBRIC_LINES` / `HARD_LABELS` / `parse_verdict`、`promptsmith` / `researcher` / `series_director` / `planner` / `ui`、单张三条 handler 的评审调用；未 commit / push。
+未改：`planner.py` / `promptsmith.py` / `critic.py` / `researcher.py` / `director.py` / `brief.py`、`_handle_series` 的生成与评审、`_tweak_reply` / `_tweak_intent` 分支；「重画第 N 张」未实现（按任务书留给 114）；未 commit / push。
 
 ## 验收
 
-1. `py -3.13 -m unittest tests.test_critic_lore` → **Ran 9 tests … OK**。
-2. 全量：`Ran 997 tests in 84.959s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件。
-3. 全程 mock / 离线：评审走注入的假 reviewer 或 `mock=True`，未调真实 VLM、未起服务。
+1. `py -3.13 -m unittest tests.test_shot_edit` → **Ran 14 tests … OK**。
+2. 全量：`Ran 1011 tests in 63.898s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）；outputs 顶层仍 36 个文件（测试全部写临时目录）。
+3. 全程 mock、离线：`AgentRuntime(mock=True)` + 临时 runs/outputs；未调真实 API、未起服务。

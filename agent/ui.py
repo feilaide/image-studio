@@ -1381,6 +1381,12 @@ NEXT_STEPS = {
     "element": "做好了。想换元素风格直接说，我在这张上继续。",
 }
 
+# 113 号：组图跑完后给「改第 N 张」的用法
+SERIES_NEXT_STEP = (
+    "组图做好了。想改哪一张，直接跟我说：\n"
+    "· 「第 2 张字幕改成「……」」——只重叠这张的字幕，不重新出图、不花钱。"
+)
+
 # 98 号：没过评审时给的重试方向（只说真能走的路：「换成水彩」「换个创意」都会被 _tweak_intent 接住）
 FAILED_NEXT = {
     "style": "想再试一版可以说「换个创意」或「换成水彩」，我按这张原图重新排计划。",
@@ -1728,6 +1734,83 @@ def _confirm_intent(text: str) -> bool:
     return any(word in raw for word in CONFIRM_WORDS)
 
 
+SHOT_EDIT_NONE_REPLY = (
+    "现在手上没有一组图可以改。先做一组图（比如「来一组 3 张…」），"
+    "再跟我说「第 2 张字幕改成…」。"
+)
+
+
+def _shot_edit_reply(edit: dict, state: dict, past: list, user_bubble: dict):
+    """113 号：组图「改第 N 张字幕」——本地 PIL 重叠，立即生效，不重新出图不花钱。"""
+    shots = [dict(row) for row in (state.get("shots") or []) if isinstance(row, dict)]
+    finals = [str(p) for p in (state.get("finals") or [])]
+    index = int(edit.get("index") or 0)
+    has_plan = bool(state.get("session"))
+    has_result = bool((state.get("result") or "")) and not has_plan
+
+    def _stay(say: str):
+        return (
+            past + [user_bubble, {"role": "assistant", "content": say}],
+            "",
+            gr.update(visible=has_plan),
+            gr.update(visible=has_result),
+            state,
+            gr.update(visible=False),
+        ) + NO_FORM
+
+    if len(shots) < 2 or not finals:
+        return _stay(SHOT_EDIT_NONE_REPLY)
+    if not (1 <= index <= len(shots)):
+        return _stay(f"这组只有 {len(shots)} 张：第 1~{len(shots)} 张，改哪一张？")
+    if edit.get("action") == "redraw":
+        return _stay("重画单张这个版本还没接上（下一版就支持）；现在可以先说「第 N 张字幕改成…」。")
+
+    value = str(edit.get("value") or "").strip()[:60]
+    if not value:
+        return _stay(f"第 {index} 张的字幕要改成什么？直接说：第 {index} 张字幕改成「……」")
+
+    target = shots[index - 1]
+    final_path = finals[index - 1] if index - 1 < len(finals) else ""
+    raw = str(target.get("raw") or "") or str(target.get("image") or "")
+    if not (final_path and raw and Path(raw).is_file()):
+        return _stay(f"第 {index} 张的底图找不到了，改不了字幕；重新出一组吧。")
+
+    try:
+        from PIL import Image as _Image
+
+        from modules import caption as caption_mod
+
+        img = _Image.open(raw).convert("RGB")
+        out = caption_mod.draw_caption(
+            img, value, style=str(target.get("caption_style") or "subtitle")
+        )
+        out.convert("RGB").save(final_path, quality=95)
+    except Exception as exc:
+        return _stay(f"改字幕没成：{exc}")
+
+    target["caption"] = value
+    target["image"] = final_path
+    shots[index - 1] = target
+    new_state = dict(state)
+    new_state["shots"] = shots
+    reply = past + [
+        user_bubble,
+        {
+            "role": "assistant",
+            "content": f"第 {index} 张的字幕改成「{value}」了（本地叠字，不重新出图、不花钱）。",
+        },
+        {"role": "assistant", "content": [{"type": "image", "path": final_path}]},
+    ]
+    return (
+        reply,
+        "",
+        gr.update(visible=False),
+        gr.update(visible=False),
+        new_state,
+        gr.update(visible=False),
+    ) + NO_FORM
+
+
 def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
     """对话区：解析意图 → 决定回话/出计划/回填表单（A4-2 六分支）。
 
@@ -1768,6 +1851,11 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
             state,
             gr.update(visible=False),
         ) + NO_FORM
+
+    # 113 号：组图改第 N 张（本版：改字幕，本地重叠立即生效）
+    shot_edit = series_director.parse_shot_edit(text)
+    if shot_edit is not None:
+        return _shot_edit_reply(shot_edit, state, past, user_bubble)
 
     # A4-6：短句接话（「再暖一点」「换成赛博朋克」「换个创意」）→ 连续创作
     # 98 号：还没有任何上下文（没图、没计划、没成品）时先要图，别回「参数改好了」
@@ -1932,31 +2020,58 @@ def _on_go(history, pending):
     attempts = summary.get("attempts") or []
     image = str(attempts[-1].get("image") or "") if attempts else ""
     image = image or str(summary.get("final") or "")
+    # 113 号：组图整组成品（单张时就是 [final]）
+    finals = [
+        str(p) for p in (summary.get("finals") or []) if str(p) and Path(str(p)).is_file()
+    ]
     scenario = str((state.get("intent") or {}).get("scenario") or "style")
     past.append({"role": "assistant", "content": format_summary(summary)})
-    if image and Path(image).is_file():
-        if done:
-            past.append(
-                {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
-            )
-            # A4-6：最后一句换成按场景的「还能怎么改」，只给真能走的下一步
-            past.append(
-                {"role": "assistant", "content": NEXT_STEPS.get(scenario, NEXT_STEPS["style"])}
-            )
-        else:
+    if done:
+        show = finals if len(finals) > 1 else (
+            [image] if image and Path(image).is_file() else []
+        )
+        if show:
             past.append(
                 {
                     "role": "assistant",
-                    "content": "上面是这次没过评审的尝试图，贴出来给你参考（没有存进作品库，也不记进创作记忆）。"
-                    + FAILED_NEXT.get(scenario, FAILED_NEXT["style"]),
+                    "content": [{"type": "image", "path": str(p)} for p in show],
                 }
             )
+            # A4-6：最后一句换成按场景的「还能怎么改」；113 号：组图给「改第 N 张」的用法
             past.append(
-                {"role": "assistant", "content": [{"type": "image", "path": str(image)}]}
+                {
+                    "role": "assistant",
+                    "content": (
+                        SERIES_NEXT_STEP
+                        if len(finals) > 1
+                        else NEXT_STEPS.get(scenario, NEXT_STEPS["style"])
+                    ),
+                }
             )
+    elif image and Path(image).is_file():
+        past.append(
+            {
+                "role": "assistant",
+                "content": "上面是这次没过评审的尝试图，贴出来给你参考（没有存进作品库，也不记进创作记忆）。"
+                + FAILED_NEXT.get(scenario, FAILED_NEXT["style"]),
+            }
+        )
+        past.append({"role": "assistant", "content": [{"type": "image", "path": str(image)}]})
     state = dict(state)
     state["session"] = ""
     state["result"] = image if done else ""
+    # 113 号：组图成功时把整组记进 state（后面「改第 N 张」要用）
+    if done and len(finals) > 1:
+        state["finals"] = finals
+        state["shots"] = [
+            dict(row) for row in (summary.get("shots") or []) if isinstance(row, dict)
+        ]
+        brief_obj = getattr(runtime, "brief", None)
+        state["lore"] = (
+            dict(((getattr(brief_obj, "extra", None) or {}).get("lore") or {}))
+            if brief_obj is not None
+            else {}
+        )
     return past, back_to_first, gr.update(visible=True), state
 
 

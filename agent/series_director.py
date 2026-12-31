@@ -32,6 +32,48 @@ SERIES_SYSTEM = """你是分镜导演：把一次创作拆成 2~4 张成套的�
 _NUM_WORDS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4}
 _NUM_PATTERN = re.compile(r"([0-9一二两三四])\s*张")
 
+# 113 号：对话里改第 N 张（第 N 张 + 字幕/重画）
+SHOT_NUM_CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+SHOT_EDIT_REDRAW_WORDS = ("重画", "重做", "重新画", "重生成", "重新生成", "换一张", "再来一张")
+SHOT_EDIT_CAPTION_WORDS = ("字幕", "配字", "文案", "标题")
+_SHOT_REF = re.compile(r"第\s*([1-9一二三四五六七八九])\s*张")
+_SHOT_TRIM = " ，,。；;：:、～~！!"
+_CAPTION_SET = re.compile(r"(?:改成|改为|换成|变成|换为|写作|写为|写)[:：\s]*(.+)$")
+
+
+def parse_shot_edit(text: str) -> dict | None:
+    """「第 2 张字幕改成…」/「重画第 2 张…」→ {index, action, value}；不是改单张 → None。"""
+    content = str(text or "")
+    match = _SHOT_REF.search(content)
+    if not match:
+        return None
+
+    token = match.group(1)
+    index = int(token) if token.isdigit() else SHOT_NUM_CN.get(token, 0)
+    if index <= 0:
+        return None
+
+    tail = content[match.end():].strip(_SHOT_TRIM)
+
+    if any(word in content for word in SHOT_EDIT_REDRAW_WORDS):
+        for word in SHOT_EDIT_REDRAW_WORDS:
+            tail = tail.replace(word, "")
+        return {"index": index, "action": "redraw", "value": tail.strip(_SHOT_TRIM)}
+
+    if any(word in content for word in SHOT_EDIT_CAPTION_WORDS):
+        found = _CAPTION_SET.search(content)
+        if found:
+            value = found.group(1).strip().strip("“”\"'「」『』《》 ")
+        else:
+            value = tail
+            for word in SHOT_EDIT_CAPTION_WORDS + ("改成", "改为", "换成", "变成", "换为", "写"):
+                value = value.replace(word, "")
+            value = value.strip(_SHOT_TRIM)
+        value = value.strip(_SHOT_TRIM)
+        return {"index": index, "action": "caption", "value": value}
+
+    return None
+
 
 def detect_shots(text: str) -> int:
     """用户要几张：明确说「三张/3张/两张」优先，只说了「组图/一组」按 3 张。"""

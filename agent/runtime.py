@@ -785,13 +785,15 @@ class AgentRuntime:
                 )
                 path = self.store.artifact_path(ctx.run_id, f"shot_{index}")
                 image = image.convert("RGB")
+                caption_style = str(shot.get("caption_style") or "subtitle")
+                raw_path = path
                 caption = str(shot.get("caption") or "").strip()
                 if caption:
                     from modules import caption as caption_mod
 
-                    image = caption_mod.draw_caption(
-                        image, caption, style=str(shot.get("caption_style") or "subtitle")
-                    )
+                    raw_path = self.store.artifact_path(ctx.run_id, f"shot_{index}_raw")
+                    image.save(raw_path, quality=95)  # 113 号：先留一张没字的底图，「改字幕」从它重叠
+                    image = caption_mod.draw_caption(image, caption, style=caption_style)
                 image.save(path, quality=95)
 
                 # 112 号：逐张评审用「本张分镜」的 brief，整组 brief 不动
@@ -823,6 +825,8 @@ class AgentRuntime:
                         "shot": index,
                         "title": str(shot.get("title") or ""),
                         "caption": caption,
+                        "caption_style": caption_style,
+                        "raw": str(raw_path),
                         "image": str(path),
                         "passed": bool(verdict.passed),
                         "score": verdict.score,
