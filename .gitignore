@@ -19,3 +19,10 @@ assets/avatar/user_avatar_*.jpg
 # 116 号：创作 Agent eval 的运行产物不入库
 eval/outputs/agent_*/
 eval/report/agent_*/
+
+# P4 验收：角色参考图只做本地调试用，版权归原作，不入库（characters/ 只留 README 与来源说明）
+characters/*.jpg
+characters/*.jpeg
+characters/*.png
+characters/*.webp
+characters/_p4_refs/
