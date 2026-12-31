@@ -44,3 +44,27 @@ py -3.13 eval/runner.py --real --allow-real-api
 
 `eval/outputs/` 与 `eval/report/` 是运行产物，不入库；`cases.json`、`rubric.md`、
 `scores_template.csv`、两个脚本与 `README.md` 入库。
+
+## 创作 Agent 三例 eval（116 号）
+
+把三条能力边界需求固化成可一键回归的用例：`agent_cases.json`（3 个 case）+
+`agent_eval.py`（跑对话链路 `director.parse_intent` → `ui._brief_from_intent` →
+`runtime.prepare/run` → 自动核对 → 报告）。
+
+```bash
+py -3.13 eval/agent_eval.py --mock                    # 跑全部 3 条
+py -3.13 eval/agent_eval.py --mock --case mieba_zhapi # 只跑一条
+```
+
+3 个 case：
+
+- `zhugeqing_meme` · 例 1 · 异人之下诸葛青竖图梗图（单张 / 3:4 / 梗卡 yiren_zhugeqing / 怨念字幕）
+- `fanren_bianjie` · 例 2 · 凡人边界大战组图（3 张 / 16:9 / 分镜三张各带字幕）
+- `mieba_zhapi` · 例 3 · 灭霸 + 小浣熊 + 扎啤少描述组图（3 张 / 画幅默认 / 靠梗卡补全）
+
+每条核对：`张数 / 画幅 / 梗卡 id / 字幕（单张看 brief、组图看每张 shot）/ 计划关键词 /
+mock 出图张数（run_done）`。报告写到 `eval/report/agent_<run_id>/report.{json,md}`
+（已加进 `.gitignore`，跑 eval 不会把图带进仓库）。
+
+`--real` 走同一脚本，必须同时给 `--allow-real-api` 且设置 `EVAL_ALLOW_REAL=1`；
+真实出图后的观感打分仍按 `rubric.md` 逐张看图。
