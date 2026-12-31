@@ -26,3 +26,10 @@ characters/*.jpeg
 characters/*.png
 characters/*.webp
 characters/_p4_refs/
+
+# 122 号：生图模型横评产物不入库
+eval/outputs/model_ab_*/
+eval/report/model_ab_*/
+
+# 123 号：联网查梗的本地缓存不入库
+data/meme_lore/cache/

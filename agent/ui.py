@@ -627,6 +627,13 @@ def format_plan(card: dict) -> str:
         if visual:
             lines.append(f"> 画面：{visual}")
         lines.append("")
+    # 120 号：命中梗卡时告诉用户「想要真人脸反差该怎么加」（合规红线不自动换脸）
+    if isinstance(lore, dict) and lore.get("title"):
+        lines.append(
+            "> 💡 想加真人/明星脸或某个特定人物的反差梗："
+            "自己上传那张脸的参考图后再提需求（走参考生成；产品不自动给真人换脸）。"
+        )
+        lines.append("")
     lines += [f"**计划**：{card.get('summary', '')}", ""]
     shots = card.get("shots") or []
     if shots:
@@ -762,6 +769,10 @@ def format_summary(summary: dict) -> str:
 
     if summary.get("error"):
         lines.append(f"> 错误：{summary['error']}")
+    # 119 号：组级体检提醒（画幅不统一 / 未过审 / 没出成）
+    warnings = [str(item) for item in (summary.get("series_warnings") or []) if str(item).strip()]
+    if warnings:
+        lines.append("> ⚠️ " + "；".join(warnings) + "（可回一句「重画第 N 张」单独补）")
     return "\n".join(lines)
 
 
@@ -1266,11 +1277,40 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
     concept = dict(getattr(intent, "concept", None) or {})
     if concept:
         extra["concept"] = concept
+    # 121 号：语气轨（独立于 concept 存在，mock 下也能拿到）
+    tone = str((concept or {}).get("tone") or "").strip().lower()
+    if tone not in ideator.TONES:
+        tone = ideator.detect_tone(goal)
+    extra["tone"] = tone
 
     # 111 号：梗卡无条件算一次（单张 / 组图都吃），命中就挂进 extra
-    lore = researcher.research(goal, mock=bool(mock))
+    # 123 号：梗图场景即使本地命中也要联网查一次新鲜细节（mock 永不出网）
+    lore = researcher.research(goal, mock=bool(mock), force_web=(kind == "meme"))
+    # 118 号：模型把 IP 原词洗掉时，用用户原话再检索一次（本地命中零网络）
+    if not lore:
+        raw_text = str(getattr(intent, "raw", "") or "").strip()
+        if raw_text and raw_text != goal:
+            lore = researcher.research(
+                raw_text, mock=bool(mock), force_web=(kind == "meme")
+            )
     if lore:
         extra["lore"] = lore
+
+    # 118 号：梗图 + 命中梗卡时，概念以梗卡为准再问一次（真实模式多 1 次 chat；mock 返回 {}）
+    if lore and kind == "meme":
+        better = ideator.make_concept(
+            goal,
+            style=style,
+            scenario=kind,
+            has_image=has_image,
+            wants_meme=True,
+            lore=lore,
+            tone=tone,
+            mock=bool(mock),
+        )
+        if better:
+            concept = dict(better)
+            extra["concept"] = concept
 
     # 111 号：用户要字幕（或本身是梗图）时，从梗卡字幕里自动取第一条
     wants_text = any(
@@ -1280,17 +1320,27 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
     if lore and wants_text and "no_text" not in (intent.hards or ()):
         caps = [str(item).strip() for item in (lore.get("captions") or []) if str(item).strip()]
         caption = caps[0][:60] if caps else ""
+    # 120 号：宣传图/海报/封面单张走海报大字，其余走底部字幕条
+    caption_style = (
+        "poster"
+        if kind in ("create", "meme") and any(w in goal for w in ("宣传", "海报", "封面"))
+        else "subtitle"
+    )
 
     base_max = 1 if kind in ("compose", "color", "element", "create") else 2
     count = int(getattr(intent, "shots", 0) or 0)
     shots: list[dict] = []
     max_images = base_max
+    aspect_value = str(getattr(intent, "aspect", "") or "") or detect_aspect(goal)
     # 110 号：用户要「一组/3 张」时，由套图导演写分镜（复用上面那份梗卡）
     if count >= 2 and kind in ("create", "meme", "style"):
         shots = series_director.make_shots(
-            goal, count=count, concept=concept, lore=lore, mock=bool(mock)
+            goal, count=count, concept=concept, lore=lore, mock=bool(mock), style=style
         )
         max_images = max(base_max, count)
+        # 117 号：组图没指定画幅就整组默认 3:4（单张路径保持空串）
+        if not aspect_value:
+            aspect_value = series_director.SERIES_DEFAULT_ASPECT
 
     return Brief(
         goal=goal,
@@ -1301,10 +1351,10 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
         hard_requirements=list(intent.hards),
         inputs=[str(image_path)] if has_image else [],
         max_images=max_images,
-        aspect=str(getattr(intent, "aspect", "") or "") or detect_aspect(goal),
+        aspect=aspect_value,
         shots=shots,
         caption=caption,
-        caption_style="subtitle",
+        caption_style=caption_style,
         wants_text=bool(wants_text),
         extra=extra,
     )

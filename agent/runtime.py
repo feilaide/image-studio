@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from agent import critic, hotspot as hotspot_mod, moderation, planner, promptsmith, tools
+from agent import critic, hotspot as hotspot_mod, moderation, planner, promptsmith, series_director, tools
 from agent.brief import brief_summary, resolved_size, validate_brief
 from agent.contracts import SCENARIOS, Brief, Plan, Step, StepResult
 from agent.executor import Executor
@@ -261,6 +261,8 @@ class AgentRuntime:
                 )
             ],
             "shots": list(artifacts.get("shots") or []),
+            # 119 号：组级体检结果（单张 / 无组图为空列表）
+            "series_warnings": list(artifacts.get("series_warnings") or []),
             "compare": str(artifacts.get("compare") or ""),
             "verdict": dict(verdict),
             "attempts": attempt_rows,
@@ -759,8 +761,15 @@ class AgentRuntime:
         for index, shot in enumerate(shots, start=1):
             try:
                 visual = str(shot.get("visual") or "").strip()
+                # 117 号：整组风格锁放最前（整组同一条，保证三张像一套）
                 shot_extra = "；".join(
-                    part for part in (visual, str(shot.get("extra") or "").strip()) if part
+                    part
+                    for part in (
+                        str(shot.get("style_lock") or "").strip(),
+                        visual,
+                        str(shot.get("extra") or "").strip(),
+                    )
+                    if part
                 )
                 shot_style = str(shot.get("style") or style or "").strip()
                 style_prompt = ""
@@ -780,7 +789,8 @@ class AgentRuntime:
                     ctx,
                     prompt,
                     refs=refs,
-                    size=str(shot.get("size") or size or "2K"),
+                    # 117 号：整组强制同一 size（shot 自带的 size 不再生效）
+                    size=str(size or "2K"),
                     task=task,
                 )
                 path = self.store.artifact_path(ctx.run_id, f"shot_{index}")
@@ -872,6 +882,9 @@ class AgentRuntime:
             "details": {},
             "method": "series",
         }
+        # 119 号：组级体检（画幅统一 / 未过审 / 没出成），提醒用户要不要单独补某张
+        warnings = series_director.lint_series(rows)
+        aggregate["details"]["series_warnings"] = warnings
         return StepResult(
             note=f"组图 {len(images)}/{len(shots)} 张完成",
             data={
@@ -880,6 +893,7 @@ class AgentRuntime:
                 "attempts": rows,
                 "image": images[0],
                 "verdict": aggregate,
+                "series_warnings": warnings,
             },
         )
 

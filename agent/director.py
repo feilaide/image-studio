@@ -28,10 +28,14 @@ INTENT_SYSTEM = """你是 Image Studio 的创作导演，只输出 JSON，不要
 "hards":数组，元素只能取 no_face_change/no_text/keep_composition/no_extra_limbs,
 "goal":"一句可执行的中文描述",
 "say":"回给用户的一句话",
-"concept":{"title":"作品名，6–12 字，有记忆点","hook":"一句话创意点（≤30 字）：这张图讲了个什么故事、什么梗、什么反差","visual":"画面改造要点（≤80 字）：背景、道具、表情、配饰、光线、氛围怎么改，要具体可画"}}
+"concept":{"route":"meme 或 aesthetic（scenario=meme 时必须 meme；只是要好看/壁纸/不带梗 → aesthetic）","title":"作品名，6–12 字，有记忆点","hook":"一句话创意点（≤30 字）：这张图讲了个什么故事、什么梗、什么反差","visual":"画面改造要点（≤80 字）：背景、道具、表情、配饰、光线、氛围怎么改，要具体可画","meme_source":"subject 或 hotspot 或 none","tone":"roast/cute/none（用户嫌这角色烦/恶心/超模/离谱/想吐槽想讽刺 → roast；要可爱/反差萌/别太严肃 → cute；其余 none）"}}
 规则：
 - action=create 时必须给 concept；action=ask 时 concept 给空对象 {}。
 - hards 只在用户明确提到时才填，没提就填 []；goal 保留用户原话里的风格和限制。
+- goal 必须保留用户原话里的作品名/角色名/技能名/梗名/名台词与具体画面要求原词（例：韩立、银月、名震天南、二五仔、灭霸、小浣熊、扎啤、诸葛青、火球、风绳、牢大、微仰拍），只做顺句，不得用「男性角色 / 银发少女 / 某个角色 / 修仙题材」等泛称替换；用户给的数量/画幅/字幕要求也写进 goal。
+- scenario=meme → concept.route 必须是 meme，hook 必须是一句反差/笑点，visual 要写出反差怎么画（夸张表情/崩坏/前后对比/被欺负的处境…），不能只是耍帅；scenario 是 style/compose/color/element（带图改造）时不硬做梗，route=aesthetic。
+- concept.visual 只写画面怎么改，不要和后面会附的梗要素卡冲突。
+- 语气看 concept.tone：用户嫌这角色烦/恶心/超模/离谱、想吐槽想讽刺 → roast（画面要滑稽丑态，不是帅气海报）；要可爱/反差萌/别太严肃 → cute（清爽元气，不是坏笑偷瞄）；其余 none。
 - aspect 只按用户明说的来：说竖图/竖屏但没给数字优先 3:4，说横图/横屏优先 16:9，明确说了数字比例以数字为准；没提就留空串。
 - 用户要你从零创作/画一张/做张图，且没给参考图 → scenario=create（create 不需要参考图）。
 - shots 只在用户要「一组/套图/多张」时才填：说「一组/组图/套图/发某音图文/几张」填 3，明确说几张就填几，根本没提就填 0。
@@ -103,6 +107,8 @@ class Intent:
     missing: tuple[str, ...] = ()
     say: str = ""
     concept: dict = field(default_factory=dict)
+    # 118 号：用户原话（不被模型泛化），梗卡检索兜底用
+    raw: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -117,6 +123,7 @@ class Intent:
             "missing": list(self.missing),
             "say": self.say,
             "concept": dict(self.concept or {}),
+            "raw": self.raw,
         }
 
 
@@ -204,6 +211,7 @@ def intent_from_rules(text: str, *, has_input: bool = False) -> Intent:
         goal=raw[:120],
         missing=_missing_for(scenario, has_input) if action == "create" else (),
         say=_say_for(action, scenario, style, has_input),
+        raw=raw[:500],
     )
 
 
@@ -249,6 +257,28 @@ def _normalize_hards(value) -> tuple[str, ...]:
     return tuple(found)
 
 
+NO_MEME_WORDS = ("不玩梗", "不要梗", "别玩梗", "正经", "唯美", "壁纸", "帅图", "别搞笑", "不要搞笑")
+
+
+def _force_meme_route(concept: dict, scenario: str, raw: str) -> dict:
+    """118 号：scenario=meme 时把 route 拉回 meme（用户明说不要梗则尊重）。"""
+    if not isinstance(concept, dict) or not concept:
+        return concept
+    if scenario != "meme":
+        return concept
+    if not (concept.get("title") or concept.get("hook")):
+        return concept
+    if concept.get("route") == "meme":
+        return concept
+    text = str(raw or "")
+    if any(word in text for word in NO_MEME_WORDS):
+        return concept
+    concept["route"] = "meme"
+    if str(concept.get("meme_source") or "none") == "none":
+        concept["meme_source"] = "subject"
+    return concept
+
+
 def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Intent:
     """把模型给的 JSON 洗成合法 Intent（模型偶尔仍会飘，这里逐字段收口）。"""
     raw = str(text or "").strip()
@@ -276,6 +306,8 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
     concept = {}
     if action == "create" and scenario != "color":
         concept = ideator.normalize_concept(data.get("concept"))
+        # 118 号：梗图请求的路线必须是 meme（除非用户明说不要梗）
+        _force_meme_route(concept, scenario, raw)
 
     missing = _missing_for(scenario, has_input) if action == "create" else ()
     try:
@@ -295,6 +327,7 @@ def intent_from_json(data: dict, text: str, *, has_input: bool = False) -> Inten
         missing=missing,
         say=say or _say_for(action, scenario, style, has_input),
         concept=concept,
+        raw=raw[:500],
     )
 
 

@@ -70,3 +70,69 @@ print(f"  ✅ {path_2x2}  — 检查 4 格是否拼接整齐，每格底部有�
 print(f"  ✅ {path_1x4}  — 检查 4 格是否横向排列，右上角有白框黑边气泡")
 print(f"  ✅ {path_long}  — 检查长台词是否自动换行，最多 5 行")
 print("\n所有验证通过 ✅（零真实 API 调用）")
+
+
+import unittest
+
+import numpy as np
+
+
+class CaptionStyleTest(unittest.TestCase):
+    """120 号：poster 大字样式 + subtitle 居中/字号。"""
+
+    def blank(self, size=(1024, 576)):
+        return Image.new("RGB", size, (255, 255, 255))
+
+    def diff(self, base, drawn):
+        pa = np.asarray(base.convert("RGB"), dtype=np.int16)
+        pb = np.asarray(drawn.convert("RGB"), dtype=np.int16)
+        mask = np.abs(pa - pb).sum(axis=2) > 0
+        ys, xs = np.nonzero(mask)
+        return xs, ys
+
+    def test_poster_same_size_and_changed(self):
+        img = self.blank()
+        out = caption.draw_caption(img, "大战一触即发", style="poster")
+        self.assertEqual(out.size, img.size)
+        xs, _ = self.diff(img, out)
+        self.assertGreater(xs.size, 0)
+
+    def test_poster_has_no_black_bar(self):
+        img = self.blank()
+        poster = caption.draw_caption(img, "大战一触即发", style="poster")
+        self.assertEqual(poster.convert("RGB").getpixel((img.width // 2, img.height - 3)), (255, 255, 255))
+        sub = caption.draw_caption(img, "大战一触即发", style="subtitle")
+        self.assertLess(sum(sub.convert("RGB").getpixel((img.width // 2, img.height - 3))), 300)
+
+    def test_poster_centered(self):
+        img = self.blank()
+        out = caption.draw_caption(img, "大战一触即发", style="poster")
+        xs, _ = self.diff(img, out)
+        self.assertGreater(xs.size, 0)
+        self.assertLess(abs(float(xs.mean()) - img.width / 2), img.width * 0.06)
+
+    def test_subtitle_centered(self):
+        img = self.blank()
+        out = caption.draw_caption(img, "大战一触即发", style="subtitle")
+        xs, _ = self.diff(img, out)
+        self.assertGreater(xs.size, 0)
+        self.assertLess(abs(float(xs.mean()) - img.width / 2), img.width * 0.06)
+
+    def test_subtitle_font_scales_with_height(self):
+        # 2848×1600：新字号 72（按高度），旧公式只有 64
+        img = self.blank((2848, 1600))
+        out = caption.draw_caption(img, "大战一触即发", style="subtitle")
+        _, ys = self.diff(img, out)
+        self.assertGreaterEqual(int(ys.max() - ys.min()) + 1, 28)
+
+    def test_empty_and_unknown_style(self):
+        img = self.blank()
+        empty = caption.draw_caption(img, "   ", style="poster")
+        self.assertEqual(self.diff(img, empty)[0].size, 0)
+        unknown = caption.draw_caption(img, "大战一触即发", style="xxx")
+        subtitle = caption.draw_caption(img, "大战一触即发", style="subtitle")
+        self.assertTrue(np.array_equal(np.asarray(unknown), np.asarray(subtitle)))
+
+
+if __name__ == "__main__":
+    unittest.main()

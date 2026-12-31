@@ -17,7 +17,7 @@ class NormalizeConceptTest(unittest.TestCase):
         out = ideator.normalize_concept({"route": "aesthetic", "title": "雨夜", "hook": "等单"})
         self.assertEqual(
             set(out),
-            {"route", "title", "hook", "visual", "meme_source", "swap_hint"},
+            {"route", "title", "hook", "visual", "meme_source", "swap_hint", "tone"},
         )
 
     def test_unknown_route_falls_back_aesthetic(self):
@@ -130,7 +130,10 @@ class MakeConceptTest(unittest.TestCase):
 
         out = ideator.make_concept("做个梗图", chat_fn=fake)
         self.assertEqual(out["route"], "meme")
-        self.assertEqual(set(out), {"route", "title", "hook", "visual", "meme_source", "swap_hint"})
+        self.assertEqual(
+            set(out),
+            {"route", "title", "hook", "visual", "meme_source", "swap_hint", "tone"},
+        )
         self.assertEqual(out["meme_source"], "subject")
         self.assertEqual(calls, [True])
         self.assertIsNotNone(mock)

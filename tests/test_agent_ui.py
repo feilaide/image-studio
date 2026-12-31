@@ -1637,7 +1637,8 @@ class RouteGateTest(unittest.TestCase):
 
     def _brief(self, text="给这只柯基做个搞笑的梗图"):
         intent = director.intent_from_rules(text, has_input=True)
-        return ui._brief_from_intent(intent, str(self.source))
+        # 豆包验收修正：123 后真实模式默认联网查梗，这里必须 mock=True 才保证单测离线
+        return ui._brief_from_intent(intent, str(self.source), mock=True)
 
     def _text(self, messages):
         return "\n".join(ui._message_text(item.get("content")) for item in messages)
@@ -1735,6 +1736,33 @@ class RouteGateTest(unittest.TestCase):
             "concept": {"title": "雨夜", "hook": "等单", "visual": "门口"},
         }
         self.assertTrue(ui.format_plan(base).startswith("**创意**："))
+
+
+class CaptionPosterTest(unittest.TestCase):
+    """120 号：宣传图单张走 poster 大字 + 计划卡真人脸参考图提示。"""
+
+    def test_brief_poster_for_promo(self):
+        intent = director.Intent(
+            action="create", scenario="create", goal="做一张韩立名震天南的宣传图", raw="做一张韩立名震天南的宣传图"
+        )
+        self.assertEqual(ui._brief_from_intent(intent, "", mock=True).caption_style, "poster")
+
+    def test_brief_subtitle_for_ordinary_meme(self):
+        intent = director.Intent(
+            action="create", scenario="meme", goal="做一张猫猫梗图", raw="做一张猫猫梗图"
+        )
+        self.assertEqual(ui._brief_from_intent(intent, "", mock=True).caption_style, "subtitle")
+
+    def test_plan_hint_only_with_lore(self):
+        base = {
+            "summary": "风格化",
+            "steps": [],
+            "estimate": {"images": 1, "cost_cny": 0.0, "latency_s": (1, 2)},
+            "budget": {"max_images": 1, "max_cost_cny": 0.5, "max_seconds": 60},
+        }
+        with_lore = dict(base, lore={"title": "异人之下 · 诸葛青"})
+        self.assertIn("自己上传那张脸的参考图", ui.format_plan(with_lore))
+        self.assertNotIn("自己上传那张脸的参考图", ui.format_plan(base))
 
 
 if __name__ == "__main__":

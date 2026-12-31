@@ -32,7 +32,7 @@
       "goal": "灭霸和小浣熊以及扎啤梗挺火的，做一组梗图",
       "raw": "灭霸和小浣熊以及扎啤梗挺火的（虽然已经有段时间，但是可以尝试一下相关梗图创作）……（完整原话见需求确认文档 §1）",
       "shots": 3,
-      "aspect": "",
+      "aspect": "3:4",
       "lore_id": "meme_mieba_zhapi",
       "want_caption": true,
       "plan_terms": ["灭霸", "扎啤"],

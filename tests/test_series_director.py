@@ -41,6 +41,22 @@ class MakeShotsTest(unittest.TestCase):
         brief = Brief(goal=self.GOAL, scenario="create", shots=shots, max_images=3)
         validate_brief(brief)
 
+    def test_rule_shots_caption_style(self):
+        # 120 号：封面走 poster 大字，其余 subtitle
+        shots = series_director.make_shots(self.GOAL, count=3, mock=True)
+        self.assertEqual(shots[0]["caption_style"], "poster")
+        self.assertEqual([shot["caption_style"] for shot in shots[1:]], ["subtitle", "subtitle"])
+
+        cleaned = series_director._clean_shots(
+            [
+                {"title": "封面", "visual": "画面一", "caption_style": "huge"},
+                {"title": "展开", "visual": "画面二", "caption_style": "Poster"},
+            ],
+            count=2,
+        )
+        self.assertEqual(cleaned[0]["caption_style"], "")
+        self.assertEqual(cleaned[1]["caption_style"], "poster")
+
     def test_lore_card_makes_it_concrete(self):
         card = researcher.research("灭霸 小浣熊 扎啤", mock=True)
         shots = series_director.make_shots(

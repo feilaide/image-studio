@@ -57,8 +57,9 @@ class ResearchTest(unittest.TestCase):
     def test_miss_returns_empty(self):
         self.assertEqual(researcher.research("今天天气不错", mock=True), {})
         # 真实模式但模型返回 None（没配 key / 失败）→ 空卡，不抛
+        # 123 号：web=False 强制不走联网检索，只测「模型凭记忆」这条回退
         with patch.object(researcher.ark_chat, "call_ark_chat", return_value=None):
-            self.assertEqual(researcher.research("今天天气不错"), {})
+            self.assertEqual(researcher.research("今天天气不错", web=False), {})
 
     def test_llm_path(self):
         payload = json.dumps(
@@ -72,7 +73,7 @@ class ResearchTest(unittest.TestCase):
             ensure_ascii=False,
         )
         card = researcher.research(
-            "今天天气不错", chat_fn=lambda system, user: f"```json\n{payload}\n```"
+            "今天天气不错", chat_fn=lambda system, user: f"```json\n{payload}\n```", web=False
         )
         self.assertEqual(card["source"], "llm")
         self.assertEqual(card["title"], "某新梗")
@@ -80,13 +81,13 @@ class ResearchTest(unittest.TestCase):
 
     def test_llm_garbage_or_error(self):
         self.assertEqual(
-            researcher.research("今天天气不错", chat_fn=lambda s, u: "不是 JSON"), {}
+            researcher.research("今天天气不错", chat_fn=lambda s, u: "不是 JSON", web=False), {}
         )
 
         def boom(system, user):
             raise RuntimeError("超时")
 
-        self.assertEqual(researcher.research("今天天气不错", chat_fn=boom), {})
+        self.assertEqual(researcher.research("今天天气不错", chat_fn=boom, web=False), {})
 
 
 class FormatTest(unittest.TestCase):

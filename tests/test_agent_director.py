@@ -81,7 +81,9 @@ class LLMTest(unittest.TestCase):
         self.assertNotIn('"mode"', prompt)
         self.assertIn("action=create 时必须给 concept", prompt)
         self.assertIn("hards 只在用户明确提到时才填", prompt)
-        self.assertIn('"concept":{"title"', prompt)
+        # 118 号：concept schema 扩成 5 个 key（以 route 开头，含 meme_source）
+        self.assertIn('"concept":{"route"', prompt)
+        self.assertIn("meme_source", prompt)
 
     def test_llm_concept_only_on_create(self):
         payload = json.dumps(

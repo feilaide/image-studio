@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from modules import ark_chat
 
+from agent import researcher
+
 MAX_TITLE = 14
 MAX_HOOK = 44
 MAX_VISUAL = 110
@@ -22,6 +24,24 @@ MAX_ISSUES = 3
 
 ROUTES = ("aesthetic", "meme", "swap")
 MEME_SOURCES = ("subject", "hotspot")
+
+# 121 号：梗图语气分轨——吐槽讽刺向 / 可爱反差向 / 默认
+TONES = ("roast", "cute", "none")
+ROAST_WORDS = (
+    "烦", "恶心", "超模", "离谱", "受不了", "吐槽", "讽刺", "嘲讽", "嘲笑", "欠揍",
+    "神志不清", "被虐", "难受", "气死", "想骂", "讨厌", "小丑",
+)
+CUTE_WORDS = ("可爱", "反差萌", "别太严肃", "不要严肃", "俏皮", "元气", "萌")
+
+
+def detect_tone(text) -> str:
+    """121 号：从用户原话里判断语气轨（roast 优先于 cute）。"""
+    content = str(text or "")
+    if any(word in content for word in ROAST_WORDS):
+        return "roast"
+    if any(word in content for word in CUTE_WORDS):
+        return "cute"
+    return "none"
 
 # 101 号：用户原话里出现这些词，就算「点名要梗」（对话与自动创作共用一份）
 WANTS_MEME_WORDS = ("梗", "搞笑", "逗", "表情包", "段子", "反差", "沙雕", "整活")
@@ -49,6 +69,10 @@ CONCEPT_SYSTEM = """你是 Image Studio 的创意总监。用户上传了一张�
 6. 人物头像、写真、证件类：不出恶搞梗，创意放在光影、氛围、质感与风格元素上。
 7. 有网感但不低俗：不碰脏话、暴力、色情、政治、真人明星、真实品牌 logo；画面里不要文字；不改主体身份特征（五官、毛色）。
 8. 全部用中文、每个字段只写一行；只输出 JSON，不要解释、不要代码块。
+9. 给了「梗要素卡」时：route 必须是 meme；hook 直接采用卡里 points 的梗（不得另编一条和梗卡无关的故事，例如卡讲「灭霸在 MJ 校园被欺负 / 灭建国 / 被艾特」就不能改成「深夜撸串抢扎啤」）；visual 必须覆盖卡里 must_include 的每一项。
+10. 语气轨 tone=roast（吐槽讽刺向）时：hook 要阴阳/吐槽（例：「平A先手是吧，超模是吧」）；visual 必须写清讽刺怎么画——夸张颜艺 / 崩坏鬼脸 / 小丑化 / 一脸欠揍的得意 / 对手跪地求饶或被压着打 / 社死场面 / 玩家画圈圈诅咒等喜感丑态；禁止出现「帅气 / 帅 / 酷 / 高冷 / 大片 / 仰拍 / 唯美 / 精致海报」这类赞词；主角保留可识别特征（发色 / 服装 / 标志道具）但表情、姿态必须滑稽化 / 欠揍化；不涉真人、不低俗。铁律：讽刺的事实依据只能来自梗要素卡（points / gist）或检索到的玩家原话，不许凭空编造剧情——例如诸葛青的真实梗是「火球 + 风绳 CD 极短、被打的人专门跪着」，不要写成「被自己的火球轰脸」。
+11. 语气轨 tone=cute（可爱反差向）时：可爱 = 清爽、元气、纯真笑容、好奇张望、小动作；禁止「坏笑 / 阴笑 / 邪笑 / 偷瞄 / 斜眼 / 舔舌 / 腹黑 / 背刺 / 猥琐 / 色气」这些词和表情；反差来自「帅气主体 + 活泼可爱调味」，绝不能让可爱角色显得猥琐。
+12. 语气轨 tone=none 时按原规则。
 
 输出（6 个 key 必须齐全）：
 {"route":"aesthetic | meme | swap",
@@ -106,6 +130,10 @@ def normalize_concept(data) -> dict:
     visual = _clean(data.get("visual"), MAX_VISUAL)
     swap_hint = _clean(data.get("swap_hint"), MAX_SWAP_HINT)
     meme_source = _clean(data.get("meme_source"), 12).lower()
+    # 121 号：语气轨只认 roast / cute / none
+    tone = _clean(data.get("tone"), 12).lower()
+    if tone not in TONES:
+        tone = "none"
 
     if route == "swap":
         return {
@@ -115,6 +143,7 @@ def normalize_concept(data) -> dict:
             "visual": "",
             "meme_source": "none",
             "swap_hint": swap_hint or DEFAULT_SWAP_HINT,
+            "tone": tone,
         }
 
     if route == "meme":
@@ -137,6 +166,7 @@ def normalize_concept(data) -> dict:
         "visual": visual,
         "meme_source": meme_source,
         "swap_hint": "",
+        "tone": tone,
     }
 
 
@@ -178,8 +208,10 @@ def build_user_prompt(
     hotspot=None,
     wants_meme: bool = False,
     issues=None,
+    lore=None,
+    tone: str = "",
 ) -> str:
-    """给创意总监的 user 内容：诉求 + 场景 + 风格 + 参考图 + 要素卡 + 热梗 + 上一版问题。"""
+    """给创意总监的 user 内容：诉求 + 场景 + 风格 + 参考图 + 要素卡 + 热梗 + 同 L 梗卡 + 上一版问题。"""
     lines = [
         f"用户诉求：{str(text or '').strip()[:200]}",
         f"场景：{scenario or 'style'}",
@@ -187,8 +219,17 @@ def build_user_prompt(
         f"参考图：{'有 1 张素材图' if has_image else '没有'}",
         _subject_line(subject),
         f"用户是否点名要梗：{'是' if wants_meme else '否'}",
-        _hotspot_line(hotspot),
     ]
+    # 121 号：语气轨（roast 吐槽讽刺 / cute 可爱反差 / none）
+    picked_tone = str(tone or "").strip().lower()
+    if picked_tone in TONES and picked_tone != "none":
+        lines.append(f"语气轨：{picked_tone}")
+    lines.append(_hotspot_line(hotspot))
+    # 118 号：命中梗库时把梗要素卡交给创意总监（概念必须以梗卡为准）
+    if isinstance(lore, dict) and lore.get("id"):
+        card = researcher.format_card(lore)
+        if card:
+            lines.append(card)
     previous = normalize_concept(prev) if isinstance(prev, dict) else {}
     if previous:
         lines.append(
@@ -221,6 +262,8 @@ def make_concept(
     hotspot=None,
     wants_meme: bool = False,
     issues=None,
+    lore=None,
+    tone: str = "",
     chat_fn=None,
     mock: bool = False,
     think: bool = True,
@@ -239,6 +282,8 @@ def make_concept(
         hotspot=hotspot,
         wants_meme=wants_meme,
         issues=issues,
+        lore=lore,
+        tone=tone,
     )
     try:
         answer = _call_with_think(caller, CONCEPT_SYSTEM, user, think)

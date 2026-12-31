@@ -193,9 +193,6 @@ def build_brief(
     count = _shot_count(goal, shots)
     if count >= 2:
         lore = researcher.research(goal, mock=bool(mock))
-        storyboard = series_director.make_shots(
-            goal, count=count, concept={}, lore=lore, mock=bool(mock)
-        )
         explicit = str(style or "").strip()
         names = _style_names()
         picked = (
@@ -203,6 +200,12 @@ def build_brief(
             if (explicit and explicit != "rotate" and (not names or explicit in names))
             else ""
         )
+        storyboard = series_director.make_shots(
+            goal, count=count, concept={}, lore=lore, mock=bool(mock), style=picked
+        )
+        # 117 号：组图没指定画幅就整组默认 3:4
+        if not aspect_value:
+            aspect_value = series_director.SERIES_DEFAULT_ASPECT
         # 组图是自由创作：不套风格轮换，风格只认显式指定（听需求/梗卡）
         extra = {"raw": goal, "extra_text": goal, "compose_prompt": goal}
         if lore:

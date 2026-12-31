@@ -347,6 +347,13 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
             lines.append("梗要点：" + "；".join(lore["points"][:2]))
         if lore["must_include"]:
             lines.append("画面要有：" + "、".join(lore["must_include"][:4]))
+            # 119 号：逐项核对，别只看整体像不像（缺项只扣 intent，不进 hard_fails）
+            lines.append(
+                "逐项核对「画面要有」：把上面每一项在画面里逐一找一遍，不要只看整体像不像——\n"
+                "- 缺任意一项（写了但没画出来 / 画成了别的形态）→ intent 最多 3 分，"
+                "reasons 里必须写「缺：<项名>」；\n"
+                "- 全部出现且画得清楚 → intent 可给 4~5 分。"
+            )
         if lore["captions"]:
             lines.append("字幕备选：" + " / ".join(lore["captions"][:3]))
         if shot:
@@ -363,10 +370,33 @@ def build_review_messages(brief: Brief, image_path: str | Path) -> tuple[str, st
                 "梗落地且画面过得去 → intent 给 4~5 分。"
             )
     caption = str(getattr(brief, "caption", "") or "").strip()
+    # 119 号：组图逐张评审时字幕也可能只挂在 shot 分镜上，两处都看
+    if not caption and shot:
+        caption = str(shot.get("caption") or "").strip()
     if caption:
         lines.append(
             f"后期字幕：成品上的字幕「{caption}」是后期叠加的，属于预期内容——"
             "不要把它当画面文字瑕疵，clean 维度不要因此扣分；重点看字幕和画面是否互补。"
+        )
+        lines.append(
+            f"字幕一致性：成品字幕「{caption}」——先判断画面能不能直接对上这句话 / 这个梗：\n"
+            "- 对不上（字幕说 A、画面在演 B，或画面和这句梗毫无关系）→ intent 最多 2 分，"
+            "reasons 第一句写「字幕与画面错位：…」；\n"
+            "- 对得上（画面就是这句梗，或画面与字幕互补）→ 不扣分。"
+        )
+    # 121 号：语气轨（roast 讽刺 / cute 可爱反差），none 不加
+    tone = ""
+    if isinstance(brief.extra, dict):
+        tone = str(brief.extra.get("tone") or "").strip().lower()
+    if tone == "roast":
+        lines.append(
+            "吐槽讽刺向口径：画面若是耍帅/端正大片、没有夸张滑稽的讽刺表达 → intent 最多 2 分，"
+            "reasons 写「没有讽刺到位：画面太帅太正经」；画出了丑态/颜艺/反噬喜感 → 正常打分。"
+        )
+    elif tone == "cute":
+        lines.append(
+            "可爱向口径：出现坏笑/阴笑/偷瞄/斜眼/舔舌/猥琐/色气表情 → intent 最多 2 分，"
+            "reasons 写「表情跑偏：有猥琐感」；清爽元气、纯真笑 → 正常打分。"
         )
     lines += [
         "硬失败规则：hard_fails 里只能填「硬要求」中列出的项；硬要求为「无」时 hard_fails 必须是空数组 []。",

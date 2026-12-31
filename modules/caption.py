@@ -123,6 +123,7 @@ def draw_caption(
     style:
         "subtitle"  — 底部黑色半透明条 + 白字黑边（默认）
         "bar"       — 同 subtitle，别名
+        "poster"    — 海报大字：无黑条，白字粗黑描边，水平居中贴在画面下方（距底约 5% 高），最多 2 行
         "bubble"    — 右上角对白气泡（指向右下角色）
         "free"      — 左上角自由贴字（半透明黑底）
 
@@ -137,16 +138,61 @@ def draw_caption(
         return img.copy()  # 没字体就不加
     w0, h0 = img.size
     base_font_size = max(24, min(64, w0 // 14))
-    font = ImageFont.truetype(str(fp), base_font_size)
 
-    if style in ("subtitle", "bar"):
-        return _draw_subtitle_bar(img, text, font)
-    elif style == "bubble":
+    if style == "poster":
+        # 120 号：海报大字单独用更大的字号
+        poster_size = max(48, min(150, int(h0 * 0.085)))
+        return _draw_poster_text(img, text, ImageFont.truetype(str(fp), poster_size))
+
+    font = ImageFont.truetype(str(fp), base_font_size)
+    if style == "bubble":
         return _draw_speech_bubble(img, text, font)
-    elif style == "free":
+    if style == "free":
         return _draw_free_text(img, text, font)
-    else:
-        return _draw_subtitle_bar(img, text, font)
+
+    # subtitle / bar / 未知 style：底部字幕条，字号按画面高度走（120 号）
+    sub_size = max(28, min(72, int(h0 * 0.045)))
+    return _draw_subtitle_bar(img, text, ImageFont.truetype(str(fp), sub_size))
+
+
+def _draw_poster_text(
+    img: Image.Image, text: str, font: ImageFont.FreeTypeFont
+) -> Image.Image:
+    """120 号：海报大字——无黑条、白字粗黑描边、逐行水平居中、贴在画面下方。"""
+    w0, h0 = img.size
+    wrapped = _wrap_text(text, font, int(w0 * 0.86))
+    truncated = len(wrapped) > 2
+    lines = wrapped[:2]
+    if truncated:
+        lines[-1] += "…"
+
+    bbox_any = font.getbbox("测试")
+    line_h = bbox_any[3] - bbox_any[1]
+    spacing = int(font.size * 0.18)
+    total_h = len(lines) * line_h + (len(lines) - 1) * spacing
+
+    result = img.copy()
+    if result.mode != "RGB":
+        result = result.convert("RGB")
+    draw = ImageDraw.Draw(result)
+
+    outline_width = max(3, font.size // 10)
+    y = h0 - int(h0 * 0.05) - total_h
+    for line in lines:
+        lw = draw.textlength(line, font=font)
+        x = int((w0 - lw) / 2)
+        _draw_outlined_text(
+            draw,
+            (x, y),
+            [line],
+            font,
+            fill=(255, 255, 255),
+            outline=(0, 0, 0),
+            outline_width=outline_width,
+            line_spacing=0,
+        )
+        y += line_h + spacing
+    return result
 
 
 def _draw_subtitle_bar(img: Image.Image, text: str, font: ImageFont.FreeTypeFont) -> Image.Image:
@@ -169,18 +215,25 @@ def _draw_subtitle_bar(img: Image.Image, text: str, font: ImageFont.FreeTypeFont
     result = result.convert("RGB")
 
     draw = ImageDraw.Draw(result)
-    text_x = (w0 - max_text_w) // 2
     text_y = h0 - bar_h + 12
     outline_width = max(1, font.size // 18)
-    _draw_outlined_text(
-        draw,
-        (text_x, text_y),
-        lines,
-        font,
-        fill=(255, 255, 255),
-        outline=(0, 0, 0),
-        outline_width=outline_width,
-    )
+    # 120 号：逐行水平居中（原来整块 85% 文本框左对齐，多行会明显偏左）
+    y = text_y
+    for line in lines:
+        lw = draw.textlength(line, font=font)
+        x = int((w0 - lw) / 2)
+        _draw_outlined_text(
+            draw,
+            (x, y),
+            [line],
+            font,
+            fill=(255, 255, 255),
+            outline=(0, 0, 0),
+            outline_width=outline_width,
+            line_spacing=0,
+        )
+        bbox = font.getbbox(line)
+        y += bbox[3] - bbox[1] + 6
     return result
 
 

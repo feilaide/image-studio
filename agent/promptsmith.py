@@ -121,6 +121,25 @@ def _lore(brief) -> dict:
     }
 
 
+TONE_LINES = {
+    "roast": (
+        "；语气：吐槽讽刺向——必须把主体画成夸张滑稽的丑态/颜艺"
+        "（崩坏鬼脸、小丑化、被反噬、社死），禁止画成帅气海报或正经大片"
+    ),
+    "cute": (
+        "；语气：可爱反差萌——表情清爽元气、纯真笑容或好奇张望，"
+        "禁止坏笑/阴笑/偷瞄/斜眼/舔舌/猥琐感"
+    ),
+}
+
+
+def _tone_line(brief) -> str:
+    """121 号：语气轨文案（roast / cute 才有，其余空串）。"""
+    extra = getattr(brief, "extra", {}) or {}
+    tone = str(extra.get("tone") or "").strip().lower() if isinstance(extra, dict) else ""
+    return TONE_LINES.get(tone, "")
+
+
 def _subject(brief, scenario: str) -> str:
     if scenario == "style":
         return "保留原图主体的身份、五官/毛色与标志性特征，姿态、朝向与位置不乱改"
@@ -195,17 +214,21 @@ def rule_compile(brief, *, extra="", style_prompt="") -> CompiledPrompt:
     if event:
         composition += "；热点背景：" + event[:30]
 
+    # 118 号：梗卡的「画面必须出现」排最前、全部列出，概念不能顶掉它
+    lore = _lore(brief)
+    if lore.get("must_include"):
+        composition += "；画面必须出现（缺一不可）：" + "、".join(lore["must_include"][:6])
+    if lore.get("points"):
+        composition += "；梗要点：" + "；".join(lore["points"][:2])
+
     # 99 号：创意画面（场景/道具/表情/光线氛围）直接进构图；没有创意就什么都不加
     concept = _concept(brief)
     if concept.get("visual"):
-        composition += "；创意画面：" + concept["visual"]
-
-    # 111 号：梗要素卡——要点与「画面要有」进构图；没有梗就什么都不加
-    lore = _lore(brief)
-    if lore.get("points"):
-        composition += "；梗要点：" + "；".join(lore["points"][:2])
-    if lore.get("must_include"):
-        composition += "；画面要有：" + "、".join(lore["must_include"][:4])
+        composition += (
+            "；创意画面：" + concept["visual"] + "（不得替换或省略「画面必须出现」里的任何一项）"
+        )
+    # 121 号：语气轨（roast 讽刺 / cute 可爱反差），none 不加
+    composition += _tone_line(brief)
 
     extra_text = str(extra or "").strip()
     if extra_text:
@@ -243,14 +266,7 @@ def _user_prompt(brief, extra: str, style_prompt: str) -> str:
         f"参考图张数：{len(inputs)}",
         f"硬要求：{'、'.join(hards) if hards else '无'}",
     ]
-    concept = _concept(brief)
-    if concept.get("title") or concept.get("hook") or concept.get("visual"):
-        lines.append(
-            f"创意概念：《{concept.get('title', '')}》—— {concept.get('hook', '')}；"
-            f"画面要点：{concept.get('visual', '')}"
-        )
-    if extra:
-        lines.append(f"补充：{str(extra)[:400]}")
+    # 118 号：梗卡块排在最前，「画面必须出现」全列出、措辞加大
     lore = _lore(brief)
     if lore and (lore.get("title") or lore.get("points") or lore.get("must_include")):
         parts = [f"梗要素卡：《{lore['title']}》" if lore.get("title") else "梗要素卡"]
@@ -259,10 +275,22 @@ def _user_prompt(brief, extra: str, style_prompt: str) -> str:
         if lore.get("points"):
             parts.append("要点：" + "；".join(lore["points"][:2]))
         if lore.get("must_include"):
-            parts.append("画面要有：" + "、".join(lore["must_include"][:4]))
+            parts.append("画面必须出现（缺一不可）：" + "、".join(lore["must_include"][:6]))
         if lore.get("captions"):
             parts.append("字幕备选：" + " / ".join(lore["captions"][:3]))
-        lines.append("；".join(parts)[:300])
+        lines.append("；".join(parts)[:400])
+    concept = _concept(brief)
+    if concept.get("title") or concept.get("hook") or concept.get("visual"):
+        lines.append(
+            f"创意概念：《{concept.get('title', '')}》—— {concept.get('hook', '')}；"
+            f"画面要点：{concept.get('visual', '')}（不得替换或省略上面的必须项）"
+        )
+    if extra:
+        lines.append(f"补充：{str(extra)[:400]}")
+    # 121 号：语气轨同位置追加（none 不加）
+    tone_line = _tone_line(brief)
+    if tone_line:
+        lines.append(tone_line.lstrip("；"))
     if event:
         lines.append(f"热点事件：{event[:30]}")
     lines.append("请只输出 JSON：subject / style_detail / composition / lighting / negative。")

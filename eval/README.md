@@ -60,7 +60,7 @@ py -3.13 eval/agent_eval.py --mock --case mieba_zhapi # 只跑一条
 
 - `zhugeqing_meme` · 例 1 · 异人之下诸葛青竖图梗图（单张 / 3:4 / 梗卡 yiren_zhugeqing / 怨念字幕）
 - `fanren_bianjie` · 例 2 · 凡人边界大战组图（3 张 / 16:9 / 分镜三张各带字幕）
-- `mieba_zhapi` · 例 3 · 灭霸 + 小浣熊 + 扎啤少描述组图（3 张 / 画幅默认 / 靠梗卡补全）
+- `mieba_zhapi` · 例 3 · 灭霸 + 小浣熊 + 扎啤少描述组图（3 张 / 组图默认 3:4 / 靠梗卡补全）
 
 每条核对：`张数 / 画幅 / 梗卡 id / 字幕（单张看 brief、组图看每张 shot）/ 计划关键词 /
 mock 出图张数（run_done）`。报告写到 `eval/report/agent_<run_id>/report.{json,md}`

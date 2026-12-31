@@ -114,7 +114,8 @@ class CheckCaseTest(unittest.TestCase):
         result = self.check(BY_ID["mieba_zhapi"])
         self.assertTrue(result["ok"], [c for c in result["checks"] if not c["ok"]])
         self.assertEqual(result["brief"]["shots"], 3)
-        self.assertEqual(result["brief"]["aspect"], "")
+        # 117 号：组图没指定比例 → 整组默认 3:4
+        self.assertEqual(result["brief"]["aspect"], "3:4")
         self.assertEqual(result["brief"]["lore_id"], "meme_mieba_zhapi")
         self.assertTrue(result["brief"]["caption"])
 

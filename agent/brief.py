@@ -63,7 +63,7 @@ INPUT_COUNTS = {
 BUDGET_MESSAGE = "预算超出单次上限：最多 4 张 / ¥2.00 / 600 秒"
 
 # 107 号：后期叠字幕的样式（对应 modules/caption.py 的 style）
-CAPTION_STYLES = ("subtitle", "bar", "bubble", "free")
+CAPTION_STYLES = ("subtitle", "bar", "poster", "bubble", "free")
 
 # 108 号：组图张数区间（与单次 max_images ≤ 4 对齐）
 SHOT_LIMITS = (2, 4)
@@ -87,6 +87,8 @@ def normalize_shots(shots) -> list[dict]:
                 "visual": visual,
                 "caption": str(item.get("caption") or "").strip()[:60],
                 "caption_style": caption_style if caption_style in CAPTION_STYLES else "subtitle",
+                # 117 号：整组风格锁（每张同一条，用来保证一套作品的画风一致）
+                "style_lock": str(item.get("style_lock") or "").strip()[:40],
                 "extra": str(item.get("extra") or "").strip()[:200],
                 "style": str(item.get("style") or "").strip(),
                 "size": str(item.get("size") or "").strip(),

@@ -69,19 +69,21 @@ class PromptsmithLoreTest(unittest.TestCase):
     def test_rule_compile_gets_lore(self):
         compiled = promptsmith.rule_compile(self.brief_with_lore())
         self.assertIn("梗要点：", compiled.composition)
-        self.assertIn("画面要有：火球技能图标", compiled.composition)
+        # 118 号：措辞改成「画面必须出现（缺一不可）」，且 lore.json 换成可画的 HUD 图标
+        self.assertIn("画面必须出现（缺一不可）", compiled.composition)
+        self.assertIn("HUD", compiled.composition)
 
     def test_rule_compile_without_lore_unchanged(self):
         compiled = promptsmith.rule_compile(
             Brief(goal="画一只柯基", scenario="create", extra={"extra_text": "x"})
         )
         self.assertNotIn("梗要点", compiled.composition)
-        self.assertNotIn("画面要有", compiled.composition)
+        self.assertNotIn("画面必须出现", compiled.composition)
 
     def test_user_prompt_gets_lore_line(self):
         text = promptsmith._user_prompt(self.brief_with_lore(), "", "")
         self.assertIn("梗要素卡：《异人之下", text)
-        self.assertIn("画面要有", text)
+        self.assertIn("画面必须出现（缺一不可）", text)
 
 
 class RuntimeLoreTest(unittest.TestCase):
@@ -154,13 +156,14 @@ class RuntimeLoreTest(unittest.TestCase):
 
 class RealModeFallbackTest(unittest.TestCase):
     def test_research_default_caller_none(self):
+        # 123 号：web=False 只测「模型凭记忆」这条回退，不出网
         with patch.object(researcher.ark_chat, "call_ark_chat", return_value=None):
-            self.assertEqual(researcher.research("今天天气不错"), {})
+            self.assertEqual(researcher.research("今天天气不错", web=False), {})
 
     def test_research_default_caller_json(self):
         payload = json.dumps({"title": "某新梗", "gist": "解释"}, ensure_ascii=False)
         with patch.object(researcher.ark_chat, "call_ark_chat", return_value=payload):
-            card = researcher.research("今天天气不错")
+            card = researcher.research("今天天气不错", web=False)
         self.assertEqual(card["source"], "llm")
         self.assertEqual(card["title"], "某新梗")
 

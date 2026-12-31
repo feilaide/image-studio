@@ -38,7 +38,9 @@ class PromptLoreTest(unittest.TestCase):
         brief = Brief(goal="被诸葛青打到神志不清", scenario="create", extra={"lore": LORE})
         user = self.user_prompt(brief)
         self.assertIn("梗要素卡：《异人之下", user)
-        self.assertIn("画面要有：火球技能图标", user)
+        # 118 号：lore.json 的 visual_symbols 改成可画形态（含 HUD 技能图标）
+        self.assertIn("画面要有：", user)
+        self.assertIn("HUD", user)
         self.assertIn("梗落地口径", user)
         self.assertIn("intent 只能给 1~2 分", user)
         self.assertIn("一半以上才算落地", user)
@@ -200,6 +202,58 @@ class SinglePathUnchangedTest(unittest.TestCase):
         )
         brief = ui._brief_from_intent(intent, "", mock=True)
         self.assertEqual(brief.extra["lore"]["id"], "yiren_zhugeqing")
+
+
+class CriticChecklistTest(unittest.TestCase):
+    """119 号：must_include 逐项核对 + 字幕一致性。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.image = make_image(Path(self._tmp.name) / "img.png")
+
+    def user_prompt(self, brief: Brief) -> str:
+        _, user, _ = critic.build_review_messages(brief, self.image)
+        return user
+
+    def test_must_include_checklist(self):
+        brief = Brief(goal="被诸葛青打到神志不清", scenario="create", extra={"lore": LORE})
+        user = self.user_prompt(brief)
+        self.assertIn("逐项核对", user)
+        self.assertIn("缺：", user)
+        self.assertIn("intent 最多 3 分", user)
+
+    def test_checklist_absent_without_lore(self):
+        user = self.user_prompt(Brief(goal="画一只柯基", scenario="create"))
+        self.assertNotIn("逐项核对", user)
+        self.assertNotIn("缺：", user)
+
+    def test_caption_consistency(self):
+        brief = Brief(
+            goal="灭霸校园梗", scenario="meme", caption="灭霸的爸爸是灭建国"
+        )
+        user = self.user_prompt(brief)
+        self.assertIn("字幕一致性", user)
+        self.assertIn("字幕与画面错位", user)
+        self.assertIn("intent 最多 2 分", user)
+
+    def test_caption_absent_when_empty(self):
+        user = self.user_prompt(Brief(goal="画一只柯基", scenario="create"))
+        self.assertNotIn("字幕一致性", user)
+        self.assertNotIn("字幕与画面错位", user)
+
+    def test_shot_caption_counts(self):
+        brief = Brief(
+            goal="凡人边界大战",
+            scenario="create",
+            extra={"shot": {"index": 2, "total": 3, "title": "展开", "visual": "银月偷瞄", "caption": "这个二五仔"}},
+        )
+        user = self.user_prompt(brief)
+        self.assertIn("字幕一致性", user)
+        self.assertIn("这个二五仔", user)
+        # hard_fails 规则未变：仍只认硬要求枚举项
+        self.assertIn("硬失败规则", user)
+        self.assertIn("element_complete", user)
 
 
 if __name__ == "__main__":
