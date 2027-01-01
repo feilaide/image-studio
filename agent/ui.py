@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
+import html
 import re
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import gradio as gr
 
@@ -47,9 +49,39 @@ STATUS_LABELS = {
 
 PLAN_HINT = "先选场景传图，再点生成计划"
 
+# 126 号/v82-4：真实 / 演练模式的顶栏文案与切换（mock_check 仍是唯一真相源）
+MODE_PRACTICE = "○ 演练模式"
+MODE_REAL = "● 真实模式"
+
+
+def mode_label(mock_flag) -> str:
+    """顶栏模式按钮文案：演练 / 真实。"""
+    return MODE_PRACTICE if mock_flag else MODE_REAL
+
+
+def default_mock() -> bool:
+    """没有任何可用生图模型（env 缺 key）→ 默认演练；配了 key → 默认真实。"""
+    try:
+        from agent import policy as _policy
+
+        return not any(
+            getattr(_policy.MODELS[m], "kind", "") == "image"
+            for m in _policy.available_models()
+        )
+    except Exception:
+        return True
+
+
+def toggle_mode(mock_flag):
+    """点顶栏模式按钮：翻转 + 同步文案（给 app.py 的 click 回调）。"""
+    new_mock = not bool(mock_flag)
+    return gr.update(value=new_mock), gr.update(value=mode_label(new_mock))
+
+
 # A4-1：Agent 两栏（左对话、右表单）。由 app.py 拼进 CUSTOM_CSS
 # A4-2：对话为主（6:4）
-# A4-3：对话层视觉重构 —— 三段式（header 56 / 对话流 flex / 输入行 auto），表单改右侧抽屉
+# A4-3：创作助手视觉重构 —— 三段式（header 56 / 对话流 flex / 输入行 auto），表单改右侧抽屉
+# v82：助手就是首页（内嵌在主区第一个 Tab 里，不再是浮层），并加了模式按钮 / 方案卡 / 语气分轨
 # A4-4：左侧「创作记忆」栏（232px，窄屏隐藏）+ 上传框回形针 + 发送钮阴影收敛
 AGENT_CSS = """
 #agent_row{flex:1 1 auto!important;min-height:0!important;display:flex!important;gap:0!important;
@@ -248,6 +280,131 @@ AGENT_CSS = """
 #agent_send::after{content:"↑";font-size:16px;font-weight:700;color:#fff;line-height:1}
 #agent_send:hover{box-shadow:0 4px 12px rgba(62,140,201,.26)!important}
 #agent_send:disabled{opacity:.4;box-shadow:none!important}
+/* ===== v82-2（125 号）：创作助手视觉升级（冷蓝-白一套） ===== */
+/* 左栏「创作记忆」 */
+#agent_side{background:#f7fbfe!important;border-right:1px solid #e8f1f9!important}
+#agent_new{height:40px!important;min-height:40px!important;border-radius:12px!important;
+  font-size:13.5px!important;background:linear-gradient(135deg,#3E8CC9,#43A8BE)!important;
+  color:#fff!important;border:none!important;
+  box-shadow:0 6px 14px rgba(62,140,201,.26)!important}
+#agent_new:hover{filter:brightness(1.04);background:linear-gradient(135deg,#3E8CC9,#43A8BE)!important}
+.agent_side_title p{margin:14px 4px 2px!important;font-size:12px!important;font-weight:700!important;
+  color:#5b7c96!important;letter-spacing:.06em!important}
+.agent_side_hint p{margin:0!important;border:1px dashed #cfe1f0;border-radius:12px;
+  padding:12px!important;background:#fff;color:#8ba4b8!important;font-size:12px!important;
+  line-height:1.5}
+/* Hero：图标 / 标题 / 说明 / 光晕 */
+.ag-empty-icon{width:64px;height:64px;border-radius:20px;font-size:28px;
+  box-shadow:0 14px 32px rgba(62,140,201,.30),inset 0 1px 0 rgba(255,255,255,.35)}
+.ag-empty-t{font-size:30px;font-weight:700;color:#17324d;letter-spacing:-.015em;margin-top:22px}
+.ag-empty-s{font-size:14.5px;color:#6b86a0;margin-top:10px;line-height:1.6;
+  max-width:440px;margin-left:auto;margin-right:auto}
+#agent_chat_col:has(#agent_empty) #agent_empty{padding-top:0!important;transform:translateY(-3vh)}
+#agent_empty .ag-empty{position:relative}
+#agent_empty .ag-empty::before{content:"";position:absolute;left:50%;top:-40px;
+  width:520px;height:300px;transform:translateX(-50%);pointer-events:none;z-index:-1;
+  background:radial-gradient(closest-side,rgba(62,140,201,.10),rgba(62,140,201,0))}
+/* 三张建议卡（label 文案不动，::before 小标 / ::after 说明由 CSS 提供） */
+#agent_chips{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:12px!important;width:min(600px,94%)!important;margin:26px auto 0!important;
+  flex-wrap:nowrap!important;justify-content:stretch!important}
+#agent_chips > button{display:flex!important;flex-direction:column!important;
+  align-items:flex-start!important;justify-content:flex-start!important;gap:4px!important;
+  width:100%!important;min-width:0!important;max-width:none!important;min-height:104px!important;
+  white-space:normal!important;text-align:left!important;padding:14px 16px!important;
+  border-radius:16px!important;background:#fff!important;border:1px solid #e3edf7!important;
+  color:#1f3a52!important;font-size:14px!important;font-weight:600!important;
+  line-height:1.4!important;box-shadow:0 2px 6px rgba(31,78,121,.05)!important;
+  transition:transform .16s,box-shadow .16s,border-color .16s}
+#agent_chips > button:hover{transform:translateY(-2px)!important;border-color:#a9d0ec!important;
+  background:#fff!important;color:#1f3a52!important;
+  box-shadow:0 12px 26px rgba(31,78,121,.12)!important}
+#agent_chips > button::before{order:-1;font-size:11.5px!important;font-weight:700!important;
+  letter-spacing:.04em;color:#3E8CC9;margin-bottom:2px}
+#agent_chips > button::after{order:2;font-size:12px;font-weight:400;color:#7d95a9;
+  line-height:1.5;margin-top:2px}
+#agent_chips > button:nth-child(1)::before{content:"✦ 风格头像"}
+#agent_chips > button:nth-child(1)::after{content:"水彩 · 工笔 · 油画，点一下直接出图"}
+#agent_chips > button:nth-child(2)::before{content:"😂 梗图"}
+#agent_chips > button:nth-child(2)::after{content:"发角色或梗，我查梗、想创意、配字幕"}
+#agent_chips > button:nth-child(3)::before{content:"🎞 调色 / 换画风"}
+#agent_chips > button:nth-child(3)::after{content:"先点 📎 传图，再说想要的感觉"}
+@media (max-width:900px){
+  #agent_chips{grid-template-columns:1fr!important;width:min(420px,94%)!important}
+  #agent_chips > button{min-height:0!important;padding:12px 14px!important}
+}
+/* 输入区提示行（空态隐藏） */
+#agent_hint{flex:0 0 auto!important;text-align:center!important;margin:0 20px 12px!important;
+  min-height:0!important}
+#agent_hint p{margin:0!important;font-size:12px!important;color:#9ab1c4!important;
+  letter-spacing:.01em}
+#agent_chat_col:has(#agent_empty) #agent_hint{display:none!important}
+/* 输入卡片更柔和 */
+#agent_composer{border-radius:20px!important;border:1px solid #dfeaf6!important;
+  padding:8px 10px 8px 12px!important;
+  box-shadow:0 10px 30px rgba(31,78,121,.07),0 1px 2px rgba(31,78,121,.04)!important}
+#agent_composer:focus-within{border-color:#8cc0e6!important;
+  box-shadow:0 0 0 4px rgba(62,140,201,.12),0 10px 30px rgba(31,78,121,.07)!important}
+#agent_chat_col:has(#agent_empty) #agent_composer{padding:8px 10px 8px 12px!important}
+#agent_send{flex:0 0 38px!important;width:38px!important;min-width:38px!important;
+  max-width:38px!important;height:38px!important;min-height:38px!important;max-height:38px!important;
+  box-shadow:0 4px 12px rgba(62,140,201,.30)!important}
+#agent_send::after{font-size:17px}
+#agent_send:hover{filter:brightness(1.05);transform:translateY(-1px);
+  box-shadow:0 6px 16px rgba(62,140,201,.34)!important}
+#chat_file{border-radius:12px!important}
+#chat_file:hover{border-color:#a9d0ec!important}
+/* 对话区 */
+#agent_chat_log .message-row{padding:6px 26px!important;margin:10px 0!important}
+#agent_chat_log .bubble-wrap > *:first-child .message-row,
+#agent_chat_log .bubble-wrap > *:first-child{padding-top:18px!important}
+#agent_chat_log .message.user{font-size:15px!important;line-height:1.6!important}
+#agent_chat_log img{border-radius:12px!important;
+  box-shadow:0 6px 18px rgba(31,78,121,.12)!important}
+#agent_actions button{font-size:13px!important;padding:9px 18px!important}
+#agent_actions{padding:0 26px 8px!important}
+/* ===== v82-3（126 号）：对话里的「创作方案卡」 ===== */
+#agent_chat_log .ag-card{background:#fff!important;border:1px solid #dfeaf6!important;
+  border-radius:16px!important;padding:14px 16px!important;margin:4px 0!important;
+  box-shadow:0 4px 14px rgba(31,78,121,.06)!important;max-width:560px!important;
+  font-size:14px!important;line-height:1.65!important;color:#1f3a52!important}
+#agent_chat_log .ag-plan-head{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#agent_chat_log .ag-pill{display:inline-flex;align-items:center;padding:3px 10px;
+  border-radius:999px;font-size:12px;font-weight:600;background:#eef6fd;color:#2f6f9e;
+  border:1px solid #dbeafa}
+#agent_chat_log .ag-pill-route{background:linear-gradient(135deg,#3E8CC9,#43A8BE);
+  color:#fff;border:none}
+#agent_chat_log .ag-pill-cost{background:#f2fbf6;color:#2f7d5b;border-color:#d3efe0}
+#agent_chat_log .ag-plan-block{padding:10px 0;border-top:1px dashed #e6eef6}
+#agent_chat_log .ag-k{font-size:11.5px;font-weight:700;color:#7d95a9;letter-spacing:.06em;
+  margin-bottom:4px}
+#agent_chat_log .ag-lore-title{font-size:14.5px;font-weight:700;color:#17324d}
+#agent_chat_log .ag-lore-gist{font-size:13px;font-weight:400;color:#6b86a0}
+#agent_chat_log .ag-lore-points{margin:2px 0 4px;padding-left:18px;font-size:13px;
+  color:#35546e}
+#agent_chat_log .ag-lore-must{font-size:12.5px;color:#7d95a9;margin-top:2px}
+#agent_chat_log .ag-must{display:inline-block;margin:2px 4px 0 0;padding:1px 7px;
+  border-radius:6px;background:#fff4e8;color:#a4611f;font-size:12px;font-weight:600;
+  border:1px solid #f6dfc6}
+#agent_chat_log .ag-lore-cap{font-size:12.5px;color:#7d95a9;margin-top:4px}
+#agent_chat_log .ag-lore-src{font-size:12px;color:#93a8ba;margin-top:4px}
+#agent_chat_log .ag-idea-title{font-size:17px;font-weight:700;color:#17324d;line-height:1.4}
+#agent_chat_log .ag-idea-hook{font-size:14px;color:#35546e;margin-top:2px}
+#agent_chat_log .ag-idea-visual{font-size:13px;color:#6b86a0;margin-top:4px}
+#agent_chat_log .ag-plan-shots ol{margin:0;padding-left:18px}
+#agent_chat_log .ag-plan-shots li{margin:4px 0;font-size:13.5px}
+#agent_chat_log .ag-shot-vis,#agent_chat_log .ag-shot-cap{display:block;color:#6b86a0;
+  font-size:12.5px}
+#agent_chat_log .ag-plan-sum{font-size:13px;color:#35546e;margin-top:8px}
+#agent_chat_log .ag-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+#agent_chat_log .ag-steps span{padding:2px 9px;border-radius:8px;background:#f4f9fd;
+  border:1px solid #e2eef8;font-size:12px;font-weight:600;color:#35709c}
+#agent_chat_log .ag-steps i{font-style:normal;color:#9db3c6;font-size:12px}
+#agent_chat_log .ag-plan-foot{font-size:12px;color:#7d95a9;margin-top:8px}
+#agent_chat_log .ag-plan-note{font-size:12px;color:#6b86a0;background:#f7fbfe;
+  border-radius:8px;padding:6px 10px;margin-top:8px}
+#agent_chat_log .ag-plan-warn{font-size:12px;color:#a4611f;margin-top:6px}
+@media (max-width:900px){#agent_chat_log .ag-card{max-width:100%!important}}
 """
 
 SCENE_STYLE = "风格化"
@@ -671,6 +828,196 @@ def format_plan(card: dict) -> str:
         lines.append("")
         lines.append(warning)
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------
+# 126 号：对话里的「创作方案卡」（结构化 HTML，气泡里不再是裸 Markdown）
+# ----------------------------------------------------------------------
+
+IMAGE_STEP_IDS = frozenset(("style", "color", "compose", "meme", "create", "element", "series"))
+_STEP_ORDER = (
+    ("caption", "叠字幕"),
+    ("critic", "审图"),
+    ("deliver", "保存到作品库"),
+)
+
+
+def _esc(value) -> str:
+    """HTML 转义（卡片里所有动态文本都过这里）。"""
+    return html.escape(str(value or ""), quote=True)
+
+
+def _plain(value) -> str:
+    """梗卡里常带 `**重点**` 这种 Markdown 加粗，进 HTML 前先去星号再转义。"""
+    return _esc(str(value or "").replace("**", ""))
+
+
+def _route_text(route: str, meme_source: str = "") -> str:
+    """1157 的 Markdown 路线标签 → 卡片徽标文案（去掉 `**路线**：`）。"""
+    label = _route_label(route, meme_source)
+    return label.split("：", 1)[-1] if "：" in label else label
+
+
+def _step_chips(steps) -> str:
+    """只留用户能理解的四个词；detail 一律不输出。"""
+    ids = {str(step.get("id") or "") for step in (steps or []) if isinstance(step, dict)}
+    labels: list[str] = []
+    if ids & IMAGE_STEP_IDS:
+        labels.append("出图")
+    for step_id, text in _STEP_ORDER:
+        if step_id in ids:
+            labels.append(text)
+    if not labels:
+        return ""
+    body: list[str] = []
+    for index, label in enumerate(labels):
+        if index:
+            body.append("<i>→</i>")
+        body.append(f"<span>{_esc(label)}</span>")
+    return '<div class="ag-steps">' + "".join(body) + "</div>"
+
+
+def _lore_html(lore) -> str:
+    if not isinstance(lore, dict) or not str(lore.get("title") or "").strip():
+        return ""
+    parts = ['<div class="ag-plan-block ag-plan-lore">', '<div class="ag-k">🎯 我理解的梗</div>']
+    title = f"《{_plain(lore.get('title'))}》"
+    gist = str(lore.get("gist") or "").strip()
+    if gist:
+        title += f'<span class="ag-lore-gist">—— {_plain(gist)}</span>'
+    parts.append(f'<div class="ag-lore-title">{title}</div>')
+    points = [str(item).strip() for item in (lore.get("points") or []) if str(item).strip()][:3]
+    if points:
+        parts.append(
+            '<ul class="ag-lore-points">'
+            + "".join(f"<li>{_plain(item)}</li>" for item in points)
+            + "</ul>"
+        )
+    must = [str(item).strip() for item in (lore.get("must_include") or []) if str(item).strip()][:6]
+    if must:
+        parts.append(
+            '<div class="ag-lore-must">画面要有：'
+            + "".join(f'<span class="ag-must">{_plain(item)}</span>' for item in must)
+            + "</div>"
+        )
+    captions = [
+        str(item).strip() for item in (lore.get("captions") or []) if str(item).strip()
+    ][:3]
+    if captions:
+        parts.append(f'<div class="ag-lore-cap">字幕备选：{_plain(" / ".join(captions))}</div>')
+    if str(lore.get("source") or "") == "web" and lore.get("sources"):
+        hosts: list[str] = []
+        for url in lore["sources"]:
+            host = urlparse(str(url)).netloc
+            if host and host not in hosts:
+                hosts.append(host)
+        if hosts:
+            checked = str(lore.get("checked_at") or "")
+            parts.append(
+                f'<div class="ag-lore-src">来源（联网检索 · {_esc(checked)}）：{_esc("、".join(hosts))}</div>'
+            )
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _idea_html(concept) -> str:
+    if not isinstance(concept, dict):
+        return ""
+    title = str(concept.get("title") or "").strip()
+    hook = str(concept.get("hook") or "").strip()
+    visual = str(concept.get("visual") or "").strip()
+    if not (title or hook):
+        return ""
+    parts = ['<div class="ag-plan-block ag-plan-idea">', '<div class="ag-k">创意</div>']
+    if title:
+        parts.append(f'<div class="ag-idea-title">《{_esc(title)}》</div>')
+    if hook:
+        parts.append(f'<div class="ag-idea-hook">{_esc(hook)}</div>')
+    if visual:
+        parts.append(f'<div class="ag-idea-visual">画面：{_esc(visual)}</div>')
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _shots_html(shots) -> str:
+    rows = [shot for shot in (shots or []) if isinstance(shot, dict)]
+    if not rows:
+        return ""
+    items: list[str] = []
+    for shot in rows:
+        title = str(shot.get("title") or "").strip()
+        visual = str(shot.get("visual") or "").strip()
+        caption = str(shot.get("caption") or "").strip()
+        item = f"<b>{_esc(title)}</b>" if title else ""
+        if visual:
+            item += f'<span class="ag-shot-vis">画面：{_esc(visual)}</span>'
+        if caption:
+            item += f'<span class="ag-shot-cap">字幕：{_esc(caption)}</span>'
+        items.append(f"<li>{item}</li>")
+    return (
+        '<div class="ag-plan-block ag-plan-shots">'
+        f'<div class="ag-k">分镜（{len(rows)} 张）</div>'
+        "<ol>" + "".join(items) + "</ol></div>"
+    )
+
+
+def render_plan_card(card: dict) -> str:
+    """126 号：把计划渲染成一张结构化 HTML 卡片；坏 card 返回空串，绝不抛异常。"""
+    try:
+        return _render_plan_card(card)
+    except Exception:
+        return ""
+
+
+def _render_plan_card(card) -> str:
+    data = card if isinstance(card, dict) else {}
+    concept = data.get("concept") or {}
+    lore = data.get("lore") or {}
+    estimate = data.get("estimate") or {}
+    budget = data.get("budget") or {}
+
+    images = int(estimate.get("images", 0) or 0)
+    cost = float(estimate.get("cost_cny", 0.0) or 0.0)
+    latency = estimate.get("latency_s") or (0, 0)
+    low, high = int(latency[0]), int(latency[1])
+    aspect = str(data.get("aspect") or "").strip() or "1:1"
+    summary = str(data.get("summary") or "").strip()
+
+    head: list[str] = ['<div class="ag-plan-head">']
+    route = str((concept or {}).get("route") or "") if isinstance(concept, dict) else ""
+    if route:
+        head.append(
+            f'<span class="ag-pill ag-pill-route">{_esc(_route_text(route, str(concept.get("meme_source") or "")))}</span>'
+        )
+    head.append(f'<span class="ag-pill">{images} 张 · {_esc(aspect)}</span>')
+    head.append(f'<span class="ag-pill ag-pill-cost">≈ ¥{cost:.2f} · {low}–{high} 秒</span>')
+    head.append("</div>")
+
+    body: list[str] = []
+    body.append(_lore_html(lore))
+    body.append(_idea_html(concept))
+    body.append(_shots_html(data.get("shots")))
+    if summary:
+        body.append(f'<div class="ag-plan-sum">计划：{_esc(summary)}</div>')
+    body.append(_step_chips(data.get("steps")))
+    body.append(
+        '<div class="ag-plan-foot">'
+        f"预估：{images} 张 / ¥{cost:.2f} / {low}–{high} 秒 · "
+        f"预算上限：最多 {int(budget.get('max_images', 0) or 0)} 张 / "
+        f"¥{float(budget.get('max_cost_cny', 0.0) or 0.0):.2f} / "
+        f"{int(budget.get('max_seconds', 0) or 0)} 秒"
+        "</div>"
+    )
+    if isinstance(lore, dict) and str(lore.get("title") or "").strip():
+        body.append(
+            '<div class="ag-plan-note">💡 想加真人/明星脸或某个特定人物的反差梗：'
+            "自己上传那张脸的参考图后再提需求（走参考生成；产品不自动给真人换脸）。</div>"
+        )
+    warning = style_warning(data.get("style", ""), bool(data.get("has_input")))
+    if warning:
+        body.append(f'<div class="ag-plan-warn">{_esc(warning)}</div>')
+
+    return '<div class="ag-card ag-plan">' + "".join(head) + "".join(body) + "</div>"
 
 
 def _produced_label(summary: dict) -> str:
@@ -1361,7 +1708,7 @@ def _brief_from_intent(intent: director.Intent, image_path: str, *, mock: bool =
 
 
 def _form_updates(intent: director.Intent):
-    """Intent → 右侧「创作草稿」4 个控件（场景/风格/硬要求/描述）。99 号：强度档位已去掉。"""
+    """Intent → 右侧「手动微调」4 个控件（场景/风格/硬要求/描述）。99 号：强度档位已去掉。"""
     scene = SCENARIO_TO_SCENE.get(intent.scenario)
     labels = [HARD_VALUES[value] for value in intent.hards if value in HARD_VALUES]
     return (
@@ -1748,7 +2095,11 @@ def _tweak_reply(text: str, tweaked, prev: dict, chat_image_path, mock_flag, pas
         user_bubble,
         {
             "role": "assistant",
-            "content": f"{explain}\n\n我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。",
+            "content": (
+                f"{explain}\n\n我打算这么干：\n\n"
+                f"{render_plan_card(card) or _esc(plan_text).replace(chr(10), '<br/>')}"
+                "\n\n确认就点下面的按钮。"
+            ),
         },
     ]
     state = {
@@ -1872,8 +2223,9 @@ def _shot_edit_reply(
             {
                 "role": "assistant",
                 "content": (
-                    f"只重画第 {index} 张（其他 {left} 张不动）——我打算这么干：\n"
-                    f"{plan_text}\n\n确认就点下面的按钮。"
+                    f"只重画第 {index} 张（其他 {left} 张不动）——我打算这么干：\n\n"
+                    f"{render_plan_card(card) or _esc(plan_text).replace(chr(10), '<br/>')}"
+                    "\n\n确认就点下面的按钮。"
                 ),
             },
         ]
@@ -1957,7 +2309,7 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
     if not text:
         return (past, "", gr.update(), gr.update(), state, gr.update()) + NO_FORM
 
-    user_bubble = {"role": "user", "content": text}
+    user_bubble = {"role": "user", "content": _esc(text)}
     has_plan = bool(state.get("session"))
     has_result = bool(state.get("result")) and not has_plan
 
@@ -2095,12 +2447,14 @@ def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=N
         session_id = uuid.uuid4().hex
         remember_runtime(session_id, runtime)
         plan_text = format_plan(card)
+        # 126 号：bubble 里放结构化卡片；渲染失败回退 Markdown 计划
+        card_html = render_plan_card(card) or _esc(plan_text).replace("\n", "<br/>")
         prefix = f"{swap_note}\n\n" if swap_note else ""
         past += [
             user_bubble,
             {
                 "role": "assistant",
-                "content": f"{prefix}我打算这么干：\n{plan_text}\n\n确认就点下面的按钮。",
+                "content": f"{prefix}我打算这么干：\n\n{card_html}\n\n确认就点下面的按钮。",
             },
         ]
         state = {
@@ -2279,7 +2633,7 @@ def _on_go(history, pending):
 
 
 def _on_tune(pending):
-    """点「🎛 去细节区微调」：把这次的参数回填到右侧表单。"""
+    """点「🎛 去手动微调」：把这次的参数回填到右侧表单。"""
     snapshot = dict((pending or {}).get("intent") or {})
     intent = director.Intent(
         action=str(snapshot.get("action") or "create"),
@@ -2610,7 +2964,7 @@ def _style_choices() -> tuple[list[tuple[str, str]], str]:
 def build_agent_tab(memory_store=None) -> dict:
     """在 gr.Blocks() 上下文内构建面板，返回固定键的组件字典。
 
-    memory_store 可由外层传入（放在对话层外面，页面加载时才能被 hydration）；
+    memory_store 可由外层传入（放在助手上层容器里，页面加载时才能被 hydration）；
     不传则自己建一个，单测里可直接构建。
     """
     choices, default_style = _style_choices()
@@ -2653,11 +3007,12 @@ def build_agent_tab(memory_store=None) -> dict:
                     chip1 = gr.Button("做一张水彩头像", elem_classes=["ag-chip"], size="sm")
                     chip2 = gr.Button("来张梗图", elem_classes=["ag-chip"], size="sm")
                     chip3 = gr.Button("把这张图调成电影感", elem_classes=["ag-chip"], size="sm")
-            chatbot = gr.Chatbot(label="对话", show_label=False, elem_id="agent_chat_log")
+            chatbot = gr.Chatbot(label="对话", show_label=False, elem_id="agent_chat_log",
+                                 sanitize_html=False)
             with gr.Row(elem_id="agent_actions"):
                 chat_go = gr.Button("▶ 就按这个做", variant="primary", visible=False, scale=0)
                 chat_tune = gr.Button(
-                    "🎛 去细节区微调", variant="secondary", visible=False, scale=0
+                    "🎛 去手动微调", variant="secondary", visible=False, scale=0
                 )
             with gr.Row(elem_id="agent_composer"):
                 chat_file = gr.Image(
@@ -2677,11 +3032,17 @@ def build_agent_tab(memory_store=None) -> dict:
                     elem_id="agent_chat_in",
                 )
                 chat_send = gr.Button("➤", variant="primary", elem_id="agent_send")
+            # v82-2：输入提示行（空态由 CSS 隐藏，有对话时贴底显示）
+            agent_hint = gr.Markdown(
+                "Enter 发送 · Shift+Enter 换行 · 📎 上传参考图（1–2 张最稳）",
+                elem_id="agent_hint",
+                elem_classes=["ag-hint"],
+            )
             chat_state = gr.State({})
 
         with gr.Column(scale=4, min_width=340, visible=False, elem_id="agent_params") as agent_params_col:
             with gr.Row(elem_id="agent_params_head"):
-                gr.Markdown("#### 创作草稿", scale=1)
+                gr.Markdown("#### 手动微调", scale=1)
                 chat_clear = gr.Button(
                     "清空对话", size="sm", variant="secondary", scale=0, elem_id="agent_clear"
                 )
@@ -2762,8 +3123,8 @@ def build_agent_tab(memory_store=None) -> dict:
                     )
                     max_images_slider = gr.Slider(1, 3, value=2, step=1, label="最多生成几张")
                     mock_check = gr.Checkbox(
-                        value=True,
-                        label="演练模式（不花钱、不出网）",
+                        value=default_mock(),
+                        label="演练模式（不调模型、不花钱）",
                     )
                     with gr.Row():
                         plan_btn = gr.Button("生成计划", variant="primary", scale=2)
@@ -3022,6 +3383,8 @@ def build_agent_tab(memory_store=None) -> dict:
         "chat_send": chat_send,
         "chat_clear": chat_clear,
         "chat_state": chat_state,
+        # v82-2：输入提示行（单独键，不进任何按位置解包的输出列表）
+        "agent_hint": agent_hint,
         "chat_file": chat_file,
         "chat_go": chat_go,
         "chat_tune": chat_tune,

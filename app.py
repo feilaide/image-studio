@@ -16,6 +16,7 @@ from modules.color_adjust import adjust
 from modules.meme import MemeError
 from modules.stylize import StylizeError
 from agent.ui import build_agent_tab, AGENT_CSS
+from agent.ui import default_mock, mode_label, toggle_mode
 from agent.ui import _memory_bootstrap as ui_memory_bootstrap
 
 BASE_DIR = Path(__file__).parent
@@ -91,23 +92,8 @@ def _is_deletable_work(path, root=None) -> bool:
 
 
 # ============================================================
-# 快速开始：只切视图 + 写一句状态，不读写数据
+# v82：创作助手就是首页（快速开始入口已删，侧栏第一项即入口）
 # ============================================================
-
-def _quick_style():
-    return gr.update(selected="style"), "💡 已切到风格渲染：上传图片 → 选风格 → 点生成。"
-
-
-def _quick_meme():
-    return (gr.update(selected="studio"),
-            gr.update(selected="step_prepare"),
-            "💡 已切到创作工坊：先选/上传主角，或直接点「进入设计」。")
-
-
-def _quick_grid():
-    return (gr.update(selected="studio"),
-            gr.update(selected="step_compose"),
-            "💡 已切到合成：选风格、填场景/梗元素，再生成多格。")
 
 
 def _style_sample_info(index):
@@ -1386,13 +1372,39 @@ input[type="range"]::-moz-range-thumb{
   box-shadow:0 8px 18px rgba(62,140,201,.42)!important;
 }
 .sidebar button.module-nav.active::before{background:#fff}
-/* 分组小标题：功能 / 资产 */
+/* 分组小标题：创作 / 高级模式 / 资产 */
 .sidebar .sidebar-section-title{
   font-size:10.5px!important;
   letter-spacing:1.4px;
   color:#8BA3B8!important;
   margin:14px 8px 8px!important;
 }
+/* v82：手动微调 · 高级模式 这组明显更淡，弱化三模块入口 */
+.sidebar .sidebar-adv-title{
+  font-size:10px!important;letter-spacing:1px;color:#9db3c6!important;
+  margin:20px 8px 6px!important;opacity:.85;
+}
+.sidebar button.nav-color,.sidebar button.nav-style,.sidebar button.nav-studio{
+  font-weight:500!important;opacity:.88;
+}
+/* v82-4：顶栏「真实 / 演练」模式按钮 */
+#agent_mode{width:auto!important;min-width:0!important;height:30px!important;min-height:30px!important;
+  padding:0 12px!important;border-radius:999px!important;font-size:12px!important;
+  font-weight:600!important;background:#f4f9fd!important;color:#35709c!important;
+  border:1px solid #dbeafa!important;box-shadow:none!important}
+#agent_mode:hover{background:#e8f3fc!important;border-color:#b9d7ee!important}
+/* v82-4：手动三 Tab 顶部的「高级模式」细条 */
+.adv-bar{display:flex!important;align-items:center!important;gap:10px!important;
+  flex-wrap:nowrap!important;margin:0 0 12px!important;padding:6px 12px!important;
+  background:#f7fbfe!important;border:1px dashed #cfe1f0!important;border-radius:10px!important}
+.adv-note{flex:1 1 auto!important;min-width:0!important}
+.adv-note p{margin:0!important;font-size:12px!important;color:#7d95a9!important;line-height:1.5!important}
+.adv-note strong{color:#5b7c96!important;font-weight:700!important;letter-spacing:.06em!important}
+.back-to-agent{flex:0 0 auto!important;width:auto!important;min-width:0!important;height:28px!important;
+  min-height:28px!important;padding:0 12px!important;border-radius:999px!important;font-size:12px!important;
+  font-weight:600!important;background:#fff!important;color:#2f6f9e!important;
+  border:1px solid #d7e7f5!important;box-shadow:none!important}
+.back-to-agent:hover{background:#edf6fd!important;border-color:#b6d5ee!important}
 
 /* ===== v36：下拉弹出层文字透明修复（深底浅字，跟随主题变量） ===== */
 /* 弹出层容器：用主题输入框底色替代默认纯白，边框/阴影跟随主题 */
@@ -1918,26 +1930,6 @@ div.empty.large svg{color:var(--is-ink3)!important;}
   #elem_browser_view .elem_jump_row{flex-wrap:wrap!important;}
   #elem_browser_view .elem_jump_row > .block:first-child{flex:1 1 100%!important;}
 }
-#view_switcher .quick_start_row{
-  gap:8px!important;align-items:center!important;
-  margin:0 0 8px!important;padding:0!important;
-}
-#view_switcher .quick_start_row button{
-  min-width:0!important;flex:0 0 auto!important;
-  padding:4px 12px!important;font-size:13px!important;
-}
-#view_switcher .quick_start_title{
-  margin:0!important;padding:0!important;background:none!important;border:none!important;
-  white-space:nowrap!important;
-}
-#view_switcher .quick_start_row .sec_note{
-  margin:0!important;padding:0!important;background:none!important;border:none!important;
-}
-#view_switcher.show-style .quick_start_row,
-#view_switcher.show-elem .quick_start_row,
-#view_switcher.show-works .quick_start_row{
-  display:none!important;
-}
 #view_switcher .style_sample_box{
   gap:0!important;margin:-12px 0 0!important;padding:0!important;
 }
@@ -1988,92 +1980,55 @@ div.empty.large svg{color:var(--is-ink3)!important;}
 #view_switcher .style_compare_img img{
   object-fit:contain;
 }
-/* 隐藏 Gradio 原生页脚（Runs / 通过 API 使用 / 设置），避免从底部命令条右侧露出来 */
+/* 隐藏 Gradio 原生页脚（Runs / 通过 API 使用 / 设置），避免从页面底部露出来 */
 footer{display:none!important}
 """
 
-# —— A4-1：Agent 两栏 + 全站浮动入口（不再是欢迎卡，见 A4-7）——
-# —— A4-2：全屏对话层（浮动入口打开，右上「✕ 收起」关闭）——
-# —— A4-3：对话层视觉重构（三段式：header 56 / 对话流 flex / 输入行 auto；表单改右侧抽屉）——
-# —— A4-4：不再吞掉整屏（四周留呼吸边）+ 左侧「创作记忆」栏 ——
-# —— A4-7：入口改底部居中命令条；首次进站直接开对话层；外框 36/24 + 遮罩 ——
+# —— A4-1：Agent 两栏（对话 + 参数抽屉）——
+# —— A4-3：创作助手视觉重构（三段式：header 56 / 对话流 flex / 输入行 auto）——
+# —— A4-4：左侧「创作记忆」栏 ——
+# —— v82：创作助手即首页（主区第一个 Tab 的内嵌面板；旧入口 / 遮罩 / ⤢ ✕ 全部删掉）——
 CUSTOM_CSS += AGENT_CSS + """
-/* A4-7：入口 = 底部居中命令条（白底半透明 + 磨砂 + 左右渐变圆标） */
-#agent_fab{position:fixed!important;left:50%!important;right:auto!important;bottom:18px!important;
-  transform:translateX(-50%);
-  width:min(520px, calc(100vw - 48px))!important;height:48px!important;min-height:48px!important;
-  border-radius:24px!important;padding:0 8px 0 10px!important;
-  display:flex!important;align-items:center!important;
-  background:rgba(255,255,255,.94)!important;backdrop-filter:blur(12px);
-  border:1px solid #d7e7f5!important;
-  color:#6d8598!important;font-size:14px!important;font-weight:500!important;
-  box-shadow:0 10px 30px rgba(31,78,121,.14),0 1px 2px rgba(31,78,121,.05)!important;
-  z-index:1200;
-  transition:box-shadow .16s, border-color .16s, transform .16s}
-#agent_fab:hover{border-color:#9cc8e8!important;transform:translate(-50%,-1px);
-  box-shadow:0 14px 36px rgba(31,78,121,.18),0 1px 2px rgba(31,78,121,.05)!important}
-#agent_fab:active{transform:translate(-50%,0)}
-#agent_fab::before{content:"✦";flex:0 0 28px;width:28px;height:28px;border-radius:50%;
-  display:flex;align-items:center;justify-content:center;margin-right:10px;
-  background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;font-size:14px;
-  box-shadow:0 4px 10px rgba(62,140,201,.30)}
-#agent_fab::after{content:"→";margin-left:auto;flex:0 0 32px;width:32px;height:32px;
-  border-radius:50%;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;font-size:15px;font-weight:700}
-/* 对话层打开时命令条收起（desk 隐藏时 Gradio 会把它从 DOM 摘掉） */
-body:has(#agent_desk) #agent_fab{display:none!important}
-/* 102：默认是居中的正常窗口（约 980×720），不再铺满全屏 */
-#agent_desk{position:fixed!important;
-  left:50%!important;top:50%!important;right:auto!important;bottom:auto!important;
-  width:min(980px,calc(100vw - 72px))!important;
-  height:min(720px,calc(100vh - 72px))!important;
-  transform:translate(-50%,-50%);
-  z-index:1500;display:flex!important;
+/* v82：内嵌面板（不再 fixed 定位、不再遮罩、没有开合动画） */
+/* 顶层的 js_on_load 挂载点不占版面（否则 Tab 上方会留一条 22px 白条） */
+#agent_js_boot{display:none!important}
+#agent_desk{position:relative!important;
+  left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;
+  width:auto!important;height:calc(100vh - 32px)!important;min-height:560px!important;
+  transform:none!important;z-index:auto;display:flex!important;
   flex-direction:column!important;overflow:hidden;background:#fff!important;padding:0;
   border-radius:20px!important;
-  box-shadow:0 28px 80px rgba(23,52,80,.30),0 0 0 1px rgba(226,236,246,.9)!important;
-  animation:agInWin .22s cubic-bezier(.2,.8,.2,1)}
-#agent_desk::before{content:"";position:fixed;inset:0;z-index:-1;
-  background:rgba(23,52,80,.20)}
-@keyframes agInWin{from{opacity:0;transform:translate(-50%,-48%) scale(.985)}
-  to{opacity:1;transform:translate(-50%,-50%)}}
-/* 102：点头部「⤢」切到铺满（加在 #agent_desk 上的类），再点还原 */
-#agent_desk.ag-max{left:36px!important;right:36px!important;top:24px!important;bottom:24px!important;
-  width:auto!important;height:auto!important;transform:none!important;animation:none!important}
+  box-shadow:0 8px 30px rgba(23,52,80,.08),0 0 0 1px rgba(226,236,246,.9)!important;
+  animation:none!important}
 @media (max-width:900px){
-  #agent_desk{left:0!important;right:0!important;top:0!important;bottom:0!important;
-    width:auto!important;height:auto!important;transform:none!important;
-    border-radius:0!important;box-shadow:none!important;animation:none!important}
-  #agent_desk::before{display:none}
-  #agent_fab{width:calc(100vw - 24px)!important;bottom:12px!important}
+  #agent_desk{height:calc(100vh - 24px)!important;min-height:0!important;border-radius:14px!important}
 }
 #agent_desk > .styler,#agent_desk > #agent_desk > .styler{display:flex!important;
   flex-direction:column!important;flex:1 1 auto!important;min-height:0!important;gap:0!important;
   background:#fff!important}
-/* A4-7：头部品牌（26×26 ✦ 方徽 + 名称 + 英文副标） */
+/* v82：头部品牌（28×28 ✦ 方徽 + 名称 + 英文副标；右侧真实/演练模式 + ⚙） */
 .ag-brand{display:flex;align-items:center;gap:9px}
-.ag-brand-mark{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;
+.ag-brand-mark{width:28px;height:28px;border-radius:9px;display:flex;align-items:center;
   justify-content:center;background:linear-gradient(135deg,#3E8CC9,#43A8BE);color:#fff;
-  font-size:13px;box-shadow:0 4px 10px rgba(62,140,201,.26)}
+  font-size:14px;box-shadow:0 4px 10px rgba(62,140,201,.26)}
 .ag-brand-name{font-size:15px;font-weight:600;color:#1f3a52;white-space:nowrap}
 .ag-brand-sub{font-size:11px;color:#9ab1c4;margin-left:2px;letter-spacing:.02em;
   white-space:nowrap}
 #agent_desk_bar{flex:0 0 56px!important;min-height:56px!important;max-height:56px!important;
   display:flex!important;align-items:center!important;gap:6px!important;margin:0!important;
   padding:0 12px 0 18px!important;background:#fff!important;
-  border-bottom:1px solid #eaf2f9!important;flex-wrap:nowrap!important;
+  border-bottom:1px solid #edf3f9!important;flex-wrap:nowrap!important;
   position:relative!important;z-index:1700!important}
 #agent_desk_bar > *{flex:0 0 auto!important}
 #agent_desk_bar > .agent_desk_title{flex:1 1 auto!important;min-width:0!important}
 #agent_desk_bar .agent_desk_title p,#agent_desk_bar .agent_desk_title .prose{margin:0!important;
   font-size:15px!important;font-weight:600!important;color:#1f3a52!important;line-height:1.4!important}
-#agent_close,#agent_zoom,#agent_params_toggle,#agent_params_close{width:32px!important;min-width:32px!important;
+#agent_params_toggle,#agent_params_close{width:32px!important;min-width:32px!important;
   max-width:32px!important;height:32px!important;padding:0!important;border-radius:50%!important;
   background:transparent!important;color:#7189a0!important;border:none!important;
   box-shadow:none!important;font-size:15px!important;line-height:1!important}
-#agent_close:hover,#agent_zoom:hover,#agent_params_toggle:hover,#agent_params_close:hover{background:#eef6fc!important;
+#agent_params_toggle:hover,#agent_params_close:hover{background:#eef6fc!important;
   color:#3E8CC9!important}
-#agent_close:hover{background:#fdecec!important;color:#d9534f!important}
 /* A4-3：清掉 Gradio 默认卡片描边（#agent_params 内部再单独还原） */
 #agent_desk .block{border:none!important;box-shadow:none!important;background:transparent!important;
   padding:0!important}
@@ -2081,7 +2036,7 @@ body:has(#agent_desk) #agent_fab{display:none!important}
 #agent_desk label{font-size:13px;color:#5b7186;font-weight:500}
 #agent_desk .prose{color:#24384a}
 /* A4-3：参数面板 = 右侧抽屉（fixed 不占对话列宽度，默认关闭） */
-/* A4-4：对话层不再全屏，抽屉改成相对对话层的 absolute，跟着圆角一起被裁 */
+/* A4-4：抽屉改成相对容器的 absolute，跟着圆角一起被裁 */
 #agent_desk #agent_params{position:absolute!important;right:0!important;top:0!important;bottom:0!important;
   width:380px!important;z-index:1600!important;background:#fff!important;
   box-shadow:-16px 0 40px rgba(31,78,121,.10)!important;padding:62px 18px 20px!important;
@@ -2120,54 +2075,19 @@ CHAT_ENTER_JS = """
     if (btn && !btn.disabled) btn.click();
   }, true);
 
-  // A4-7：点对话层外框以外的地方关闭（按坐标判断 —— 遮罩是 ::before，target 会是 desk 本身）
-  // 用 pointerdown 而不是 click：Enter 转发的 button.click() 没有坐标（0,0），会误判成「点外面」
-  document.addEventListener('pointerdown', function(e){
-    var desks = document.querySelectorAll('#agent_desk');
-    var desk = desks.length ? desks[desks.length - 1] : null;
-    if (!desk) return;
-    var r = desk.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right
-        || e.clientY < r.top || e.clientY > r.bottom) {
-      var closes = document.querySelectorAll('#agent_close');
-      if (closes.length) closes[closes.length - 1].click();
-    }
-  }, true);
-
-  // A4-7：对话层出现时自动聚焦输入框（只在「关 → 开」那一刻聚焦，不抢后续点击）
-  window.__studioDeskOpen = false;
+  // v82：创作助手是首页内嵌面板 —— 不再有「点外面关闭 / ⤢ 铺满 / 每次打开聚焦」
+  // 只在输入框第一次出现时聚焦一次，方便直接打字
+  window.__studioChatFocused = false;
   var focusChat = function(){
+    if (window.__studioChatFocused) return;
     var boxes = document.querySelectorAll('#agent_chat_in textarea');
-    if (boxes.length) boxes[boxes.length - 1].focus();
-  };
-  var observer = new MutationObserver(function(){
-    var open = !!document.querySelector('#agent_desk');
-    if (open && !window.__studioDeskOpen) {
-      window.__studioDeskOpen = true;
-      // 102：每次打开都回到默认窗口态（不记忆上次的「铺满」）
-      var desks = document.querySelectorAll('#agent_desk');
-      for (var i = 0; i < desks.length; i++) desks[i].classList.remove('ag-max');
-      var zooms = document.querySelectorAll('#agent_zoom');
-      if (zooms.length) zooms[zooms.length - 1].textContent = '⤢';
-      setTimeout(focusChat, 120);
-    } else if (!open) {
-      window.__studioDeskOpen = false;
+    if (boxes.length) {
+      window.__studioChatFocused = true;
+      boxes[boxes.length - 1].focus();
     }
-  });
-  observer.observe(document.body, {childList: true, subtree: true});
-
-  // 102：窗口 / 铺满 切换（纯前端，不接 Python 回调）
-  // 注意：#agent_desk 在 DOM 里有内外两层同 id 节点，要一起切，否则内层 fixed 会以带 transform 的外层为包含块
-  document.addEventListener('click', function(e){
-    var z = e.target && e.target.closest ? e.target.closest('#agent_zoom') : null;
-    if (!z) return;
-    var desks = document.querySelectorAll('#agent_desk');
-    if (!desks.length) return;
-    var max = !desks[0].classList.contains('ag-max');
-    for (var i = 0; i < desks.length; i++) desks[i].classList.toggle('ag-max', max);
-    z.textContent = max ? '⤡' : '⤢';
-    z.title = max ? '还原窗口' : '铺满';
-  }, true);
+  };
+  new MutationObserver(focusChat).observe(document.body, {childList: true, subtree: true});
+  setTimeout(focusChat, 800);
 })();
 """
 
@@ -2200,7 +2120,7 @@ NAV_SYNC_JS = """
 (function(){
   function sync(){
     // 按模块名精确匹配，避免命中创作工坊内部子步骤的 role=tab
-    var pairs=[['智能调色','nav-color'],['风格渲染','nav-style'],['创作工坊','nav-studio']];
+    var pairs=[['创作助手','nav-agent'],['智能调色','nav-color'],['风格渲染','nav-style'],['创作工坊','nav-studio']];
     var active=null;
     document.querySelectorAll('#main_tabs [role=tab][aria-selected="true"]').forEach(function(t){
       var txt=(t.textContent||'').trim();
@@ -2349,11 +2269,16 @@ with gr.Blocks(title="Image Studio") as app:
                 '<div class="avatar-sub">本地图片工作台</div>'
             )
 
-            # 功能分组：四大模块一级导航（默认进入智能调色，故首个带 active）
-            gr.Markdown("**功能**", elem_classes=["sidebar-section-title"])
-            nav_color_btn = gr.Button(
-                "智能调色", elem_classes=["module-nav", "nav-color", "active"]
+            # v82：创作助手排第一并默认高亮；原三大模块收进「手动微调 · 高级模式」
+            gr.Markdown("**创作**", elem_classes=["sidebar-section-title"])
+            nav_agent_btn = gr.Button(
+                "创作助手", elem_classes=["module-nav", "nav-agent", "active"]
             )
+            gr.Markdown(
+                "手动微调 · 高级模式",
+                elem_classes=["sidebar-section-title", "sidebar-adv-title"],
+            )
+            nav_color_btn = gr.Button("智能调色", elem_classes=["module-nav", "nav-color"])
             nav_render_btn = gr.Button(
                 "风格渲染", elem_classes=["module-nav", "nav-style"]
             )
@@ -2385,20 +2310,72 @@ with gr.Blocks(title="Image Studio") as app:
             gr.HTML('<div style="display:none"></div>', js_on_load=NAV_SYNC_JS)
             gr.HTML('<div style="display:none"></div>', js_on_load=BROWSER_FIX_JS)
 
-        # —— 主区域：四主导航 Tab ——
+        # —— 主区域：创作助手即首页（v82），手动微调三大模块收在后面 ——
         with gr.Column(scale=8, elem_id="view_switcher") as view_switcher:
-            with gr.Row(elem_classes=["quick_start_row"]):
-                gr.Markdown("**先做一个成品？**", elem_classes=["quick_start_title"], scale=0)
-                quick_style_btn = gr.Button("🖼 风格头像", variant="secondary", size="sm", scale=0)
-                quick_meme_btn = gr.Button("😂 梗图", variant="secondary", size="sm", scale=0)
-                quick_grid_btn = gr.Button("🧩 多格海报", variant="secondary", size="sm", scale=0)
-                gr.Markdown("不选也行，直接点左侧模块。", elem_classes=["sec_note"], scale=1)
-            with gr.Tabs(elem_id="main_tabs") as main_tabs:
+            # A4-4：创作记忆放在顶层 —— 面板在 Tab 里也要保证页面加载时能 hydration
+            agent_memory = gr.BrowserState([], storage_key="studio_agent_memory_v1")
+            gr.HTML(
+                '<div style="display:none"></div>',
+                js_on_load=CHAT_ENTER_JS,
+                elem_id="agent_js_boot",
+            )
+
+            # v82-4：手动三 Tab 顶部的「高级模式」细条 + 一键回到创作助手
+            def _adv_bar():
+                with gr.Row(elem_classes=["adv-bar"]):
+                    gr.Markdown(
+                        "**高级模式** · 手动微调 —— 也可以回创作助手，用说的",
+                        elem_classes=["adv-note"],
+                        scale=1,
+                    )
+                    return gr.Button(
+                        "← 回到创作助手", size="sm",
+                        elem_classes=["back-to-agent"], scale=0,
+                    )
+
+            with gr.Tabs(elem_id="main_tabs", selected="agent") as main_tabs:
+
+                # ============================================================
+                # Tab 0（v82 首页）：创作助手 —— 内嵌面板，打开即用，不再是浮层
+                # ============================================================
+                with gr.Tab("创作助手", id="agent"):
+                    with gr.Group(elem_id="agent_desk") as agent_desk:
+                        with gr.Row(elem_id="agent_desk_bar", elem_classes=["agent_desk_bar"]):
+                            gr.Markdown(
+                                "<div class='ag-brand'>"
+                                "<span class='ag-brand-mark'>✦</span>"
+                                "<span class='ag-brand-name'>创作助手</span>"
+                                "<span class='ag-brand-sub'>Image Studio</span>"
+                                "</div>",
+                                scale=1,
+                                elem_classes=["agent_desk_title"],
+                            )
+                            agent_mode_btn = gr.Button(
+                                mode_label(default_mock()), scale=0,
+                                elem_id="agent_mode", elem_classes=["ag-mode"],
+                            )
+                            agent_params_toggle = gr.Button(
+                                "⚙", scale=0, elem_classes=["agent_icon_btn"],
+                                elem_id="agent_params_toggle",
+                            )
+                        _agent_panel = build_agent_tab(memory_store=agent_memory)
+                        # v82-4：顶栏模式按钮 ⇄ 抽屉里的「演练模式」复选框（唯一真相源仍是 mock_check）
+                        agent_mode_btn.click(
+                            toggle_mode,
+                            inputs=[_agent_panel["mock"]],
+                            outputs=[_agent_panel["mock"], agent_mode_btn],
+                        )
+                        _agent_panel["mock"].change(
+                            lambda flag: gr.update(value=mode_label(flag)),
+                            inputs=[_agent_panel["mock"]],
+                            outputs=[agent_mode_btn],
+                        )
 
                 # ============================================================
                 # Tab 1：智能调色（沿用原有实现）
                 # ============================================================
                 with gr.Tab("智能调色", id="color"):
+                    back_agent_color = _adv_bar()
                     with gr.Row():
                         with gr.Column():
                             in_img = gr.Image(type="pil", label="上传图片")
@@ -2433,6 +2410,7 @@ with gr.Blocks(title="Image Studio") as app:
                     ]
                     style_default_init = style_list_init[0]["name"] if style_list_init else None
 
+                    back_agent_style = _adv_bar()
                     with gr.Row():
                         with gr.Column():
                             style_in_img = gr.Image(type="pil", label="上传图片")
@@ -2558,6 +2536,7 @@ with gr.Blocks(title="Image Studio") as app:
                 # Tab 3：创作工坊（原「梗图工坊」重构为四步骤）
                 # ============================================================
                 with gr.Tab("创作工坊", id="studio"):
+                    back_agent_studio = _adv_bar()
                     with gr.Tabs(elem_id="studio_steps") as studio_steps:
 
                         # —— ① 准备（起点：选已有主角 或 上传主角图 → 进入设计）——
@@ -2928,7 +2907,7 @@ with gr.Blocks(title="Image Studio") as app:
                                             height=560, interactive=False, visible=False,
                                         )
 
-                # A4-2：对话即工作台 —— 功能区不再有 Agent Tab，改到全屏对话层（见下方 #agent_desk）
+                # v82：对话即工作台 —— 创作助手是主区第一个 Tab（见上方 #agent_desk）
 
             # ============================================================
             # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
@@ -3103,43 +3082,7 @@ with gr.Blocks(title="Image Studio") as app:
                                           interactive=False)
 
     # ============================================================
-    # A4-7：入口 = 页面底部居中的命令条（首次进站直接打开对话层，不再弹右下角卡片）
-    # ============================================================
-    agent_fab = gr.Button(
-        "说说你想做的图，或问问功能怎么用…", elem_id="agent_fab", variant="primary"
-    )
-    guide_seen = gr.BrowserState(False, storage_key="studio_guide_seen_v1")
-    # A4-4：创作记忆放在对话层外面 —— 对话层默认隐藏，藏在里面的 BrowserState 页面加载时不会被 hydration
-    agent_memory = gr.BrowserState([], storage_key="studio_agent_memory_v1")
-    gr.HTML('<div style="display:none"></div>', js_on_load=CHAT_ENTER_JS)
-
-    # ============================================================
-    # A4-2：全屏对话层（浮动入口打开；对话为主 6:4，右侧「创作草稿」可手改）
-    # ============================================================
-    with gr.Group(visible=False, elem_id="agent_desk") as agent_desk:
-        with gr.Row(elem_id="agent_desk_bar", elem_classes=["agent_desk_bar"]):
-            gr.Markdown(
-                "<div class='ag-brand'>"
-                "<span class='ag-brand-mark'>✦</span>"
-                "<span class='ag-brand-name'>创作助手</span>"
-                "<span class='ag-brand-sub'>Image Studio</span>"
-                "</div>",
-                scale=1,
-                elem_classes=["agent_desk_title"],
-            )
-            agent_zoom = gr.Button(
-                "⤢", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_zoom"
-            )
-            agent_params_toggle = gr.Button(
-                "⚙", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_params_toggle"
-            )
-            agent_close = gr.Button(
-                "✕", scale=0, elem_classes=["agent_icon_btn"], elem_id="agent_close"
-            )
-        _agent_panel = build_agent_tab(memory_store=agent_memory)
-
-    # ============================================================
-    # 103：更换头像浮层（顶层，与 agent_desk 同级；点「取消」关闭）
+    # 103：更换头像浮层（点「取消」关闭）
     # ============================================================
     with gr.Group(visible=False, elem_id="avatar_dialog") as avatar_dialog:
         gr.Markdown(
@@ -4325,13 +4268,6 @@ with gr.Blocks(title="Image Studio") as app:
                  meme_role, elem_browser_status],
     )
 
-    # ===== 快速开始：只导航，不触发任何生成/保存/上传 =====
-    quick_style_btn.click(_quick_style, outputs=[main_tabs, style_status])
-    quick_meme_btn.click(_quick_meme,
-                         outputs=[main_tabs, studio_steps, prepare_status])
-    quick_grid_btn.click(_quick_grid,
-                         outputs=[main_tabs, studio_steps, meme_status])
-
     # ===== 作品库：打开 / 详情 / 送回调色 / 两步删除 =====
     works_index = gr.State(value=None)
     works_meta_state = gr.State(value=[])
@@ -4450,7 +4386,19 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[in_img, main_tabs, view_switcher, works_status],
     )
 
-    # 侧栏三大模块一级导航：切换主区 main_tabs
+    # —— v82-4：手动三 Tab 顶部的「← 回到创作助手」——
+    def _back_to_agent():
+        return gr.update(selected="agent"), gr.update(elem_classes=[])
+
+    back_agent_color.click(_back_to_agent, outputs=[main_tabs, view_switcher])
+    back_agent_style.click(_back_to_agent, outputs=[main_tabs, view_switcher])
+    back_agent_studio.click(_back_to_agent, outputs=[main_tabs, view_switcher])
+
+    # 侧栏一级导航：创作助手（首页）+ 手动微调三大模块
+    nav_agent_btn.click(
+        lambda: (gr.update(selected="agent"), gr.update(elem_classes=[])),
+        outputs=[main_tabs, view_switcher],
+    )
     nav_color_btn.click(
         lambda: (gr.update(selected="color"), gr.update(elem_classes=[])),
         outputs=[main_tabs, view_switcher],
@@ -4463,10 +4411,7 @@ with gr.Blocks(title="Image Studio") as app:
         lambda: (gr.update(selected="studio"), gr.update(elem_classes=[])),
         outputs=[main_tabs, view_switcher],
     )
-    # —— A4-2：浮动入口打开全屏对话层，右上「✕ 收起」关掉 ——
-    # —— A4-3：「⚙」切换右侧参数抽屉（fixed 定位，不挤压对话列）——
-    agent_fab.click(lambda: gr.update(visible=True), outputs=[agent_desk])
-    agent_close.click(lambda: gr.update(visible=False), outputs=[agent_desk])
+    # —— v82：「⚙」切换右侧参数抽屉（absolute 贴在面板右侧，不挤压对话列）——
     params_open = gr.State(False)
     agent_params_toggle.click(
         lambda opened: (gr.update(visible=not opened), not opened),
@@ -4479,7 +4424,7 @@ with gr.Blocks(title="Image Studio") as app:
     )
 
     def _tune_jump(pending):
-        """「去细节区微调」：收层 + 跳对应主 Tab，并把风格/原图带过去。"""
+        """去手动微调：跳对应主 Tab，并把风格/原图带过去。"""
         state = dict(pending or {})
         intent = dict(state.get("intent") or {})
         kind = str(intent.get("scenario") or "style")
@@ -4493,7 +4438,6 @@ with gr.Blocks(title="Image Studio") as app:
         style_value = str(intent.get("style") or "")
         image = str(state.get("image") or "")
         return (
-            gr.update(visible=False),
             gr.update(selected=tab),
             gr.update(elem_classes=[]),
             gr.update(value=style_value) if style_value else gr.update(),
@@ -4503,16 +4447,9 @@ with gr.Blocks(title="Image Studio") as app:
     _agent_panel["chat_tune"].click(
         _tune_jump,
         inputs=[_agent_panel["chat_state"]],
-        outputs=[agent_desk, main_tabs, view_switcher, style_dropdown, style_in_img],
+        outputs=[main_tabs, view_switcher, style_dropdown, style_in_img],
     )
 
-    # —— A4-7：首次进站直接把对话层打开到空白页（关掉后 guide_seen 已 True，刷新不再自动开）——
-    def _first_visit(seen):
-        if seen:
-            return gr.update(), seen
-        return gr.update(visible=True), True
-
-    app.load(_first_visit, inputs=[guide_seen], outputs=[agent_desk, guide_seen])
     # —— A4-4：刷新后把本地「创作记忆」灌回左侧栏（只读 localStorage，不出网）——
     app.load(
         ui_memory_bootstrap,

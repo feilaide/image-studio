@@ -953,9 +953,10 @@ class TabTest(unittest.TestCase):
         # A4-3 视觉重构：删 chat_head、增 chat_empty/3 个 chip/params/params_close
         # 24 + 1 + 6 + 3 - 1 + 6 = 39
         # A4-4 创作记忆栏：再增 new_chat / memory_list / memory_hint / memory_store
-        # 39 + 4 = 43；99 号去掉 mode_radio → 42
-        self.assertEqual(len(parts), 42)
+        # 39 + 4 = 43；99 号去掉 mode_radio → 42；125 号加 agent_hint → 43
+        self.assertEqual(len(parts), 43)
         self.assertNotIn("mode", parts)
+        self.assertIsInstance(parts["agent_hint"], gr.Markdown)
         self.assertIsInstance(parts["scene"], gr.Radio)
         self.assertIsInstance(parts["compose_files"], gr.File)
         self.assertIsInstance(parts["hotspot"], gr.Dropdown)
@@ -1287,7 +1288,7 @@ class ChatDialogV98Test(unittest.TestCase):
         out = ui._on_chat("彻底和轻量有什么区别？", [], "风格化", True, None, prev)
 
         self.assertIs(out[2]["visible"], False)
-        self.assertIs(out[3]["visible"], True)  # 出过图的「去细节区微调」还在
+        self.assertIs(out[3]["visible"], True)  # 出过图的「去手动微调」还在
 
     def test_change_mind_without_result_plans_on_original(self):
         prev = self._pending(style="古典油画")
@@ -1425,10 +1426,13 @@ class ChatDialogV98Test(unittest.TestCase):
 
         make.assert_not_called()  # 意图里已经带了创意，不再多花一次 LLM 调用
         text = self._text(out[0])
-        self.assertIn("**创意**：《机械打工犬》", text)
+        # 126：方案卡改成 HTML 卡片，创意块用 ag-idea-title / ag-idea-hook / ag-idea-visual
+        self.assertIn("ag-idea-title", text)
+        self.assertIn("《机械打工犬》", text)
         self.assertIn("被裁的柴犬蹲在霓虹雨夜等一单外卖", text)
-        self.assertIn("> 画面：便利店门口，胸口电量屏只剩 1%", text)
-        self.assertLess(text.index("**创意**"), text.index("**计划**"))
+        self.assertIn("ag-idea-visual", text)
+        self.assertIn("画面：便利店门口，胸口电量屏只剩 1%", text)
+        self.assertLess(text.index("ag-idea-title"), text.index("ag-plan-sum"))
         self.assertEqual(out[4]["concept"]["title"], "机械打工犬")
         self.assertEqual(out[4]["concept"]["visual"], "便利店门口，胸口电量屏只剩 1%")
         self.assertEqual(out[4]["intent"]["concept"]["hook"], "被裁的柴犬蹲在霓虹雨夜等一单外卖")
@@ -1451,8 +1455,10 @@ class ChatDialogV98Test(unittest.TestCase):
 
         make.assert_called_once()
         text_out = self._text(out[0])
-        self.assertIn("**创意**：《雨夜等单的柴犬》", text_out)
-        self.assertIn("> 画面：便利店门口蹲着一只机械柴犬", text_out)
+        self.assertIn("ag-idea-title", text_out)
+        self.assertIn("《雨夜等单的柴犬》", text_out)
+        self.assertIn("ag-idea-visual", text_out)
+        self.assertIn("画面：便利店门口蹲着一只机械柴犬", text_out)
         self.assertEqual(out[4]["concept"]["title"], "雨夜等单的柴犬")
         self.assertEqual(out[4]["intent"]["concept"]["title"], "雨夜等单的柴犬")
 
@@ -1705,7 +1711,8 @@ class RouteGateTest(unittest.TestCase):
         text = self._text(out[0])
         self.assertIn("这张柯基太端正", text)
         self.assertIn("美感大片", text)
-        self.assertIn("**路线**：美感大片", text)
+        # 126：路线徽标从 `**路线**：…` 改成卡片里的 ag-pill-route
+        self.assertIn('ag-pill-route">美感大片', text)
         self.assertIs(out[2]["visible"], True)
         self.assertEqual(out[4]["concept"]["route"], "aesthetic")
 

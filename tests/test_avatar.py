@@ -136,7 +136,8 @@ class AvatarWiringTest(unittest.TestCase):
             (Path(__file__).resolve().parent.parent / avatar_mod.DEFAULT_AVATAR_REL).is_file()
         )
         self.assertIn("DEFAULT_AVATAR_REL", APP_SOURCE)
-        self.assertIn("app.load(_first_visit", APP_SOURCE)
+        # v82：首次进站弹层已删（创作助手就是首页），头像恢复不动
+        self.assertNotIn("app.load(_first_visit", APP_SOURCE)
         self.assertIn("app.load(_avatar_restore", APP_SOURCE)
 
 

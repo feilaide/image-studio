@@ -204,8 +204,11 @@ class ChatSeriesLoreTest(unittest.TestCase):
                 "帮我做一组3张16:9的凡人修仙传边界大战宣传图", [], ui.SCENE_STYLE, True, None, None
             )
         text = "\n".join(str(item.get("content") or "") for item in out[0])
-        self.assertIn("**我理解的梗**", text)
-        self.assertIn("**分镜（3 张）**", text)
+        # 126：计划改成 HTML 卡片（梗块 / 分镜块都有独立 class）
+        self.assertIn("ag-plan-lore", text)
+        self.assertIn("我理解的梗", text)
+        self.assertIn("分镜（3 张）", text)
+        self.assertIn("ag-plan-shots", text)
 
 
 if __name__ == "__main__":

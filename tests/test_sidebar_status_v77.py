@@ -26,9 +26,11 @@ class TestSidebarStatusV77(unittest.TestCase):
     def test_gradio_footer_hidden(self):
         self.assertIn("footer{display:none!important}", SRC)
 
-    def test_quick_start_copy_points_to_left(self):
-        self.assertIn("不选也行，直接点左侧模块。", SRC)
-        self.assertNotIn("直接点下方模块", SRC)
+    def test_sidebar_has_agent_first(self):
+        # v82：快速开始文案随命令条一起删；侧栏第一项是创作助手
+        self.assertNotIn("不选也行，直接点左侧模块。", SRC)
+        self.assertIn("nav_agent_btn = gr.Button(", SRC)
+        self.assertIn('"nav-agent", "active"', SRC)
 
 
 if __name__ == "__main__":

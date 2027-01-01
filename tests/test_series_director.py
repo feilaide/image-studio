@@ -183,8 +183,10 @@ class ChatSeriesTest(unittest.TestCase):
             out = ui._on_chat(self.TEXT, [], "风格化", True, None, None)
 
         text = self._text(out[0])
-        self.assertIn("**分镜（3 张）**", text)
-        self.assertIn("1. 封面", text)
+        # 126：分镜从 Markdown 表格 / 有序列表改成卡片里的 ag-plan-shots
+        self.assertIn("分镜（3 张）", text)
+        self.assertIn("ag-plan-shots", text)
+        self.assertIn("<b>封面</b>", text)
         self.assertTrue(out[4].get("session"))
 
     def test_single_image_flow_unchanged(self):

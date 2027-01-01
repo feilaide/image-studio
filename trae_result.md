@@ -1,38 +1,78 @@
-# 123 号交付：创作 Agent 联网查梗（researcher 接 Web 搜索 + 7 天缓存）
+# 128 号交付：v82 前端收口（文档同步 + 全量回归 + 一致性走查）
 
-status: success（新增 `modules/web_search.py`（Bing 中文 HTML 解析，失败静默 `[]`）；`researcher.research` 新增 `web/force_web/search_fn/today` 参数，流程改为「缓存 → 本地梗库 → 联网检索 + LLM 提炼 → 模型凭记忆 → {}」；`LORE_SYSTEM` 改成「以检索结果为准、不许编造」；`format_card` 给 web 卡加来源行；`ui._brief_from_intent` 梗图场景 `force_web=True`。1126 → **1142 tests**，唯一 error 仍是 `test_style_lab_mock` 缺 pytest；`eval/agent_eval.py --mock` **3/3 通过**；**未真联网、未真调 API**）
+status: success（README / 项目总控 / kb / 源码注释统一成 v82 形态（首页即创作助手、方案卡、手动微调·高级模式、顶栏真实/演练模式）；全量 1166 tests（唯一已知 error `test_style_lab_mock`）、`eval --mock` 3/3、`e2e_smoke.py` **23/23 PASS**；11 项一致性走查全部 ✅）
 
-## changed_files
+## 1. 文档 / 文案同步（changed_files）
 
 | 文件 | 改动 |
 |---|---|
-| `modules/web_search.py`（新增） | `search_web(query, *, max_results=6, timeout=8.0)`：Bing 中文（`cn.bing.com/search`，桌面 UA + `Accept-Language: zh-CN`）→ `parse_results` 用正则抽 `li.b_algo` 里的 `h2 > a`（标题/href）、`<p>` 摘要、`news_dt` 日期；`_clean` 去标签/反转义/压空白/截 120 字；`_unwrap` 解 `bing.com/ck/a?...&u=a1<base64url>` 跳转链接；同 url 去重 → 截 `max_results`；异常 / 非 200 / 解析 0 条一律 `[]` 不抛 |
-| `agent/researcher.py` | 新增 `CACHE_DIR`、`CACHE_TTL_DAYS=7` 与 `_cache_path/_cache_fresh/_read_cache/_write_cache`（sha1(query)[:12].json，坏文件/过期按 miss，命中卡带 `cached=True` 不改文件）；新增 `_search/_web_user_prompt/_web_card/_llm_card`；`research(text, *, mock, chat_fn, lore_path, web=None, force_web=False, search_fn=None, today=None)`：`web=None` → 自动 `not mock`；`force_web` 只在联网可用时生效；缓存读在被 `force_web` 时跳过（要新鲜细节），写始终保留；web 卡 `{sources: 检索 url 前 4 条, source:"web", checked_at}` 并写缓存；`force_web` 且本地命中时联网失败直接回本地卡（不降级成模型记忆）；`LORE_SYSTEM` 改写（以检索结果为准、不编造、sources 只能从结果里挑）；`format_card` 对 `source=="web"` 加「来源（联网检索 · 日期）：host1、host2」 |
-| `agent/ui.py::_brief_from_intent` | 两处 `researcher.research(...)` 都加 `force_web=(kind == "meme")`（梗图真实模式下即使本地命中也会联网查新鲜细节；mock 仍不出网，本地命中照常返卡） |
-| `.gitignore` | 追加 `data/meme_lore/cache/` |
-| `tests/test_web_search.py`（新增） | **9 条**：解析 4（两个 `b_algo` → title/snippet/url/date、无标签残留；同 url 去重；`max_results=1` 截断；`/ck/a?u=a1…` 跳转链接还原）；`search_web` 5（正常 200 走 requests 且 params/headers 正确；抛异常 → `[]`；500 → `[]`；空页 → `[]`；空 query → 0 次请求） |
-| `tests/test_researcher_web.py`（新增） | **7 条**：mock + search_fn → 0 次调用且 `{}`、本地命中仍返 lore；非 mock + 未命中 + 3 条检索 + fake chat → `source=="web"`、`sources` 为结果 url、`checked_at==today`、chat.user 含「今天是 X」「检索结果」与 3 个标题；`force_web` 三态（False → lore 且不搜；True+结果 → web；True+空结果 → 回 lore 且不调 chat）；未命中 + 空结果 → `source=="llm"`、`sources==[]`；缓存（二次调用 search/chat 不增加且 `cached=True`；改 10 天前 → 重新搜）；`format_card` 来源行；`ui._brief_from_intent`（monkeypatch research）meme → `force_web is True`、create → `False` |
-| `tests/test_researcher.py` | 4 处「真实模式 LLM 回退」测试补 `web=False`（123 后默认会联网，不补会真打 Bing） |
-| `tests/test_lore_wiring.py` | 2 处 `research` 调用补 `web=False`（同上） |
+| `README.md` | 「形态」段改为「打开即创作助手首页 —— 左创作记忆 / 中对话流 / 右 ⚙ 手动微调抽屉；手动三模块收在侧栏『手动微调 · 高级模式』」；删「首次进站自动打开对话层」，改为「首页默认就是创作助手，不需要点任何入口；顶栏 `● 真实模式 / ○ 演练模式` 一点即切」；`🎛 去细节区微调` → `🎛 去手动微调（跳到对应手动 Tab，参数已回填）`；「三条体验脚本自动出图」→「三张建议卡，点一下把需求填进输入框」；e2e 说明「共 20 项 / 首屏对话层 / 快捷入口」→「共 23 项 / 首屏创作助手 / 高级模式条 / 参数抽屉」 |
+| `docs/项目总控.md` | 「最后更新」→ 2026-12-31；1.1 顶部新增 v82 记录一行；「形态」与「对话式工作台」两条改成新口径（方案卡 + `🎛 去手动微调`）；91 号体验脚本补一句「v82 起改为建议卡，不再自动出图」；95~97 号收口里 e2e「20 项」→「v82 起 23 项」 |
+| `agent/kb.py` | 127 已改 `🎛 去手动微调`；本次把「对话层顶栏」→「创作助手顶栏」（唯一残留旧说法） |
+| `app.py` | 仅注释：`快速开始命令条已删` → `快速开始入口已删`；CSS 段头重写（去掉 A4-2 全屏对话层旧描述）；`A4-7 头部品牌 26×26` → `v82 … 28×28（右侧真实/演练模式 + ⚙）`；footer 注释去掉「底部命令条」；抽屉注释去掉「对话层」 |
+| `agent/ui.py` | 仅注释：AGENT_CSS 段头补 v82 说明；`_brief_from_intent` docstring「右侧『创作草稿』」→「右侧『手动微调』」 |
 
-未改：`eval/agent_eval.py`、`eval/agent_cases.json`、`app.py`、`agent/auto.py`（其 research 调用只在组图分支且默认 `web=not mock` 已开启）、`data/meme_lore/lore.json`；未碰 `outputs/`、`runs/`、`data/last_refresh.txt`、`data/meme_db.json`；未 commit / push。
+`docs/创作Agent方向方案_v2.md`、`docs/核心需求自问审计_v73.md` 按要求**未改**。
 
-## 失败回退链（一句话）
+## 2. 全量回归（原文）
 
-**缓存（7 天内，`force_web` 跳过）→ 本地梗库 → 联网检索 + LLM 提炼（写缓存）→ 模型凭记忆 → `{}`**；其中 `force_web` 且本地已命中时，联网失败直接回本地卡，永远不比为真时更差。
+```
+ERROR: test_style_lab_mock (unittest.loader._FailedTest.test_style_lab_mock)
+Ran 1166 tests in 168.518s
+FAILED (errors=1)
+```
 
-## 验收
+`eval/agent_eval.py --mock --out-root %TEMP%\v82_128\out --report-root %TEMP%\v82_128\rep` → **总结果：3/3 通过**。
 
-1. 定向：`py -3.13 -m unittest tests.test_web_search tests.test_researcher_web tests.test_researcher tests.test_lore_wiring` → **Ran 40 tests … OK**。
-2. 全量：`Ran 1142 tests in 209.122s`，`FAILED (errors=1)`，唯一 error = `test_style_lab_mock`（缺 pytest）。
-3. `py -3.13 eval/agent_eval.py --mock --out-root %TEMP%\acc123\out --report-root %TEMP%\acc123\rep` → **总结果：3/3 通过**。
-4. 未真联网：全套测试 patch 了 `requests.get` / 注入 `search_fn`；跑完 `data/meme_lore/cache/` 不存在、`eval/outputs/model_ab_*` 为 0。
-5. 真联网冒烟（1 条，免费）留给豆包验收时跑：`py -c "from modules import web_search; print(web_search.search_web('异人之下 诸葛青 火球 风绳'))"`。
+`e2e_smoke.py --url http://127.0.0.1:7875/ --shots %TEMP%\v82_128\shots` → **SMOKE PASS (23/23 passed)**：
 
-## 遗留风险
+```
+PASS 首屏 #agent_desk 可见且在主区        PASS 资产库 → 风格库
+PASS 面板宽度 ≥ 900                      PASS 资产库 → 元素角色库
+PASS 空态文案 + 3 条 chips               PASS 资产库 → 作品库
+PASS 侧栏默认高亮创作助手                 PASS 点回创作助手后资产库退场
+PASS 首屏无整页纵向滚动                   PASS ⚙ 打开参数抽屉
+PASS 首屏无横向溢出                       PASS 参数抽屉可关闭
+PASS 旧入口已删（fab/zoom/close/quick）    PASS 全程无横向溢出
+PASS 模块入口 → 智能调色                   PASS 全程无断图
+PASS 模块入口 → 风格渲染                   PASS 全程无 pageerror
+PASS 模块入口 → 创作工坊                   PASS 606×695 无横向溢出
+PASS 点回创作助手且面板可见                PASS 606×695 面板仍可见
+PASS 3 个资产库入口
+```
 
-- Bing HTML 结构随时可能变；解析 0 条就静默退回本地/模型记忆，不会报错但也不会提示「没搜到」。
-- 缓存 TTL 7 天且按归一化 query 做 key：同一句话的细微改写会各自缓存；`force_web`（梗图场景）每次都真搜，只有非梗图场景吃缓存。
-- 联网检索 + LLM 提炼在真实模式是 1 次 HTTP + 1 次 chat（比原来多 1 次网络与 1 次对话调用）；任何一步失败都静默降级。
-- `format_card` 的来源行只在 `source=="web"` 时出现；本地梗卡与模型记忆卡不显示来源（避免误导）。
-- 未做搜索结果的相关性过滤（交给 LLM 用「与梗无关就输出 {}」判断）。
+606 宽另测：`#agent_side` `display:none`、建议卡单列 3×420、输入卡片 495（≈92%）、横向溢出 0。
+
+## 3. 一致性走查（逐项实测）
+
+| # | 项 | 结果 | 实测证据 |
+|---|---|---|---|
+| 1 | 首屏 1440×900 = 创作助手；侧栏「创作助手」高亮；「手动微调 · 高级模式」更淡 | ✅ | `activeNav=创作助手`、`activeTab=创作助手`、`#agent_desk` 1038×868 @x290、`.sidebar-adv-title` opacity 0.85，三模块在其下 |
+| 2 | 顶栏：品牌 + `● 真实模式 / ○ 演练模式` + ⚙；无 ⤢ / ✕ | ✅ | `mode=● 真实模式`；`#agent_zoom=false`、`#agent_close=false` |
+| 3 | hero：三卡等宽一行 / 标题 30px / 输入卡 660 居中 / 无整页滚动、无横向溢出 | ✅ | chips `[[625,192,114],[829,192,114],[1033,192,114]]`；`composer=660`；`scrollH=900=innerH`；`overflow=0` |
+| 4 | 方案卡：白底蓝边卡片，徽标/创意/分镜/四步/页脚；**不再出现「检查硬要求（常规检查）」「写入 outputs/」** | ✅ | `hasCard=true`；`banned_checks=false`、`banned_outputs=false`；步骤 `出图 → 叠字幕 → 审图 → 保存到作品库` |
+| 5 | 手动三页顶部都有「**高级模式** · 手动微调 —— 也可以回创作助手，用说的」+「← 回到创作助手」，点了回首页 | ✅ | 三页 `.adv-bar` 均在 y=16 / h=54；点回后 `activeTab=创作助手` |
+| 6 | 切手动页侧栏高亮跟着走；回创作助手高亮回 `nav-agent`；资产库进出正常 | ✅ | `智能调色 / 风格渲染 / 创作工坊` 逐个高亮；回退后 `创作助手`；资产库三段 e2e PASS |
+| 7 | ⚙ 抽屉标题「手动微调」；「演练模式（不调模型、不花钱）」与顶栏一致（双向） | ✅ | 抽屉首行 `手动微调`；顶栏 `○ 演练模式` 时 `checked=true`；抽屉取消勾选 → 顶栏 `○ 演练模式`，再勾回 → `● 真实模式` |
+| 8 | 无残留旧节点 `#agent_fab / #agent_zoom / #agent_close / .quick_start_row` | ✅ | 四项 DOM 查询全 false |
+| 9 | 606×695：无横向溢出；左栏隐藏；建议卡单列/换行；输入卡 92% 可用 | ✅ | chips 单列 3×420；`composer=495`；`overflow=0`；`#agent_side display:none` |
+| 10 | 源码已无「命令条 / 去细节区微调 / 创作草稿」 | ✅ | `app.py / agent/ui.py / agent/kb.py / README.md / docs/项目总控.md` 五处 grep 均为 0；「对话层 / 浮层」仅剩：头像浮层注释（另一个功能）、「不再是浮层」的说明性注释、总控里 v82 变更记录与 98 号历史段落 |
+| 11 | 全程无 pageerror、无断图 | ✅ | `errors=[]`；e2e `全程无断图 PASS` |
+
+## 4. 截图（`%TEMP%\v82_128\`，不进仓库）
+
+- `shots/`（e2e 自动）：`01_home_agent.png`、`02_params.png`、`03_end.png`、`04_narrow.png`
+- `walk/`（走查）：`01_home_1440.png`、`02_plan_card.png`、`03_drawer.png`、`04_color.png`、`05_style.png`、`06_studio.png`、`07_back_home.png`、`08_narrow.png`
+
+## 5. 约束与状态
+
+- **不真调 API**：走查时先把顶栏切到 `○ 演练模式` 再发话；`eval` 全程 `--mock`。
+- 未碰 `outputs/`（仍 43 个文件、无 `_mock/`）、`runs/`、`data/last_refresh.txt`、`data/meme_db.json`。
+- 未 commit / push。
+
+## 6. 已知遗留
+
+- `test_style_lab_mock` 仍因环境缺 `pytest` 报 error（历史遗留，非本轮引入）。
+- 「对话层」一词在 `docs/项目总控.md` 的两处历史/变更记录里保留（任务要求不改写历史；v82 变更是「删掉了它」的说明）。
+- 建议卡的 `::before/::after` 文案（「✦ 风格头像」等小标 / 说明）属于 CSS 伪元素，读屏与搜索都读不到；label 仍是「做一张水彩头像 / 来张梗图 / 把这张图调成电影感」。
+- 头像「更换头像浮层」仍是浮层（与本轮 Agent 形态无关，未动）。

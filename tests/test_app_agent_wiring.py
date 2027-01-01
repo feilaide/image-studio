@@ -1,4 +1,4 @@
-"""A1-4b / A4-2 接线测试：从「创作 Agent Tab」改成「全屏对话层」。"""
+"""v82（124 号）：创作助手即首页 —— 主区第一个 Tab 内嵌面板 + 侧栏第一项。"""
 
 from __future__ import annotations
 
@@ -17,25 +17,36 @@ class WiringTest(unittest.TestCase):
     def test_import_line(self):
         self.assertIn("from agent.ui import build_agent_tab", self.source)
 
-    def test_fullscreen_desk(self):
-        # A4-2：功能区不再有 Agent Tab，面板改挂到全屏对话层
-        self.assertIn('elem_id="agent_desk"', self.source)
+    def test_agent_tab_is_home(self):
+        # v82：创作助手 = 主区第一个 Tab，默认选中，面板内嵌（不再 visible=False 的浮层）
+        self.assertIn('with gr.Tabs(elem_id="main_tabs", selected="agent") as main_tabs:', self.source)
+        self.assertIn('with gr.Tab("创作助手", id="agent"):', self.source)
         self.assertIn("build_agent_tab(", self.source)
-        # A4-4：记忆 Store 放在对话层外面（隐藏层里的 BrowserState 页面加载时不会被 hydration）
         self.assertIn('storage_key="studio_agent_memory_v1"', self.source)
-        self.assertNotIn('gr.Tab("创作 Agent"', self.source)
+        self.assertLess(
+            self.source.index('with gr.Tab("创作助手", id="agent"):'),
+            self.source.index('with gr.Tab("智能调色", id="color"):'),
+        )
+        self.assertNotIn("gr.Tab(\"创作 Agent\"", self.source)
 
-    def test_sidebar_has_no_agent(self):
-        self.assertNotIn("nav_agent_btn", self.source)
-        self.assertNotIn('selected="agent"', self.source)
+    def test_sidebar_agent_first(self):
+        self.assertIn('nav_agent_btn = gr.Button(\n                "创作助手", elem_classes=["module-nav", "nav-agent", "active"]', self.source)
+        self.assertIn("手动微调 · 高级模式", self.source)
+        self.assertIn("sidebar-adv-title", self.source)
+        self.assertIn("'创作助手','nav-agent'", self.source)
 
-    def test_nav_sync_pairs(self):
-        for line in self.source.splitlines():
-            if "var pairs=" in line:
-                self.assertNotIn("创作 Agent", line)
-                self.assertNotIn("nav-agent", line)
-                return
-        self.fail("NAV_SYNC_JS 里找不到 pairs 行")
+    def test_old_entries_removed(self):
+        for word in (
+            "agent_fab",
+            "_first_visit",
+            "agent_zoom",
+            "agent_close",
+            "quick_start_row",
+            "ag-max",
+            "agInWin",
+            "studio_guide_seen_v1",
+        ):
+            self.assertNotIn(word, self.source, word)
 
     def test_blocks_config(self):
         import app as studio
@@ -44,27 +55,19 @@ class WiringTest(unittest.TestCase):
         # 配置里含 js 回调等不可直接序列化的对象，统一转字符串
         text = json.dumps(config, ensure_ascii=False, default=str)
         self.assertIn("agent_desk", text)
-        self.assertIn("创作草稿", text)
+        self.assertIn("手动微调", text)
 
-    def test_a47_command_bar_and_first_visit(self):
-        # A4-7：入口从右下角方框改底部居中命令条；右下角欢迎卡整块删掉
-        self.assertIn("说说你想做的图，或问问功能怎么用", self.source)
-        self.assertNotIn("agent_welcome", self.source)
-        self.assertIn("#agent_fab::before", self.source)
-        self.assertIn("width:min(520px, calc(100vw - 48px))", self.source)
-        # 首次进站直接开对话层，关掉后记住已读
-        self.assertIn("app.load(_first_visit", self.source)
-        # 102：窗口态遮罩压到 .20
-        self.assertIn("rgba(23,52,80,.20)", self.source)
+    def test_tune_jump_outputs_without_desk(self):
+        start = self.source.index("def _tune_jump(")
+        body = self.source[start:start + 1200]
+        self.assertNotIn("gr.update(visible=False)", body)
+        self.assertIn("outputs=[main_tabs, view_switcher, style_dropdown, style_in_img]", self.source)
 
-    def test_a102_window_mode_and_zoom(self):
-        # 102：对话层默认是居中窗口（980×720），可切铺满
-        self.assertIn("min(980px,calc(100vw - 72px))", self.source)
-        self.assertIn("min(720px,calc(100vh - 72px))", self.source)
-        self.assertIn("agInWin", self.source)
-        self.assertIn("#agent_desk.ag-max", self.source)
-        self.assertIn('elem_id="agent_zoom"', self.source)
-        self.assertIn("classList.toggle('ag-max'", self.source)
+    def test_enter_js_keeps_send(self):
+        # Enter 发送保留；浮层开合 / ⤢ / 点外面关闭都删了
+        self.assertIn("window.__studioChatEnter", self.source)
+        self.assertIn("#agent_send", self.source)
+        self.assertNotIn("__studioDeskOpen", self.source)
 
 
 if __name__ == "__main__":
