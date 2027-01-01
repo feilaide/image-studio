@@ -688,14 +688,14 @@ class ChatWiringTest(unittest.TestCase):
         self.assertGreaterEqual(len(handlers), 2)
         self.assertEqual(len(handlers), 2)
 
-        # A5-1：三个 chip 改走体验脚本（_bind_guided 包一层，返回 15 个输出；99 号去掉 mode_radio）
+        # A5-1：三个 chip 改走体验脚本（_bind_guided 包一层，返回 16 个输出；130 号追加细节清单）
         guided = [
             dep for dep in demo.fns.values()
             if getattr(dep.fn, "__qualname__", "").startswith("_bind_guided")
         ]
         self.assertEqual(len(guided), 3)
         for dep in guided:
-            self.assertEqual(len(list(dep.outputs)), 15)
+            self.assertEqual(len(list(dep.outputs)), 16)
 
     def test_chat_strips_whitespace(self):
         head = ui._on_chat("  \n ", [], "", True)
@@ -840,7 +840,7 @@ class AgentMemoryTest(unittest.TestCase):
         self.assertEqual(len(ui._memory_choices(memory)), 12)
 
     def test_new_chat_clears(self):
-        chatbot, state, empty, go, tune, chat_in = ui._on_new_chat()
+        chatbot, state, empty, go, tune, chat_in, tune_box = ui._on_new_chat()
 
         self.assertEqual(chatbot, [])
         self.assertEqual(state, {})
@@ -848,6 +848,8 @@ class AgentMemoryTest(unittest.TestCase):
         self.assertIs(go["visible"], False)
         self.assertIs(tune["visible"], False)
         self.assertEqual(chat_in, "")
+        # 130 号：左栏细节清单回到空态
+        self.assertIn(ui.TUNE_EMPTY, tune_box)
 
     def _wall_memory(self, tmp):
         """两条能上墙的记忆 + 一条图片已丢失的记忆。"""
@@ -954,7 +956,12 @@ class TabTest(unittest.TestCase):
         # 24 + 1 + 6 + 3 - 1 + 6 = 39
         # A4-4 创作记忆栏：再增 new_chat / memory_list / memory_hint / memory_store
         # 39 + 4 = 43；99 号去掉 mode_radio → 42；125 号加 agent_hint → 43
-        self.assertEqual(len(parts), 43)
+        # 130 号加 tune_box / tune_go_style / tune_go_img / tune_go_more → 47
+        # 131 号加 send_fn / send_inputs / send_outputs / confirm_fn / confirm_inputs /
+        # confirm_outputs → 53
+        self.assertEqual(len(parts), 53)
+        for key in ("tune_box", "tune_go_style", "tune_go_img", "tune_go_more"):
+            self.assertIn(key, parts)
         self.assertNotIn("mode", parts)
         self.assertIsInstance(parts["agent_hint"], gr.Markdown)
         self.assertIsInstance(parts["scene"], gr.Radio)
@@ -1337,17 +1344,19 @@ class ChatDialogV98Test(unittest.TestCase):
             self.assertIn("开跑", self._text(said[0]))
             done = ui._on_confirm(said[0], said[4], None)
 
-        self.assertEqual(len(done), 8)
+        self.assertEqual(len(done), 9)
         state = done[3]
         self.assertTrue(state.get("result"))
         self.assertNotIn("_confirm", state)
         self.assertEqual(state.get("session"), "")  # 跑完就清掉待确认会话
         self.assertIn("完成", self._text(done[0]))
         self.assertEqual(len(done[5]["value"]), 1)  # 创作记忆进了 1 条
+        # 130 号：最后一个输出是左栏细节清单
+        self.assertIn("ag-tune", done[8])
 
     def test_confirm_noop_when_not_marked(self):
         out = ui._on_confirm([], {"session": "x"}, None)
-        self.assertEqual(len(out), 8)
+        self.assertEqual(len(out), 9)
         for item in out:
             self.assertNotIn("value", item)  # 没打标记就原样不动，不重复开跑
 
@@ -1537,8 +1546,9 @@ class TestGuidedScripts(unittest.TestCase):
     def test_guided_style_runs_end_to_end(self):
         out = self._run(0)
 
-        # 99 号：去掉 mode_radio → 15 个输出
-        self.assertEqual(len(out), 15)
+        # 99 号：去掉 mode_radio → 15 个输出；130 号追加细节清单 → 16
+        self.assertEqual(len(out), 16)
+        self.assertIn('ag-tune', out[15])
         self.assertTrue(str(out[0]["value"]).endswith("style_sample_portrait.jpg"))
         self.assertIs(out[0]["visible"], True)
 
@@ -1561,7 +1571,7 @@ class TestGuidedScripts(unittest.TestCase):
 
     def test_guided_meme_and_film_scripts(self):
         meme = self._run(1)
-        self.assertEqual(len(meme), 15)
+        self.assertEqual(len(meme), 16)
         self.assertEqual(meme[11][0]["label"], "梗图 · 来张梗图")
         self.assertTrue(str(meme[0]["value"]).endswith("style_sample_corgi.jpg"))
         self.assertEqual(meme[14]["value"], "创作记忆 · 1")
@@ -1578,7 +1588,7 @@ class TestGuidedScripts(unittest.TestCase):
             with patch("agent.ui.AgentRuntime", side_effect=self._factory):
                 out = ui._on_guided(0, [], "风格化", True, {}, [])
 
-        self.assertEqual(len(out), 15)
+        self.assertEqual(len(out), 16)
         self.assertIn("示例图缺失", self._texts(out[2])[-1])
         # 记忆没有被改动（返回的是 update，不是新列表）
         self.assertNotIsInstance(out[11], list)
@@ -1586,7 +1596,7 @@ class TestGuidedScripts(unittest.TestCase):
     def test_guided_index_out_of_range(self):
         out = self._run(99)
 
-        self.assertEqual(len(out), 15)
+        self.assertEqual(len(out), 16)
         self.assertTrue(str(out[0]["value"]).endswith("style_sample_portrait.jpg"))
 
 

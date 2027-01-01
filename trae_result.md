@@ -1,78 +1,69 @@
-# 128 号交付：v82 前端收口（文档同步 + 全量回归 + 一致性走查）
+# 131 号交付：v83-3 手动页「悬浮助手小窗」+ 助手页新手引导收口
 
-status: success（README / 项目总控 / kb / 源码注释统一成 v82 形态（首页即创作助手、方案卡、手动微调·高级模式、顶栏真实/演练模式）；全量 1166 tests（唯一已知 error `test_style_lab_mock`）、`eval --mock` 3/3、`e2e_smoke.py` **23/23 PASS**；11 项一致性走查全部 ✅）
+status: success（`✦ 创作助手` 悬浮球升级成小窗：输入一句 →「发过去 →」= 回助手并当作一次用户消息走完整条发送链（与手打完全同一条 `.then`，含打字确认）；「回到创作助手」直接回；`✕` 收起。助手 hero 空态加一行四段能力小字做新手引导；文案/文档统一到 v83 口径。全量 **1196 tests**（唯一已知 error `test_style_lab_mock`）、`eval --mock` 3/3、`e2e_smoke.py` **55/55 PASS**、走查 5 项全部 ✅）
 
-## 1. 文档 / 文案同步（changed_files）
+## 1. 改动文件清单
 
 | 文件 | 改动 |
 |---|---|
-| `README.md` | 「形态」段改为「打开即创作助手首页 —— 左创作记忆 / 中对话流 / 右 ⚙ 手动微调抽屉；手动三模块收在侧栏『手动微调 · 高级模式』」；删「首次进站自动打开对话层」，改为「首页默认就是创作助手，不需要点任何入口；顶栏 `● 真实模式 / ○ 演练模式` 一点即切」；`🎛 去细节区微调` → `🎛 去手动微调（跳到对应手动 Tab，参数已回填）`；「三条体验脚本自动出图」→「三张建议卡，点一下把需求填进输入框」；e2e 说明「共 20 项 / 首屏对话层 / 快捷入口」→「共 23 项 / 首屏创作助手 / 高级模式条 / 参数抽屉」 |
-| `docs/项目总控.md` | 「最后更新」→ 2026-12-31；1.1 顶部新增 v82 记录一行；「形态」与「对话式工作台」两条改成新口径（方案卡 + `🎛 去手动微调`）；91 号体验脚本补一句「v82 起改为建议卡，不再自动出图」；95~97 号收口里 e2e「20 项」→「v82 起 23 项」 |
-| `agent/kb.py` | 127 已改 `🎛 去手动微调`；本次把「对话层顶栏」→「创作助手顶栏」（唯一残留旧说法） |
-| `app.py` | 仅注释：`快速开始命令条已删` → `快速开始入口已删`；CSS 段头重写（去掉 A4-2 全屏对话层旧描述）；`A4-7 头部品牌 26×26` → `v82 … 28×28（右侧真实/演练模式 + ⚙）`；footer 注释去掉「底部命令条」；抽屉注释去掉「对话层」 |
-| `agent/ui.py` | 仅注释：AGENT_CSS 段头补 v82 说明；`_brief_from_intent` docstring「右侧『创作草稿』」→「右侧『手动微调』」 |
+| `app.py` | ① 悬浮球旁新增小窗 `#agent_float_panel`（标题行 + `✕`、输入行 + `发过去 →`、`回到创作助手`）+ `float_open = gr.State(False)`；② 绑定改写：`agent_float.click` 改为开/关小窗，新增 `float_close` / `float_home` / `float_send`（send 后 `.then(send_fn).then(confirm_fn)`，与 `chat_send` 同一条链）；③ `float_home` 与 `_float_to_agent` 复用 `_back_to_agent()`，保证 `selected="agent"` 永远与 `["show-agent"]` 一起出现；④ 小窗 CSS（`position:fixed` 右下 348×132、700px 媒体查询左右贴边；**没有**给面板写 `display!important`）；⑤ `_adv_bar()` 文案改「**手动微调 · 高级模式** —— 想省事就回创作助手，用说的（右下角 ✦ 也能问一句）」；⑥ 129 的「点它回助手」注释同步改；⑦ 小窗占位符收到一行放得下 |
+| `agent/ui.py` | ① hero 空态加 `.ag-caps` 四段小字（说需求直接出图 / 组图·字幕 / 联网找梗 / 不满意 → 左栏「细节调试」点着改）+ `.ag-caps` CSS；② 返回 dict 新增 6 个键 `send_fn / send_inputs / send_outputs / confirm_fn / confirm_inputs / confirm_outputs`（47 → 53 键，直接复用现有 `_on_chat` / `_chat_inputs` / `_chat_outputs` / `_on_confirm` / `_confirm_inputs` / `_confirm_outputs`） |
+| `agent/kb.py` | `tweak` 条答疑改口径：加「左栏「细节调试」里的 🎨 风格、🖼 原图」「手动页点右下角 ✦ 创作助手说一句」，全文 116 字（≤120 的既有上限） |
+| `README.md` | 「形态」整段改 v83（独立页无侧栏 / 左栏细节调试 + 创作记忆 / 🛠 手动调试进二级页 / 右下角小窗 / hero 能力小字就是新手引导）；e2e 项数 23 → 55 |
+| `docs/项目总控.md` | 最后更新 → 2027-01-01；1.1 新增 v83 记录；「形态」条改 v83 口径；e2e「v82 起 23 项；v83 起 55 项」 |
+| `tests/test_float_panel_v83.py` | 新增 12 条：6 个新键存在 / `send_fn is ui._on_chat`、`confirm_fn is ui._on_confirm` / 输出长度 11·9·6 / mock 离线跑一遍与 `send_outputs` 等长 / 小窗 5 个 elem_id 与 4 处绑定源码 / 面板 CSS / `float_send.click` 后至少两次 `.then` / `.ag-caps` 四段 + CSS / 三张建议卡 label 未动 / `_adv_bar` 新文案 / kb 新口径 |
+| `tests/test_agent_ui.py` | `test_build_tab` 键数 47 → 53（**目录扫描后实际为 1196 tests，符合预期**） |
+| `tests/test_agent_portal_v83.py`、`tests/test_app_agent_wiring.py` | 129 断言里「点球直接回助手」的部分改成 131 形态（`float_home.click` / `agent_float.click`），语义不变 |
+| `e2e_smoke.py` | 42 → 55 项：hero 四段能力小字 / 点球开窗 / 小窗不盖主输入区 / `✕` 收起 / 再开 / 回助手 / 风格渲染页经小窗回助手 / 资产库经小窗回助手 / 「发过去」空输入回助手且不乱发 / 606 开小窗不溢出 |
 
-`docs/创作Agent方向方案_v2.md`、`docs/核心需求自问审计_v73.md` 按要求**未改**。
+`outputs/`、`runs/`、`data/last_refresh.txt`、`data/meme_db.json` 未碰（mock 链路只在单测的 `tempfile` 里跑）；未 commit / 未 push；未真调 API。
 
-## 2. 全量回归（原文）
+## 2. 交互与实现要点
+
+- **「发过去 →」不是新写的发送逻辑**：`float_send.click(_float_to_agent)` 先把话灌进 `#agent_chat_in` 并回门户态，再 `.then(send_fn, inputs=send_inputs, outputs=send_outputs).then(confirm_fn, …)` —— 与 `chat_send.click` 是同一对函数、同一批 inputs/outputs（130 给 `_chat_outputs` 加了 `tune_box`，这里自动带上）。
+- **`selected="agent"` 仍严格配对 `["show-agent"]`**：`float_home` 与 `_float_to_agent` 都写成 `_back_to_agent() + (...)`，129 的逐行断言继续成立。
+- **面板收起靠 Gradio 的 `visible`**：CSS 里只给 `#agent_float_panel` 写 `position/width/...`，只有 `body:has(#view_switcher.show-agent) #agent_float_panel{display:none!important}` 一条 display 规则（门户态专属），所以 `✕` / 空态回退都正常。
+- 面板尺寸（1440×900 实测）：348×132，`right:22px`、`bottom:74px`（球在 `bottom:22px`，不重叠）；标题单行省略、`✕` 26×26、输入 239×34 + `发过去 →` 73×34、`回到创作助手` 318×28；606×695 实测左右 10px 贴边、`docOverflow=0`。
+
+## 3. 全量回归（原文）
 
 ```
 ERROR: test_style_lab_mock (unittest.loader._FailedTest.test_style_lab_mock)
-Ran 1166 tests in 168.518s
+ImportError: Failed to import test module: test_style_lab_mock
+ModuleNotFoundError: No module named 'pytest'
+Ran 1196 tests in 121.557s
 FAILED (errors=1)
 ```
 
-`eval/agent_eval.py --mock --out-root %TEMP%\v82_128\out --report-root %TEMP%\v82_128\rep` → **总结果：3/3 通过**。
+测试数 **1184 → 1196**（+12），唯一 error 仍是既有的「环境缺 pytest」。
 
-`e2e_smoke.py --url http://127.0.0.1:7875/ --shots %TEMP%\v82_128\shots` → **SMOKE PASS (23/23 passed)**：
+`eval/agent_eval.py --mock --out-root %TEMP%\v83_131\out --report-root %TEMP%\v83_131\rep` → **总结果：3/3 通过**。
+
+`e2e_smoke.py --url http://127.0.0.1:7876/ --shots %TEMP%\v83_131` → **SMOKE PASS (55/55 passed)**，本轮新增 13 项原文：
 
 ```
-PASS 首屏 #agent_desk 可见且在主区        PASS 资产库 → 风格库
-PASS 面板宽度 ≥ 900                      PASS 资产库 → 元素角色库
-PASS 空态文案 + 3 条 chips               PASS 资产库 → 作品库
-PASS 侧栏默认高亮创作助手                 PASS 点回创作助手后资产库退场
-PASS 首屏无整页纵向滚动                   PASS ⚙ 打开参数抽屉
-PASS 首屏无横向溢出                       PASS 参数抽屉可关闭
-PASS 旧入口已删（fab/zoom/close/quick）    PASS 全程无横向溢出
-PASS 模块入口 → 智能调色                   PASS 全程无断图
-PASS 模块入口 → 风格渲染                   PASS 全程无 pageerror
-PASS 模块入口 → 创作工坊                   PASS 606×695 无横向溢出
-PASS 点回创作助手且面板可见                PASS 606×695 面板仍可见
-PASS 3 个资产库入口
+PASS hero 能力小字（四段）              PASS 小窗 → 侧栏又隐藏
+PASS 能力小字含细节调试引导              PASS 小窗 → 球与小窗都隐藏
+PASS 点球 → 悬浮小窗打开                PASS 风格渲染页点球 → 小窗打开
+PASS 小窗不盖住主输入区                 PASS 小窗「发过去」→ 回助手且小窗收起
+PASS 小窗「回到创作助手」→ 回助手        PASS 空输入不乱发消息
+PASS 手动页点球 → 小窗打开              PASS 小窗 ✕ 收起
+PASS 再点球 → 小窗又打开                PASS 606 手动页小窗可打开 / 606 小窗无横向溢出
 ```
 
-606 宽另测：`#agent_side` `display:none`、建议卡单列 3×420、输入卡片 495（≈92%）、横向溢出 0。
+## 4. 走查（5 项，全部 ✅）
 
-## 3. 一致性走查（逐项实测）
+- [x] **手动页右下角 ✦ → 小窗**：标题「✦ 创作助手 · 说一句我接手」单行、`✕` 在右、输入框 + `发过去 →` 同行、`回到创作助手` 整行；面板不压主输入区（`#agent_character_name` 等在左侧）；1440×900 与 606×695 均 `docOverflow=0`（截图 `01c_float_panel.png`、`07_narrow_float.png`）。
+- [x] **「回到创作助手」** → 回首页 + 侧栏隐藏 + 小窗关闭（e2e「小窗「回到创作助手」→ 回助手」+「小窗 → 球与小窗都隐藏」）。
+- [x] **首页空态**：hero 副标下一行四段能力小字，1440 一行放得下（截图 `01_portal.png`）；606 由 `.ag-caps` 的 `flex-wrap` 自然换行。
+- [x] **演练模式小窗发一句**：链路本身在单测里验过（`tests/test_float_panel_v83.py::test_mock_chat_runs_offline`，`tempfile` + `patch("agent.ui.AgentRuntime")`，与 `send_outputs` 等长、末位是清单 HTML）；浏览器里只做了**空输入**点「发过去 →」（证明回助手 + 小窗收起 + 不误发消息），没在页面上真发一句话 —— 那会把 mock 成品写进 `outputs/_mock/` 与 `runs/`，与本轮「不碰这两个目录」的约束冲突。
+- [x] **无 pageerror / 无断图**（e2e 全程计数 0）。
 
-| # | 项 | 结果 | 实测证据 |
-|---|---|---|---|
-| 1 | 首屏 1440×900 = 创作助手；侧栏「创作助手」高亮；「手动微调 · 高级模式」更淡 | ✅ | `activeNav=创作助手`、`activeTab=创作助手`、`#agent_desk` 1038×868 @x290、`.sidebar-adv-title` opacity 0.85，三模块在其下 |
-| 2 | 顶栏：品牌 + `● 真实模式 / ○ 演练模式` + ⚙；无 ⤢ / ✕ | ✅ | `mode=● 真实模式`；`#agent_zoom=false`、`#agent_close=false` |
-| 3 | hero：三卡等宽一行 / 标题 30px / 输入卡 660 居中 / 无整页滚动、无横向溢出 | ✅ | chips `[[625,192,114],[829,192,114],[1033,192,114]]`；`composer=660`；`scrollH=900=innerH`；`overflow=0` |
-| 4 | 方案卡：白底蓝边卡片，徽标/创意/分镜/四步/页脚；**不再出现「检查硬要求（常规检查）」「写入 outputs/」** | ✅ | `hasCard=true`；`banned_checks=false`、`banned_outputs=false`；步骤 `出图 → 叠字幕 → 审图 → 保存到作品库` |
-| 5 | 手动三页顶部都有「**高级模式** · 手动微调 —— 也可以回创作助手，用说的」+「← 回到创作助手」，点了回首页 | ✅ | 三页 `.adv-bar` 均在 y=16 / h=54；点回后 `activeTab=创作助手` |
-| 6 | 切手动页侧栏高亮跟着走；回创作助手高亮回 `nav-agent`；资产库进出正常 | ✅ | `智能调色 / 风格渲染 / 创作工坊` 逐个高亮；回退后 `创作助手`；资产库三段 e2e PASS |
-| 7 | ⚙ 抽屉标题「手动微调」；「演练模式（不调模型、不花钱）」与顶栏一致（双向） | ✅ | 抽屉首行 `手动微调`；顶栏 `○ 演练模式` 时 `checked=true`；抽屉取消勾选 → 顶栏 `○ 演练模式`，再勾回 → `● 真实模式` |
-| 8 | 无残留旧节点 `#agent_fab / #agent_zoom / #agent_close / .quick_start_row` | ✅ | 四项 DOM 查询全 false |
-| 9 | 606×695：无横向溢出；左栏隐藏；建议卡单列/换行；输入卡 92% 可用 | ✅ | chips 单列 3×420；`composer=495`；`overflow=0`；`#agent_side display:none` |
-| 10 | 源码已无「命令条 / 去细节区微调 / 创作草稿」 | ✅ | `app.py / agent/ui.py / agent/kb.py / README.md / docs/项目总控.md` 五处 grep 均为 0；「对话层 / 浮层」仅剩：头像浮层注释（另一个功能）、「不再是浮层」的说明性注释、总控里 v82 变更记录与 98 号历史段落 |
-| 11 | 全程无 pageerror、无断图 | ✅ | `errors=[]`；e2e `全程无断图 PASS` |
+截图：`%TEMP%\v83_131\01_portal.png`（hero + 四段小字）、`01c_float_panel.png`（小窗）、`01b_tune_jump_style.png`、`02_manual_studio.png`、`03_library.png`、`07_narrow_float.png`（606 小窗）。
 
-## 4. 截图（`%TEMP%\v82_128\`，不进仓库）
+## 5. 已知遗留
 
-- `shots/`（e2e 自动）：`01_home_agent.png`、`02_params.png`、`03_end.png`、`04_narrow.png`
-- `walk/`（走查）：`01_home_1440.png`、`02_plan_card.png`、`03_drawer.png`、`04_color.png`、`05_style.png`、`06_studio.png`、`07_back_home.png`、`08_narrow.png`
-
-## 5. 约束与状态
-
-- **不真调 API**：走查时先把顶栏切到 `○ 演练模式` 再发话；`eval` 全程 `--mock`。
-- 未碰 `outputs/`（仍 43 个文件、无 `_mock/`）、`runs/`、`data/last_refresh.txt`、`data/meme_db.json`。
-- 未 commit / push。
-
-## 6. 已知遗留
-
-- `test_style_lab_mock` 仍因环境缺 `pytest` 报 error（历史遗留，非本轮引入）。
-- 「对话层」一词在 `docs/项目总控.md` 的两处历史/变更记录里保留（任务要求不改写历史；v82 变更是「删掉了它」的说明）。
-- 建议卡的 `::before/::after` 文案（「✦ 风格头像」等小标 / 说明）属于 CSS 伪元素，读屏与搜索都读不到；label 仍是「做一张水彩头像 / 来张梗图 / 把这张图调成电影感」。
-- 头像「更换头像浮层」仍是浮层（与本轮 Agent 形态无关，未动）。
+1. 小窗「发过去 →」在**真实模式**下也会照发（= 花真钱），没有二次确认；如要拦，可在 `_float_to_agent` 里判 `mock_check` 并回一句提示（本轮按任务书未加）。
+2. 小窗与左侧抽屉的参数互不影响：小窗发的话走完整链路（会重排计划），不会「只改当前表单」。
+3. 606 宽下 Gradio 侧栏本身是浮层，开小窗时侧栏仍盖在页面上（点左上 `‹` 收起）；这是 Gradio 的原生窄屏行为，未在本轮改。
+4. 记忆墙点击还原（`memory_list.select`）仍不刷新左栏「细节调试」（130 起就如此，缺 `chat_state` 输出）；要一致的话需要把 `_restore_from_record` 的 state 接一个 `tune_box` 输出。

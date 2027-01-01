@@ -2057,6 +2057,70 @@ CUSTOM_CSS += AGENT_CSS + """
   border-radius:10px!important;padding:8px 10px!important;box-shadow:none!important}
 """
 
+# v83-1：创作助手独立门户 —— 助手首页隐藏全局侧栏、主区铺满；手动页/资产库保留悬浮球
+CUSTOM_CSS += """
+/* 助手首页（view_switcher.show-agent）：全局侧栏整体移出屏幕
+   注意：不能用 display:none —— Gradio 靠侧栏实测宽度算 .wrap 的 padding-left，
+   一旦量到 0，回到手动页就少一块留白、内容压到侧栏底下 */
+body:has(#view_switcher.show-agent) .sidebar,
+body:has(#view_switcher.show-agent) .gradio-sidebar{transform:translateX(-100%)!important;
+  visibility:hidden!important;pointer-events:none!important}
+body:has(#view_switcher.show-agent) .wrap.sidebar-parent{padding-left:0!important}
+/* 侧栏没了以后让主区真正吃满（去掉 Gradio 外层 1280px 上限与左右内边距） */
+body:has(#view_switcher.show-agent) .main.fillable{max-width:100%!important;
+  padding:12px 16px!important}
+body:has(#view_switcher.show-agent) #view_switcher{flex:1 1 100%!important;
+  width:100%!important;max-width:100%!important;min-width:0!important}
+body:has(#view_switcher.show-agent) #agent_desk{width:100%!important;max-width:none!important}
+/* 顶栏「🛠 手动调试」：与模式按钮同款细描边 pill，不抢视觉中心 */
+#agent_manual{width:auto!important;min-width:0!important;height:30px!important;
+  min-height:30px!important;padding:0 12px!important;border-radius:999px!important;
+  font-size:12px!important;font-weight:600!important;background:#fff!important;
+  color:#35709c!important;border:1px solid #dbeafa!important;box-shadow:none!important}
+#agent_manual:hover{background:#eef6fc!important;border-color:#b9d7ee!important}
+/* 右下角悬浮球（v83-3 起：点它开/关悬浮助手小窗）；助手首页隐藏 */
+#agent_float{position:fixed!important;right:22px!important;bottom:22px!important;
+  z-index:1200!important;width:auto!important;min-width:0!important;height:40px!important;
+  min-height:40px!important;border-radius:999px!important;padding:0 18px!important;
+  background:linear-gradient(135deg,#2F7FB8,#3FA7D6)!important;color:#fff!important;
+  border:0!important;font-size:13px!important;font-weight:600!important;
+  box-shadow:0 6px 18px rgba(47,127,184,.35)!important}
+#agent_float:hover{filter:brightness(1.05);box-shadow:0 10px 24px rgba(47,127,184,.42)!important}
+body:has(#view_switcher.show-agent) #agent_float{display:none!important}
+/* 手动页底部给悬浮球留白，别挡住主按钮 */
+body:has(#view_switcher:not(.show-agent)) #main_tabs{padding-bottom:56px!important}
+/* v83-3（131 号）：悬浮助手小窗（收起由 Gradio 的行内 display 控制，这里别写 !important 的 display） */
+#agent_float_panel{position:fixed!important;right:22px!important;bottom:74px!important;
+  z-index:1201!important;width:348px!important;background:#fff!important;
+  border:1px solid #dbe9f5!important;border-radius:16px!important;padding:12px 14px!important;
+  box-shadow:0 12px 34px rgba(31,86,130,.18)!important;gap:8px!important}
+body:has(#view_switcher.show-agent) #agent_float_panel{display:none!important}
+#agent_float_head{gap:6px!important;align-items:center!important;flex-wrap:nowrap!important}
+#agent_float_head > *{min-width:0!important}
+#agent_float_head .prose p{margin:0!important;font-size:13px!important;font-weight:600!important;
+  color:#1f3a52!important;white-space:nowrap!important;overflow:hidden!important;
+  text-overflow:ellipsis!important}
+#agent_float_close{flex:0 0 auto!important;width:26px!important;height:26px!important;
+  min-width:26px!important;min-height:26px!important}
+#agent_float_body{gap:6px!important;flex-wrap:nowrap!important;align-items:center!important}
+#agent_float_body > *:first-child{flex:1 1 auto!important;min-width:0!important}
+#agent_float_in{min-width:0!important}
+#agent_float_in textarea{font-size:12.5px!important;height:34px!important;
+  min-height:34px!important;padding:6px 8px!important;line-height:18px!important}
+#agent_float_send{flex:0 0 auto!important;min-width:0!important;padding:6px 12px!important;
+  height:34px!important;min-height:34px!important;border-radius:10px!important;
+  font-size:12.5px!important;white-space:nowrap!important}
+#agent_float_home{width:100%!important;font-size:12px!important;height:28px!important;
+  min-height:28px!important;padding:0 10px!important;border-radius:9px!important;
+  background:#f7fbfe!important;border:1px solid #dbeafa!important;color:#35709c!important}
+@media (max-width:700px){
+  #agent_float{right:12px!important;bottom:12px!important;height:34px!important;
+    min-height:34px!important;padding:0 12px!important;font-size:12px!important}
+  #agent_float_panel{right:10px!important;left:10px!important;width:auto!important;
+    bottom:62px!important}
+}
+"""
+
 # A4-1-fix：多行 textarea 里 Enter 默认只换行，submit 事件收不到，这里手动转成「点发送」
 CHAT_ENTER_JS = """
 (function(){
@@ -2311,7 +2375,7 @@ with gr.Blocks(title="Image Studio") as app:
             gr.HTML('<div style="display:none"></div>', js_on_load=BROWSER_FIX_JS)
 
         # —— 主区域：创作助手即首页（v82），手动微调三大模块收在后面 ——
-        with gr.Column(scale=8, elem_id="view_switcher") as view_switcher:
+        with gr.Column(scale=8, elem_id="view_switcher", elem_classes=["show-agent"]) as view_switcher:
             # A4-4：创作记忆放在顶层 —— 面板在 Tab 里也要保证页面加载时能 hydration
             agent_memory = gr.BrowserState([], storage_key="studio_agent_memory_v1")
             gr.HTML(
@@ -2324,7 +2388,8 @@ with gr.Blocks(title="Image Studio") as app:
             def _adv_bar():
                 with gr.Row(elem_classes=["adv-bar"]):
                     gr.Markdown(
-                        "**高级模式** · 手动微调 —— 也可以回创作助手，用说的",
+                        "**手动微调 · 高级模式** —— 想省事就回创作助手，用说的"
+                        "（右下角 ✦ 也能问一句）",
                         elem_classes=["adv-note"],
                         scale=1,
                     )
@@ -2349,6 +2414,10 @@ with gr.Blocks(title="Image Studio") as app:
                                 "</div>",
                                 scale=1,
                                 elem_classes=["agent_desk_title"],
+                            )
+                            manual_btn = gr.Button(
+                                "🛠 手动调试", scale=0,
+                                elem_id="agent_manual", elem_classes=["ag-manual"],
                             )
                             agent_mode_btn = gr.Button(
                                 mode_label(default_mock()), scale=0,
@@ -2908,6 +2977,36 @@ with gr.Blocks(title="Image Studio") as app:
                                         )
 
                 # v82：对话即工作台 —— 创作助手是主区第一个 Tab（见上方 #agent_desk）
+
+            # v83-1：手动页 / 资产库右下角悬浮球（点它开/关小窗；助手首页由 CSS 隐藏）
+            agent_float = gr.Button(
+                "✦ 创作助手", elem_id="agent_float", elem_classes=["ag-float"]
+            )
+            # v83-3（131 号）：悬浮小窗 —— 问一句带回助手 / 直接回助手
+            with gr.Column(visible=False, elem_id="agent_float_panel") as agent_float_panel:
+                with gr.Row(elem_id="agent_float_head"):
+                    gr.Markdown("**✦ 创作助手** · 说一句我接手", scale=1)
+                    float_close = gr.Button(
+                        "✕", scale=0, elem_classes=["agent_icon_btn"],
+                        elem_id="agent_float_close",
+                    )
+                with gr.Row(elem_id="agent_float_body"):
+                    float_in = gr.Textbox(
+                        show_label=False,
+                        lines=1,
+                        max_lines=2,
+                        container=False,
+                        placeholder="比如：把字幕改成… / 换 3:4 竖图",
+                        elem_id="agent_float_in",
+                    )
+                    float_send = gr.Button(
+                        "发过去 →", variant="primary", size="sm", scale=0,
+                        elem_id="agent_float_send",
+                    )
+                float_home = gr.Button(
+                    "回到创作助手", size="sm", elem_id="agent_float_home"
+                )
+            float_open = gr.State(False)
 
             # ============================================================
             # 资产库专属浏览视图（与 main_tabs 同级，默认 CSS 隐藏；侧栏资产按钮打开）
@@ -4386,19 +4485,70 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[in_img, main_tabs, view_switcher, works_status],
     )
 
-    # —— v82-4：手动三 Tab 顶部的「← 回到创作助手」——
+    # —— v82-4 / v83-1：手动三 Tab 顶部的「← 回到创作助手」（回独立门户态）——
     def _back_to_agent():
-        return gr.update(selected="agent"), gr.update(elem_classes=[])
+        return gr.update(selected="agent"), gr.update(elem_classes=["show-agent"])
 
     back_agent_color.click(_back_to_agent, outputs=[main_tabs, view_switcher])
     back_agent_style.click(_back_to_agent, outputs=[main_tabs, view_switcher])
     back_agent_studio.click(_back_to_agent, outputs=[main_tabs, view_switcher])
 
-    # 侧栏一级导航：创作助手（首页）+ 手动微调三大模块
-    nav_agent_btn.click(
-        lambda: (gr.update(selected="agent"), gr.update(elem_classes=[])),
-        outputs=[main_tabs, view_switcher],
+    # v83-1：「🛠 手动调试」→ 手动工作区首页（创作工坊 ① 准备页）
+    manual_btn.click(
+        lambda: (
+            gr.update(selected="studio"),
+            gr.update(elem_classes=[]),
+            gr.update(selected="step_prepare"),
+        ),
+        outputs=[main_tabs, view_switcher, studio_steps],
     )
+    # v83-3（131 号）：右下角悬浮球 → 开 / 关「悬浮助手小窗」
+    agent_float.click(
+        lambda opened: (gr.update(visible=not opened), not opened),
+        inputs=[float_open],
+        outputs=[agent_float_panel, float_open],
+    )
+    float_close.click(
+        lambda: (gr.update(visible=False), False),
+        outputs=[agent_float_panel, float_open],
+    )
+    # 「回到创作助手」：回门户态，顺手收起小窗
+    float_home.click(
+        lambda: _back_to_agent() + (gr.update(visible=False), False),
+        outputs=[main_tabs, view_switcher, agent_float_panel, float_open],
+    )
+
+    def _float_to_agent(msg):
+        """小窗里说一句：把话塞进助手的输入框，随后由同一条发送链发出去。"""
+        text = str(msg or "").strip()
+        return _back_to_agent() + (
+            gr.update(value=text),
+            gr.update(value=""),
+            gr.update(visible=False),
+            False,
+        )
+
+    _float_chain = float_send.click(
+        _float_to_agent,
+        inputs=[float_in],
+        outputs=[
+            main_tabs, view_switcher, _agent_panel["chat_in"], float_in,
+            agent_float_panel, float_open,
+        ],
+    )
+    # 与 chat_send 完全同一条链（含打字确认那一步），空串时 _on_chat 原样返回
+    _float_chain.then(
+        _agent_panel["send_fn"],
+        inputs=_agent_panel["send_inputs"],
+        outputs=_agent_panel["send_outputs"],
+    ).then(
+        _agent_panel["confirm_fn"],
+        inputs=_agent_panel["confirm_inputs"],
+        outputs=_agent_panel["confirm_outputs"],
+    )
+
+    # 侧栏一级导航：创作助手（首页）+ 手动微调三大模块
+    nav_agent_btn.click(_back_to_agent, outputs=[main_tabs, view_switcher])
     nav_color_btn.click(
         lambda: (gr.update(selected="color"), gr.update(elem_classes=[])),
         outputs=[main_tabs, view_switcher],
@@ -4450,6 +4600,44 @@ with gr.Blocks(title="Image Studio") as app:
         outputs=[main_tabs, view_switcher, style_dropdown, style_in_img],
     )
 
+    # —— v83-2：左栏「细节调试」三个入口 ——
+    def _tune_jump_style(pending):
+        """🎨 风格：跳风格渲染页，回填这次的风格名 + 原图。"""
+        state = dict(pending or {})
+        intent = dict(state.get("intent") or {})
+        style_value = str(intent.get("style") or state.get("style") or "")
+        image = str(state.get("image") or "")
+        return (
+            gr.update(selected="style"),
+            gr.update(elem_classes=[]),
+            gr.update(value=style_value) if style_value else gr.update(),
+            gr.update(value=image) if image else gr.update(),
+        )
+
+    def _tune_jump_img(pending):
+        """🖼 原图：跳风格渲染页，只把这次的原图带过去。"""
+        state = dict(pending or {})
+        image = str(state.get("image") or "")
+        return (
+            gr.update(selected="style"),
+            gr.update(elem_classes=[]),
+            gr.update(),
+            gr.update(value=image) if image else gr.update(),
+        )
+
+    _tune_outputs = [main_tabs, view_switcher, style_dropdown, style_in_img]
+    _agent_panel["tune_go_style"].click(
+        _tune_jump_style, inputs=[_agent_panel["chat_state"]], outputs=_tune_outputs
+    )
+    _agent_panel["tune_go_img"].click(
+        _tune_jump_img, inputs=[_agent_panel["chat_state"]], outputs=_tune_outputs
+    )
+    _agent_panel["tune_go_more"].click(
+        lambda opened: (gr.update(visible=True), True),
+        inputs=[params_open],
+        outputs=[_agent_panel["params"], params_open],
+    )
+
     # —— A4-4：刷新后把本地「创作记忆」灌回左侧栏（只读 localStorage，不出网）——
     app.load(
         ui_memory_bootstrap,
@@ -4464,3 +4652,5 @@ with gr.Blocks(title="Image Studio") as app:
 
 if __name__ == "__main__":
     app.launch(inbrowser=True, show_error=True, theme=THEME, css=CUSTOM_CSS)
+
+

@@ -300,6 +300,10 @@ AGENT_CSS = """
 .ag-empty-s{font-size:14.5px;color:#6b86a0;margin-top:10px;line-height:1.6;
   max-width:440px;margin-left:auto;margin-right:auto}
 #agent_chat_col:has(#agent_empty) #agent_empty{padding-top:0!important;transform:translateY(-3vh)}
+/* v83-3（131 号）：hero 下方一行能力引导小字（606 宽自然换行） */
+.ag-caps{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;
+  color:#7d95a9;margin-top:8px}
+.ag-caps span{white-space:nowrap}
 #agent_empty .ag-empty{position:relative}
 #agent_empty .ag-empty::before{content:"";position:absolute;left:50%;top:-40px;
   width:520px;height:300px;transform:translateX(-50%);pointer-events:none;z-index:-1;
@@ -405,6 +409,30 @@ AGENT_CSS = """
   border-radius:8px;padding:6px 10px;margin-top:8px}
 #agent_chat_log .ag-plan-warn{font-size:12px;color:#a4611f;margin-top:6px}
 @media (max-width:900px){#agent_chat_log .ag-card{max-width:100%!important}}
+/* v83-2（130 号）：左栏「细节调试」清单 + 三个跳转按钮 */
+#agent_side{flex:0 0 248px!important;width:248px!important;min-width:248px!important}
+#agent_side .ag-tune{border:1px solid #e3eef8;border-radius:12px;padding:8px 10px;
+  background:#fbfdff;font-size:12.5px;display:flex;flex-direction:column;gap:6px}
+#agent_side .ag-tune-row{display:flex;gap:6px;align-items:baseline;min-width:0}
+#agent_side .ag-tune-k{color:#7d95a9;flex:0 0 auto}
+#agent_side .ag-tune-v{color:#22405a;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;min-width:0}
+#agent_side .ag-tune-empty{color:#8aa2b6;line-height:1.6;display:block}
+#agent_tune_title p{margin:14px 4px 2px!important;font-size:12px!important;
+  font-weight:700!important;color:#1E3A52!important}
+#agent_tune_row{gap:6px!important;flex-wrap:nowrap!important}
+#agent_side .ag-tune-btn{font-size:12px!important;padding:4px 8px!important;
+  min-height:0!important;height:30px!important;border-radius:9px!important;
+  background:#fff!important;border:1px solid #dbeafa!important;color:#35709c!important;
+  box-shadow:none!important;width:100%!important;white-space:nowrap!important}
+/* Gradio 按钮默认 min-width:160px，两个并排会顶出 248px 的左栏，这里放开 */
+#agent_tune_row .ag-tune-btn{min-width:0!important;flex-grow:1!important;
+  flex-basis:0!important;padding:4px 6px!important}
+#agent_side .ag-tune-btn:hover{background:#eef6fc!important;border-color:#b9d7ee!important}
+#agent_side .ag-tune-note p{font-size:11px;color:#95aabd;margin:0;line-height:1.5}
+#agent_side .ag-tune-divider{margin:2px 0 0!important}
+#agent_side .ag-tune-divider p{margin:0!important;font-size:11px!important;color:#e3eef8!important}
+@media (max-width:900px){#agent_side{display:none!important}}
 """
 
 SCENE_STYLE = "风格化"
@@ -1018,6 +1046,94 @@ def _render_plan_card(card) -> str:
         body.append(f'<div class="ag-plan-warn">{_esc(warning)}</div>')
 
     return '<div class="ag-card ag-plan">' + "".join(head) + "".join(body) + "</div>"
+
+
+# v83-2（130 号）：左栏「细节调试」清单 —— 只读展示本次创作的 6 个关键细节
+TUNE_SCENE_LABELS = {
+    "style": "风格化",
+    "compose": "合成",
+    "color": "调色",
+    "meme": "梗图",
+    "element": "元素",
+    "create": "自由创作",
+}
+TUNE_EMPTY = "聊一句、出了方案后，这里会出现能点着改的细节。"
+
+
+def _tune_text(value) -> str:
+    """把任意来源的值收成一行短文本（不转义，输出时统一过 _esc）。"""
+    if value is None or isinstance(value, (dict, list, tuple, set)):
+        return ""
+    return str(value).replace("**", "").strip()
+
+
+def render_tune_box(pending) -> str:
+    """把 chat_state 渲染成左栏「细节调试」清单（纯函数，坏数据一律降级为空态）。"""
+    try:
+        state = pending if isinstance(pending, dict) else {}
+        intent = state.get("intent") if isinstance(state.get("intent"), dict) else {}
+        rows = []
+
+        scene = str(intent.get("scenario") or "").strip()
+        if scene:
+            rows.append(("场景", TUNE_SCENE_LABELS.get(scene, scene)))
+
+        style = _tune_text(state.get("style")) or _tune_text(intent.get("style"))
+        if style:
+            rows.append(("风格", style))
+
+        count = 0
+        shots = state.get("shots")
+        if isinstance(shots, list):
+            count = len([row for row in shots if isinstance(row, dict)])
+        if not count:
+            try:
+                count = int(intent.get("shots") or 0)
+            except Exception:
+                count = 0
+        aspect = str(intent.get("aspect") or "").strip()
+        amount = " · ".join(part for part in (f"{count} 张" if count else "", aspect) if part)
+        if amount:
+            rows.append(("数量·画幅", amount))
+
+        hards = state.get("hards")
+        if isinstance(hards, (list, tuple)):
+            hard_text = "、".join(_tune_text(item) for item in hards if _tune_text(item))
+            if hard_text:
+                rows.append(("硬要求", hard_text))
+
+        caption = ""
+        if isinstance(shots, list):
+            for row in shots:
+                if isinstance(row, dict) and _tune_text(row.get("caption")):
+                    caption = _tune_text(row.get("caption"))
+                    break
+        if not caption:
+            lore = state.get("lore")
+            if isinstance(lore, dict):
+                captions = lore.get("captions")
+                if isinstance(captions, (list, tuple)) and captions:
+                    caption = _tune_text(captions[0])
+        if caption:
+            rows.append(("字幕", caption))
+
+        concept = state.get("concept") if isinstance(state.get("concept"), dict) else {}
+        title = _tune_text(concept.get("title"))
+        if title:
+            rows.append(("创意", title))
+
+        rows = rows[:6]
+        if not rows:
+            return f'<div class="ag-tune ag-tune-empty">{_esc(TUNE_EMPTY)}</div>'
+        body = "".join(
+            f'<div class="ag-tune-row"><span class="ag-tune-k">{_esc(key)}</span>'
+            f'<span class="ag-tune-v">{_esc(value)}</span></div>'
+            for key, value in rows
+        )
+        return f'<div class="ag-tune">{body}</div>'
+    except Exception:
+        return f'<div class="ag-tune ag-tune-empty">{_esc(TUNE_EMPTY)}</div>'
+
 
 
 def _produced_label(summary: dict) -> str:
@@ -2297,6 +2413,14 @@ def _shot_edit_reply(
 
 
 def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
+    """对话区入口（v83-2）：在原有 10 个输出后面追加左栏「细节调试」清单。"""
+    out = _on_chat_core(message, history, scene, mock_flag, chat_image_path, pending)
+    out = tuple(out)
+    # 第 5 个输出（下标 4）是 chat_state，清单始终跟着它走
+    return out + (render_tune_box(out[4] if len(out) > 4 else {}),)
+
+
+def _on_chat_core(message, history, scene, mock_flag, chat_image_path=None, pending=None):
     """对话区：解析意图 → 决定回话/出计划/回填表单（A4-2 六分支）。
 
     返回 10 个值：chatbot, chat_in, chat_go, chat_tune, chat_state, chat_empty,
@@ -2783,19 +2907,22 @@ def _on_go_with_memory(history, pending, memory):
         memory_now,
         gr.update(value=items),
         gr.update(visible=not items),
+        render_tune_box(state),
     )
 
 
 def _on_confirm(history, pending, memory):
     """98 号：打字确认的收尾——_on_chat 在 state 里打了 _confirm 才真的开跑，否则原样不动。
 
-    返回 8 个值：chatbot, chat_go, chat_tune, chat_state, 记忆库, 图墙, 空态提示, 记忆标题。
+    返回 9 个值：chatbot, chat_go, chat_tune, chat_state, 记忆库, 图墙, 空态提示, 记忆标题,
+    左栏细节清单（v83-2）。
     """
     data = dict(pending or {})
     if not data.pop("_confirm", False):
-        return (gr.update(),) * 8
+        return (gr.update(),) * 9
     go = _on_go_with_memory(history, data, memory)
-    return go + (gr.update(value=_memory_title(_memory_items(go[4]))),)
+    # go[7] 是细节清单，记忆标题要插在它前面（保持 outputs 顺序：…, memory_title, tune_box）
+    return go[:7] + (gr.update(value=_memory_title(_memory_items(go[4]))), go[7])
 
 
 # A5-1：三条体验脚本 —— 文案 / 内置示例图 / 开场白（点一下自动走完整次）
@@ -2816,9 +2943,9 @@ def _bind_guided(index: int):
 def _on_guided(index, history, scene, mock_flag, pending, memory):
     """A5-1 体验脚本：放示例图 → 开场白 → _on_chat 出计划 → _on_go_with_memory 直接出图。
 
-    返回 15 个值：chat_file, chat_in, chatbot, chat_go, chat_tune, chat_state, chat_empty,
+    返回 16 个值：chat_file, chat_in, chatbot, chat_go, chat_tune, chat_state, chat_empty,
     scenario_radio, style_dropdown, hard_group, goal_box,
-    memory_store, memory_list, memory_hint, memory_title。
+    memory_store, memory_list, memory_hint, memory_title, 左栏细节清单。
     """
     if not isinstance(index, int) or not 0 <= index < len(GUIDED_SCRIPTS):
         index = 0
@@ -2847,7 +2974,7 @@ def _on_guided(index, history, scene, mock_flag, pending, memory):
             gr.update(),
             dict(pending or {}),
             gr.update(visible=False),
-        ) + NO_FORM + (gr.update(), gr.update(), gr.update(), gr.update())
+        ) + NO_FORM + (gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
 
     chat = _on_chat(script["text"], past + [intro], scene, mock_flag, str(sample), pending)
 
@@ -2869,6 +2996,7 @@ def _on_guided(index, history, scene, mock_flag, pending, memory):
             gr.update(),
             gr.update(),
             gr.update(),
+            chat[10],
         )
 
     go = _on_go_with_memory(chat[0], chat[4], memory)
@@ -2888,6 +3016,7 @@ def _on_guided(index, history, scene, mock_flag, pending, memory):
         go[5],
         go[6],
         gr.update(value=_memory_title(_memory_items(go[4]))),
+        render_tune_box(go[3]),
     )
 
 
@@ -2900,6 +3029,7 @@ def _on_new_chat():
         gr.update(visible=False),
         gr.update(visible=False),
         "",
+        render_tune_box({}),
     )
 
 
@@ -2977,8 +3107,33 @@ def build_agent_tab(memory_store=None) -> dict:
     # A4-3：左列改成「空状态 → 对话流 → 输入行」，右列改默认关闭的抽屉
     # A4-4：最左侧加「创作记忆」栏（232px，窄屏隐藏）
     with gr.Row(elem_id="agent_row"):
-        with gr.Column(scale=0, min_width=232, elem_id="agent_side"):
+        with gr.Column(scale=0, min_width=248, elem_id="agent_side"):
             new_chat_btn = gr.Button("＋ 新对话", elem_id="agent_new", variant="primary")
+            # v83-2（130 号）：细节调试 —— 本次创作的只读清单 + 三个「点着去改」入口
+            gr.Markdown(
+                "细节调试",
+                elem_classes=["agent_side_title"],
+                elem_id="agent_tune_title",
+            )
+            tune_box = gr.HTML(render_tune_box({}), elem_id="agent_tune_box")
+            with gr.Row(elem_id="agent_tune_row"):
+                tune_go_style = gr.Button(
+                    "🎨 风格", size="sm", elem_id="tune_go_style",
+                    elem_classes=["ag-tune-btn"], scale=1,
+                )
+                tune_go_img = gr.Button(
+                    "🖼 原图", size="sm", elem_id="tune_go_img",
+                    elem_classes=["ag-tune-btn"], scale=1,
+                )
+            tune_go_more = gr.Button(
+                "🎛 更多微调", size="sm", elem_id="tune_go_more",
+                elem_classes=["ag-tune-btn"],
+            )
+            gr.Markdown(
+                "字幕 / 画幅 / 梗 直接跟助手说，比如「字幕改成…」",
+                elem_classes=["ag-tune-note"],
+            )
+            gr.Markdown("---", elem_classes=["ag-tune-divider"])
             memory_title = gr.Markdown("创作记忆", elem_classes=["agent_side_title"])
             # A4-5：Radio → Gallery（两列 88×88 缩略图墙，点击不弹大图）
             memory_list = gr.Gallery(
@@ -3001,6 +3156,13 @@ def build_agent_tab(memory_store=None) -> dict:
                     "<div class='ag-empty-icon'>✦</div>"
                     "<div class='ag-empty-t'>今天想创作点什么？</div>"
                     "<div class='ag-empty-s'>我是你的创作助手 —— 说说你的想法，我来挑场景、调参数、把图做出来。</div>"
+                    # v83-3（131 号）：能力引导一句小字，全站功能引导都收在助手里
+                    "<div class='ag-caps'>"
+                    "<span>✎ 说需求直接出图</span>"
+                    "<span>🎞 组图 / 字幕</span>"
+                    "<span>🌐 联网找梗</span>"
+                    "<span>🎛 不满意 → 左栏「细节调试」点着改</span>"
+                    "</div>"
                     "</div>"
                 )
                 with gr.Row(elem_id="agent_chips", elem_classes=["ag-chips"]):
@@ -3271,6 +3433,7 @@ def build_agent_tab(memory_store=None) -> dict:
         style_dropdown,
         hard_group,
         goal_box,
+        tune_box,
     ]
     # 98 号：打字确认——发完消息后接一步收尾；只有 _on_chat 打了 _confirm 标记才会真的开跑
     _confirm_inputs = [chatbot, chat_state, agent_memory_store]
@@ -3283,6 +3446,7 @@ def build_agent_tab(memory_store=None) -> dict:
         memory_list,
         memory_hint,
         memory_title,
+        tune_box,
     ]
     chat_send.click(_on_chat, inputs=_chat_inputs, outputs=_chat_outputs).then(
         _on_confirm, inputs=_confirm_inputs, outputs=_confirm_outputs
@@ -3307,6 +3471,7 @@ def build_agent_tab(memory_store=None) -> dict:
         memory_list,
         memory_hint,
         memory_title,
+        tune_box,
     ]
     for _idx, _chip in enumerate((chip1, chip2, chip3)):
         _chip.click(
@@ -3332,6 +3497,7 @@ def build_agent_tab(memory_store=None) -> dict:
             agent_memory_store,
             memory_list,
             memory_hint,
+            tune_box,
         ],
     ).then(
         lambda items: gr.update(value=_memory_title(items)),
@@ -3347,7 +3513,7 @@ def build_agent_tab(memory_store=None) -> dict:
     new_chat_btn.click(
         _on_new_chat,
         inputs=None,
-        outputs=[chatbot, chat_state, chat_empty, chat_go, chat_tune, chat_in],
+        outputs=[chatbot, chat_state, chat_empty, chat_go, chat_tune, chat_in, tune_box],
     ).then(lambda: gr.update(value=[]), outputs=[memory_list])
     memory_list.select(
         _on_pick_memory,
@@ -3390,6 +3556,11 @@ def build_agent_tab(memory_store=None) -> dict:
         "chat_tune": chat_tune,
         # A4-4：左侧「创作记忆」栏
         "new_chat": new_chat_btn,
+        # v83-2（130 号）：左栏「细节调试」
+        "tune_box": tune_box,
+        "tune_go_style": tune_go_style,
+        "tune_go_img": tune_go_img,
+        "tune_go_more": tune_go_more,
         "memory_list": memory_list,
         "memory_hint": memory_hint,
         "memory_store": agent_memory_store,
@@ -3417,4 +3588,11 @@ def build_agent_tab(memory_store=None) -> dict:
         "final": final_image,
         "compare": compare_image,
         "meta": meta_md,
+        # v83-3（131 号）：悬浮小窗「发过去」要复用与 chat_send 完全相同的发送链
+        "send_fn": _on_chat,
+        "send_inputs": _chat_inputs,
+        "send_outputs": _chat_outputs,
+        "confirm_fn": _on_confirm,
+        "confirm_inputs": _confirm_inputs,
+        "confirm_outputs": _confirm_outputs,
     }

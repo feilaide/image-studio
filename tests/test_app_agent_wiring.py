@@ -69,6 +69,15 @@ class WiringTest(unittest.TestCase):
         self.assertIn("#agent_send", self.source)
         self.assertNotIn("__studioDeskOpen", self.source)
 
+    def test_manual_and_float_bindings(self):
+        # 129：顶栏「🛠 手动调试」进创作工坊 ① 准备；右下角悬浮球开「悬浮助手小窗」（131 起）
+        self.assertIn('elem_id="agent_manual"', self.source)
+        self.assertIn("outputs=[main_tabs, view_switcher, studio_steps]", self.source)
+        self.assertIn('elem_id="agent_float"', self.source)
+        self.assertIn("agent_float.click(", self.source)
+        self.assertIn("float_home.click(", self.source)
+        self.assertIn('gr.update(elem_classes=["show-agent"])', self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

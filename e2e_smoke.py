@@ -6,17 +6,20 @@
     py e2e_smoke.py --url http://127.0.0.1:7865/
     py e2e_smoke.py --shots out_dir # 额外保存关键截图
 
-v82（124 号）：首屏就是创作助手（主区第一个 Tab 内嵌面板），不再有浮层 / 命令条 / 快捷入口。
+v83-1（129 号）：首屏是「创作助手独立门户」——全局侧栏移出屏幕、面板铺满；手动三模块从顶栏「🛠 手动调试」进，
+手动页 / 资产库右下角有悬浮球「✦ 创作助手」。
+v83-2（130 号）：助手左栏「细节调试」列出本次创作细节，三个按钮分别跳风格渲染 / 带原图 / 开手动微调抽屉。
+v83-3（131 号）：悬浮球升级成小窗（问一句带回助手 / 回到创作助手）。
 
 检查项（任意一项 FAIL 则退出码 1）：
-    1. 打开即见 #agent_desk（在主区里、宽 ≥ 900），空态含「今天想创作点什么」，chips 恰好 3 个
-    2. DOM 里没有 #agent_fab / #agent_zoom / #agent_close / .quick_start_row
-    3. 侧栏 .module-nav.active 是 nav-agent（文案「创作助手」）
-    4. 侧栏三个模块入口切换正确，点回 .nav-agent 回到创作助手且面板仍可见
-    5. 3 个资产库入口切换正确，点 .nav-agent 后资产库退场
-    6. ⚙ 打开 / 关闭右侧参数抽屉
-    7. 全程：无 pageerror、无横向溢出、无断图；首屏无整页纵向滚动
-    8. 606×695 视口：无横向溢出、面板仍可见
+    1. 1440×900 首屏：全局侧栏不可见、#agent_desk 宽 ≥ 1300、无整页滚动/横向溢出、悬浮球不可见、🛠 可见、三张建议卡一行、hero 四段能力小字
+    2. 左栏「细节调试」：标题 / 空态 / 三个跳转按钮；🎛 开抽屉并可关；🎨 跳风格渲染页（侧栏与球回来）
+    3. 点悬浮球 → 小窗打开 → 「回到创作助手」回首页（侧栏隐藏、球与小窗都消失）
+    4. 点 🛠 手动调试 → 创作工坊 / 侧栏回来 / .adv-bar 可见 / 悬浮球出现 / nav-studio 高亮
+    5. 手动页：球开窗 → ✕ 收起 → 再开 → 回助手；风格渲染页 / 「← 回到创作助手」同理
+    6. 资产库（风格库）→ 小窗 → 回助手且资产库视图退场
+    7. 606×695：无横向溢出、面板可见；手动页里球可见、小窗可打开且不溢出
+    8. 全程无 pageerror、无断图
 """
 import argparse
 import os
@@ -35,48 +38,64 @@ def _parse_args():
 
 GEO_JS = """() => {
   const q = s => document.querySelector(s);
-  const vis = el => !!el && (el.offsetWidth > 0 || el.offsetHeight > 0);
+  const vis = el => { if (!el) return false; const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return !!(r.width || r.height) && cs.display !== 'none' && cs.visibility !== 'hidden'
+      && r.right > 0 && r.left < window.innerWidth; };
   const r = el => { if (!el) return null; const b = el.getBoundingClientRect();
-    return {x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height),
-            cx: Math.round(b.x + b.width / 2)}; };
+    return {x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height)}; };
   const nav = q('.module-nav.active');
   const tab = q('#main_tabs [role=tab][aria-selected=true]');
+  const chips = Array.from(document.querySelectorAll('#agent_chips button')).map(b => {
+    const rect = b.getBoundingClientRect();
+    return {x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height)};
+  });
   return {
     docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     docScrollH: document.documentElement.scrollHeight,
     innerH: window.innerHeight,
+    sidebar: vis(q('.sidebar')),
     desk: r(q('#agent_desk')), deskVis: vis(q('#agent_desk')),
-    chips: Array.from(document.querySelectorAll('#agent_chips button')).map(b => b.innerText.trim()),
+    floatVis: vis(q('#agent_float')), manualVis: vis(q('#agent_manual')),
+    advBar: Array.from(document.querySelectorAll('.adv-bar')).some(el => vis(el)),
+    styleBrowser: vis(q('#style_browser_view')),
+    chips,
     empty: (q('#agent_empty') ? q('#agent_empty').innerText : ''),
     activeNav: nav ? nav.innerText.trim() : '',
-    activeNavCls: nav ? nav.className : '',
     activeTab: tab ? tab.innerText.trim() : '',
-    hasFab: !!q('#agent_fab'), hasZoom: !!q('#agent_zoom'), hasClose: !!q('#agent_close'),
-    hasQuick: !!q('.quick_start_row'),
+    hasFab: !!q('#agent_fab'), hasQuick: !!q('.quick_start_row'),
+    tuneTitle: (q('#agent_tune_title') ? q('#agent_tune_title').innerText.trim() : ''),
+    tuneBox: (q('#agent_tune_box') ? q('#agent_tune_box').innerText.trim() : ''),
+    tuneVisible: vis(q('#agent_tune_box')),
+    tuneBtns: ['#tune_go_style', '#tune_go_img', '#tune_go_more'].map(s => vis(q(s))),
+    tuneRows: document.querySelectorAll('#agent_tune_box .ag-tune-row').length,
     paramsVis: vis(q('#agent_params')),
-    brokenImgs: Array.from(document.querySelectorAll('img')).filter(i => vis(i) && i.complete && i.naturalWidth === 0).length,
-    viewCls: (q('#view_switcher') || {}).className || '',
+    floatPanel: vis(q('#agent_float_panel')),
+    floatPanelRect: r(q('#agent_float_panel')),
+    capsVis: vis(q('.ag-caps')),
+    capsText: (q('.ag-caps') ? q('.ag-caps').innerText.replace(/\\s+/g, ' ').trim() : ''),
+    capsCount: document.querySelectorAll('.ag-caps span').length,
+    chatInput: (q('#agent_chat_in textarea') ? q('#agent_chat_in textarea').value : ''),
+    brokenImgs: Array.from(document.querySelectorAll('img')).filter(i => {
+      const rect = i.getBoundingClientRect();
+      return (rect.width || rect.height) && i.complete && i.naturalWidth === 0;
+    }).length,
   };
 }"""
 
 
-def wait_view(pg, cls, present=True, timeout=8000):
-    """等 #view_switcher 的 class 出现/消失（Gradio 更新有延迟，固定 sleep 不稳）。"""
-    expr = ("(c) => ((document.querySelector('#view_switcher')||{}).className||'').includes(c)"
-            if present else
-            "(c) => !((document.querySelector('#view_switcher')||{}).className||'').includes(c)")
-    try:
-        pg.wait_for_function(expr, arg=cls, timeout=timeout)
-    except Exception:
-        pass
-
-
-def wait_tab(pg, name, timeout=8000):
-    """等主区选中的 Tab 变成 name。"""
+def wait_tab(pg, name, timeout=10000):
     expr = ("(n) => { const t = document.querySelector('#main_tabs [role=tab][aria-selected=true]');"
             " return !!t && t.innerText.trim() === n; }")
     try:
         pg.wait_for_function(expr, arg=name, timeout=timeout)
+    except Exception:
+        pass
+
+
+def wait_flag(pg, expr, timeout=10000):
+    try:
+        pg.wait_for_function(expr, timeout=timeout)
     except Exception:
         pass
 
@@ -102,84 +121,225 @@ def main():
         pg.wait_for_timeout(3000)
 
         first = pg.evaluate(GEO_JS)
-        if shots:
-            pg.screenshot(path=os.path.join(shots, "01_home_agent.png"))
         desk = first["desk"] or {}
-        check("首屏 #agent_desk 可见且在主区", first["deskVis"] and desk.get("x", 0) >= 290, str(desk))
-        check("面板宽度 ≥ 900", desk.get("w", 0) >= 900, str(desk))
-        check("空态文案 + 3 条 chips",
-              "今天想创作点什么" in first["empty"] and len(first["chips"]) == 3,
-              str(first["chips"]))
-        check("侧栏默认高亮创作助手",
-              first["activeNav"] == "创作助手" and "nav-agent" in first["activeNavCls"],
-              first["activeNav"] + " / " + first["activeNavCls"])
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "01_portal.png"))
+        check("首屏全局侧栏隐藏", not first["sidebar"], "sidebar=%s" % first["sidebar"])
+        check("首屏 #agent_desk 宽 ≥ 1300", first["deskVis"] and desk.get("w", 0) >= 1300, str(desk))
         check("首屏无整页纵向滚动", first["docScrollH"] <= first["innerH"] + 2,
               "scrollH=%s innerH=%s" % (first["docScrollH"], first["innerH"]))
         check("首屏无横向溢出", first["docOverflow"] == 0, "overflow=%s" % first["docOverflow"])
-        check("旧入口已删（fab/zoom/close/quick）",
-              not (first["hasFab"] or first["hasZoom"] or first["hasClose"] or first["hasQuick"]),
-              str({k: first[k] for k in ("hasFab", "hasZoom", "hasClose", "hasQuick")}))
+        check("首屏悬浮球隐藏", not first["floatVis"], "float=%s" % first["floatVis"])
+        check("首屏 🛠 手动调试可见", first["manualVis"], "manual=%s" % first["manualVis"])
+        rows = {(c["y"]) for c in first["chips"]}
+        widths = {c["w"] for c in first["chips"]}
+        check("三张建议卡仍一行等宽",
+              len(first["chips"]) == 3 and len(rows) == 1 and len(widths) == 1,
+              "chips=%s" % first["chips"])
+        check("空态文案在", "今天想创作点什么" in first["empty"], first["empty"][:30])
+        check("hero 能力小字（四段）", first["capsVis"] and first["capsCount"] == 4,
+              "caps=%s n=%s" % (first["capsVis"], first["capsCount"]))
+        check("能力小字含细节调试引导", "细节调试" in first["capsText"], first["capsText"][:40])
 
-        # 侧栏三大模块 → 回到创作助手
-        for sel, tab in ((".nav-color", "智能调色"), (".nav-style", "风格渲染"), (".nav-studio", "创作工坊")):
-            pg.click(sel)
-            wait_tab(pg, tab)
-            pg.wait_for_timeout(400)
-            cur = pg.evaluate(GEO_JS)
-            check("模块入口 → %s" % tab,
-                  cur["activeTab"] == tab and tab in cur["activeNav"],
-                  "%s / %s" % (cur["activeTab"], cur["activeNav"]))
-        pg.click(".nav-agent")
-        wait_tab(pg, "创作助手")
+        # 1b) 左栏「细节调试」清单 + 三个按项跳转
+        check("左栏细节调试标题", first["tuneTitle"] == "细节调试", first["tuneTitle"])
+        check("细节清单空态可见", first["tuneVisible"] and "出了方案后" in first["tuneBox"],
+              first["tuneBox"][:30])
+        check("三个跳转按钮可见", all(first["tuneBtns"]), str(first["tuneBtns"]))
+        pg.click("#tune_go_more")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_params');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        pg.wait_for_timeout(500)
+        check("🎛 更多微调 → 打开参数抽屉", pg.evaluate(GEO_JS)["paramsVis"], "params")
+        pg.click("#agent_params_close")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_params');"
+                       " return !p || !(p.offsetWidth || p.offsetHeight); }")
+        check("参数抽屉可关闭", not pg.evaluate(GEO_JS)["paramsVis"], "params")
+        pg.click("#tune_go_style")
+        wait_tab(pg, "风格渲染")
+        pg.wait_for_timeout(900)
+        jump = pg.evaluate(GEO_JS)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "01b_tune_jump_style.png"))
+        check("🎨 风格 → 跳风格渲染页", jump["activeTab"] == "风格渲染", jump["activeTab"])
+        check("🎨 风格 → 侧栏与悬浮球回来", jump["sidebar"] and jump["floatVis"],
+              "sidebar=%s float=%s" % (jump["sidebar"], jump["floatVis"]))
+        pg.click("#agent_float")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
         pg.wait_for_timeout(400)
-        back = pg.evaluate(GEO_JS)
-        check("点回创作助手且面板可见",
-              back["activeTab"] == "创作助手" and back["deskVis"],
-              "%s / %s" % (back["activeTab"], back["deskVis"]))
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "01c_float_panel.png"))
+        panel = pg.evaluate(GEO_JS)
+        check("点球 → 悬浮小窗打开", panel["floatPanel"], str(panel["floatPanelRect"]))
+        check("小窗不盖住主输入区", panel["floatPanelRect"]["w"] <= 360,
+              str(panel["floatPanelRect"]))
+        pg.click("#agent_float_home")
+        wait_tab(pg, "创作助手")
+        pg.wait_for_timeout(800)
+        back_tune = pg.evaluate(GEO_JS)
+        check("小窗「回到创作助手」→ 回助手",
+              back_tune["deskVis"] and not back_tune["sidebar"] and not back_tune["floatPanel"],
+              "desk=%s sb=%s panel=%s" % (back_tune["deskVis"], back_tune["sidebar"],
+                                          back_tune["floatPanel"]))
+        check("回助手后清单仍是空态",
+              back_tune["tuneVisible"] and "出了方案后" in back_tune["tuneBox"],
+              back_tune["tuneBox"][:30])
 
-        # 3 个资产库 + 返回
+        # 2) 🛠 手动调试
+        pg.click("#agent_manual")
+        wait_tab(pg, "创作工坊")
+        wait_flag(pg, "() => Array.from(document.querySelectorAll('.adv-bar'))"
+                       ".some(b => b.offsetWidth || b.offsetHeight)")
+        wait_flag(pg, "() => !!document.querySelector('.module-nav.active')")
+        pg.wait_for_timeout(700)
+        manual = pg.evaluate(GEO_JS)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "02_manual_studio.png"))
+        check("🛠 → 创作工坊", manual["activeTab"] == "创作工坊", manual["activeTab"])
+        check("🛠 → 侧栏回来", manual["sidebar"], "sidebar=%s" % manual["sidebar"])
+        check("🛠 → 侧栏高亮创作工坊", "创作工坊" in manual["activeNav"], manual["activeNav"])
+        check("🛠 → 高级模式条可见", manual["advBar"], "adv=%s" % manual["advBar"])
+        check("🛠 → 悬浮球出现", manual["floatVis"], "float=%s" % manual["floatVis"])
+
+        # 3) 悬浮球：开窗 → ✕ 收起 → 再开 → 「回到创作助手」
+        pg.click("#agent_float")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        pg.wait_for_timeout(400)
+        check("手动页点球 → 小窗打开", pg.evaluate(GEO_JS)["floatPanel"], "panel")
+        pg.click("#agent_float_close")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !p || !(p.offsetWidth || p.offsetHeight); }")
+        check("小窗 ✕ 收起", not pg.evaluate(GEO_JS)["floatPanel"], "panel")
+        pg.click("#agent_float")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        pg.wait_for_timeout(300)
+        check("再点球 → 小窗又打开", pg.evaluate(GEO_JS)["floatPanel"], "panel")
+        pg.click("#agent_float_home")
+        wait_tab(pg, "创作助手")
+        wait_flag(pg, "() => { const d = document.querySelector('#agent_desk');"
+                       " return !!d && d.getBoundingClientRect().width > 0; }")
+        pg.wait_for_timeout(600)
+        back = pg.evaluate(GEO_JS)
+        check("小窗 → 回助手（面板可见）", back["deskVis"], "deskVis=%s" % back["deskVis"])
+        check("小窗 → 侧栏又隐藏", not back["sidebar"], "sidebar=%s" % back["sidebar"])
+        check("小窗 → 球与小窗都隐藏",
+              not back["floatVis"] and not back["floatPanel"],
+              "float=%s panel=%s" % (back["floatVis"], back["floatPanel"]))
+
+        # 4) 再从 🛠 进手动页，侧栏「风格渲染」→ 球 → 回助手
+        pg.click("#agent_manual")
+        wait_tab(pg, "创作工坊")
+        pg.wait_for_timeout(700)
+        pg.click(".nav-style")
+        wait_tab(pg, "风格渲染")
+        pg.wait_for_timeout(900)
+        style_page = pg.evaluate(GEO_JS)
+        check("风格渲染页悬浮球可见", style_page["floatVis"], "float=%s" % style_page["floatVis"])
+        pg.click("#agent_float")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        pg.wait_for_timeout(300)
+        check("风格渲染页点球 → 小窗打开", pg.evaluate(GEO_JS)["floatPanel"], "panel")
+        # 空输入点「发过去 →」：走同一条发送链（_on_chat 对空串原样返回，不出网不落文件）
+        pg.click("#agent_float_send")
+        wait_tab(pg, "创作助手")
+        pg.wait_for_timeout(900)
+        sent = pg.evaluate(GEO_JS)
+        check("小窗「发过去」→ 回助手且小窗收起",
+              sent["deskVis"] and not sent["floatPanel"] and not sent["sidebar"],
+              "desk=%s panel=%s sb=%s" % (sent["deskVis"], sent["floatPanel"], sent["sidebar"]))
+        check("空输入不乱发消息", sent["chatInput"] == "", repr(sent["chatInput"])[:40])
+
+        # 5) 进手动页 →「← 回到创作助手」
+        pg.click("#agent_manual")
+        wait_tab(pg, "创作工坊")
+        pg.wait_for_timeout(700)
+        pg.click(".nav-color")
+        wait_tab(pg, "智能调色")
+        pg.wait_for_timeout(900)
+        check("智能调色页悬浮球可见", pg.evaluate(GEO_JS)["floatVis"], "float")
+        pg.evaluate("""() => { const b = Array.from(document.querySelectorAll('.back-to-agent'))
+            .find(x => x.offsetWidth); if (b) b.click(); }""")
+        wait_tab(pg, "创作助手")
+        pg.wait_for_timeout(700)
+        adv_back = pg.evaluate(GEO_JS)
+        check("手动页 ← 回到创作助手", adv_back["deskVis"], "deskVis=%s" % adv_back["deskVis"])
+        check("手动页返回后侧栏隐藏", not adv_back["sidebar"], "sidebar=%s" % adv_back["sidebar"])
+
+        # 6) 进手动页 → 资产库 → 球 → 回助手
+        pg.click("#agent_manual")
+        wait_tab(pg, "创作工坊")
+        pg.wait_for_timeout(700)
+        pg.click(".nav-style")
+        wait_tab(pg, "风格渲染")
+        pg.wait_for_timeout(700)
         navs = pg.query_selector_all(".sidebar-nav")
         check("3 个资产库入口", len(navs) == 3, str(len(navs)))
-        for i, (cls, name) in enumerate((("show-style", "风格库"), ("show-elem", "元素角色库"), ("show-works", "作品库"))):
-            pg.query_selector_all(".sidebar-nav")[i].click()
-            wait_view(pg, cls)
-            pg.wait_for_timeout(300)
-            sw = pg.evaluate(GEO_JS)["viewCls"]
-            check("资产库 → %s" % name, cls in sw, sw[-40:])
-        pg.click(".nav-agent")
+        navs[0].click()
+        wait_flag(pg, "() => { const v = document.querySelector('#style_browser_view');"
+                       " return !!v && (v.offsetWidth || v.offsetHeight); }")
+        pg.wait_for_timeout(600)
+        lib = pg.evaluate(GEO_JS)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "03_library.png"))
+        check("资产库（风格库）打开", lib["styleBrowser"], "styleBrowser=%s" % lib["styleBrowser"])
+        check("资产库悬浮球可见", lib["floatVis"], "float=%s" % lib["floatVis"])
+        pg.click("#agent_float")
+        wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
+                       " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        pg.wait_for_timeout(300)
+        check("资产库点球 → 小窗打开", pg.evaluate(GEO_JS)["floatPanel"], "panel")
+        pg.click("#agent_float_home")
         wait_tab(pg, "创作助手")
-        for cls in ("show-style", "show-elem", "show-works"):
-            wait_view(pg, cls, present=False)
-        sw = pg.evaluate(GEO_JS)["viewCls"]
-        check("点回创作助手后资产库退场",
-              not any(c in sw for c in ("show-style", "show-elem", "show-works")), sw[-40:])
-
-        # ⚙ 抽屉
-        pg.click("#agent_params_toggle")
-        pg.wait_for_timeout(800)
-        opened = pg.evaluate(GEO_JS)
+        wait_flag(pg, "() => { const v = document.querySelector('#style_browser_view');"
+                       " return !v || !(v.offsetWidth || v.offsetHeight); }")
+        pg.wait_for_timeout(600)
+        lib_back = pg.evaluate(GEO_JS)
         if shots:
-            pg.screenshot(path=os.path.join(shots, "02_params.png"))
-        check("⚙ 打开参数抽屉", opened["paramsVis"], str(opened["paramsVis"]))
-        pg.click("#agent_params_close")
-        pg.wait_for_timeout(800)
-        check("参数抽屉可关闭", not pg.evaluate(GEO_JS)["paramsVis"])
+            pg.screenshot(path=os.path.join(shots, "04_back_from_lib.png"))
+        check("资产库经小窗回助手", lib_back["deskVis"], "deskVis=%s" % lib_back["deskVis"])
+        check("资产库视图退场", not lib_back["styleBrowser"], "styleBrowser=%s" % lib_back["styleBrowser"])
 
+        # 8) 全程
         last = pg.evaluate(GEO_JS)
-        if shots:
-            pg.screenshot(path=os.path.join(shots, "03_end.png"))
         check("全程无横向溢出", last["docOverflow"] == 0, "overflow=%s" % last["docOverflow"])
         check("全程无断图", last["brokenImgs"] == 0, "broken=%s" % last["brokenImgs"])
         check("全程无 pageerror", len(errors) == 0, "; ".join(errors[:3]))
 
-        # 窄屏
-        pg.set_viewport_size({"width": 606, "height": 695})
-        pg.wait_for_timeout(1200)
-        small = pg.evaluate(GEO_JS)
+        # 7) 606×695
+        narrow = ctx.new_page()
+        narrow.set_viewport_size({"width": 606, "height": 695})
+        narrow.goto(args.url, wait_until="domcontentloaded")
+        narrow.wait_for_selector("#agent_desk", timeout=30000)
+        narrow.wait_for_timeout(2600)
+        small = narrow.evaluate(GEO_JS)
         if shots:
-            pg.screenshot(path=os.path.join(shots, "04_narrow.png"))
-        check("606×695 无横向溢出", small["docOverflow"] == 0, "overflow=%s" % small["docOverflow"])
-        check("606×695 面板仍可见", small["deskVis"], str(small["desk"]))
+            narrow.screenshot(path=os.path.join(shots, "05_narrow.png"))
+        check("606 无横向溢出", small["docOverflow"] == 0, "overflow=%s" % small["docOverflow"])
+        check("606 面板可见", small["deskVis"], str(small["desk"]))
+        check("606 左栏细节调试隐藏", not small["tuneVisible"], "tune=%s" % small["tuneVisible"])
+        narrow.click("#agent_manual")
+        wait_tab(narrow, "创作工坊")
+        narrow.wait_for_timeout(900)
+        small_manual = narrow.evaluate(GEO_JS)
+        if shots:
+            narrow.screenshot(path=os.path.join(shots, "06_narrow_manual.png"))
+        check("606 手动页悬浮球可见", small_manual["floatVis"], "float=%s" % small_manual["floatVis"])
+        check("606 手动页无横向溢出", small_manual["docOverflow"] == 0,
+              "overflow=%s" % small_manual["docOverflow"])
+        narrow.click("#agent_float")
+        wait_flag(narrow, "() => { const p = document.querySelector('#agent_float_panel');"
+                          " return !!p && (p.offsetWidth || p.offsetHeight); }")
+        narrow.wait_for_timeout(600)
+        small_panel = narrow.evaluate(GEO_JS)
+        if shots:
+            narrow.screenshot(path=os.path.join(shots, "07_narrow_float.png"))
+        check("606 手动页小窗可打开", small_panel["floatPanel"], str(small_panel["floatPanelRect"]))
+        check("606 小窗无横向溢出", small_panel["docOverflow"] == 0,
+              "overflow=%s" % small_panel["docOverflow"])
         br.close()
 
     bad = 0
