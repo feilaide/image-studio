@@ -22,10 +22,10 @@ class TestLayoutV60(unittest.TestCase):
         self.assertIn("outputs=[meme_prompt_full, meme_status]", SRC)
 
     def test_loading_buttons(self):
-        self.assertEqual(SRC.count('"⏳ 生成中…"'), 3)
-        self.assertEqual(SRC.count('trigger_mode="once"'), 3)
-        for label in ('"🎨 开始生成"', '"🖼️ 生成角色定妆图"',
-                      '"✨ 整体生成总提示词（多图多模态）"'):
+        # 132：设计区两个生成按钮已删，只剩风格渲染 + 生成总提示词
+        self.assertEqual(SRC.count('"⏳ 生成中…"'), 2)
+        self.assertEqual(SRC.count('trigger_mode="once"'), 2)
+        for label in ('"🎨 开始生成"', '"✨ 生成总提示词"'):
             self.assertIn(label, SRC)
 
     def test_message_prefixes(self):

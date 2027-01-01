@@ -119,33 +119,20 @@ class TestDesignGen(unittest.TestCase):
 
 class TestThinWrappers(unittest.TestCase):
 
-    def test_kind_passed(self):
-        for fn, kind in ((app._role_ai_prompt, "role"), (app._scene_ai_prompt, "scene"),
-                         (app._elem_ai_prompt, "elem")):
-            with mock.patch.object(app, "_design_ai_prompt", return_value="x") as m:
-                fn(None, "idea", "extra")
-            self.assertEqual(m.call_args.args[0], kind)
+    def test_zone_wrappers_gone(self):
+        # 132：三个设计区的薄包装随 UI 一起删了，只剩统一的 _design_ai_prompt
+        for n in ("_role_ai_prompt", "_scene_ai_prompt", "_elem_ai_prompt"):
+            self.assertFalse(hasattr(app, n), n)
 
 
-class TestDesignUiStructure(unittest.TestCase):
+class TestDesignUiGone(unittest.TestCase):
 
-    def test_new_widgets_present(self):
+    def test_design_widgets_gone(self):
+        # 132：② 设计页整页删除（角色 / 场景 / 梗元素三套 rd_/sd_/ed_ 控件）
         for prefix in ("rd", "sd", "ed"):
             for suffix in ("_refs", "_idea", "_extra", "_ai_prompt", "_prompt",
                            "_revise", "_revise_btn", "_ratio", "_gen_btn", "_save_name"):
-                self.assertTrue(hasattr(app, f"{prefix}{suffix}"), f"{prefix}{suffix}")
-
-    def test_only_one_editable_prompt_box_per_zone(self):
-        import inspect
-        src = inspect.getsource(app)
-        # 三个终版框统一文案，旧的「生成提示词」标签已不存在
-        self.assertEqual(src.count('label="终版提示词（可手动编辑）"'), 3)
-        self.assertNotIn('label="生成提示词"', src)
-
-    def test_ratio_choices(self):
-        self.assertEqual(app.rd_ratio.value, "1536x2048")
-        self.assertEqual(app.sd_ratio.value, "2048x1152")
-        self.assertEqual(app.ed_ratio.value, "2048x2048")
+                self.assertFalse(hasattr(app, f"{prefix}{suffix}"), f"{prefix}{suffix}")
 
     def test_no_pricing_text(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")

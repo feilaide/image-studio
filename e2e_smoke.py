@@ -10,16 +10,20 @@ v83-1（129 号）：首屏是「创作助手独立门户」——全局侧栏�
 手动页 / 资产库右下角有悬浮球「✦ 创作助手」。
 v83-2（130 号）：助手左栏「细节调试」列出本次创作细节，三个按钮分别跳风格渲染 / 带原图 / 开手动微调抽屉。
 v83-3（131 号）：悬浮球升级成小窗（问一句带回助手 / 回到创作助手）。
+132 号：创作工坊 = 单页「手动合成」（无 4 步子 Tab）；风格渲染只剩主链路 + 一个折叠的「新建风格」。
 
 检查项（任意一项 FAIL 则退出码 1）：
     1. 1440×900 首屏：全局侧栏不可见、#agent_desk 宽 ≥ 1300、无整页滚动/横向溢出、悬浮球不可见、🛠 可见、三张建议卡一行、hero 四段能力小字
     2. 左栏「细节调试」：标题 / 空态 / 三个跳转按钮；🎛 开抽屉并可关；🎨 跳风格渲染页（侧栏与球回来）
     3. 点悬浮球 → 小窗打开 → 「回到创作助手」回首页（侧栏隐藏、球与小窗都消失）
     4. 点 🛠 手动调试 → 创作工坊 / 侧栏回来 / .adv-bar 可见 / 悬浮球出现 / nav-studio 高亮
-    5. 手动页：球开窗 → ✕ 收起 → 再开 → 回助手；风格渲染页 / 「← 回到创作助手」同理
-    6. 资产库（风格库）→ 小窗 → 回助手且资产库视图退场
-    7. 606×695：无横向溢出、面板可见；手动页里球可见、小窗可打开且不溢出
-    8. 全程无 pageerror、无断图
+    5. 创作工坊单页：无子 Tab；左列输入、右列结果都在；无横向溢出
+    6. 手动页：球开窗 → ✕ 收起 → 再开 → 回助手；风格渲染页 / 「← 回到创作助手」同理
+    7. 风格渲染页：主链路在、正文无「结果反哺 / 子风格」
+    8. 智能调色页：开始处理 / 一键 AI 自动调色 / 保存图片 都在
+    9. 资产库（风格库）→ 小窗 → 回助手且资产库视图退场
+   10. 606×695：无横向溢出、面板可见；手动页里球可见、小窗可打开且不溢出
+   11. 全程无 pageerror、无断图
 """
 import argparse
 import os
@@ -80,6 +84,32 @@ GEO_JS = """() => {
       const rect = i.getBoundingClientRect();
       return (rect.width || rect.height) && i.complete && i.naturalWidth === 0;
     }).length,
+  };
+}"""
+
+
+PAGE_JS = """() => {
+  const vis = el => { if (!el) return false; const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return !!(r.width || r.height) && cs.display !== 'none' && cs.visibility !== 'hidden'
+      && r.right > 0 && r.left < window.innerWidth; };
+  const r = el => { if (!el) return null; const b = el.getBoundingClientRect();
+    return {x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width),
+            h: Math.round(b.height), bottom: Math.round(b.bottom)}; };
+  const ids = {};
+  ['studio_role', 'studio_scene_img', 'studio_scene_text', 'studio_elems', 'studio_style',
+   'studio_provider', 'studio_extra', 'studio_prompt_btn', 'studio_preview_btn',
+   'studio_preview_img', 'studio_save_btn', 'studio_send_btn'
+  ].forEach(i => ids[i] = vis(document.querySelector('#' + i)));
+  return {
+    ids,
+    text: document.body.innerText,
+    stepTabs: document.querySelectorAll('#studio_steps, [id^="step_"]').length,
+    tabCount: document.querySelectorAll('#main_tabs [role=tab]').length,
+    promptBtnBottom: (r(document.querySelector('#studio_prompt_btn')) || {}).bottom || 0,
+    previewRect: r(document.querySelector('#studio_preview_img')),
+    innerH: window.innerHeight,
+    docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
 }"""
 
@@ -202,6 +232,27 @@ def main():
         check("🛠 → 高级模式条可见", manual["advBar"], "adv=%s" % manual["advBar"])
         check("🛠 → 悬浮球出现", manual["floatVis"], "float=%s" % manual["floatVis"])
 
+        # 2b) 132：创作工坊 = 单页「手动合成」（左输入 / 右结果，无 4 步子 Tab）
+        studio = pg.evaluate(PAGE_JS)
+        left_keys = ("studio_role", "studio_scene_text", "studio_elems", "studio_style",
+                     "studio_provider", "studio_extra", "studio_prompt_btn")
+        right_keys = ("studio_preview_btn", "studio_preview_img", "studio_save_btn", "studio_send_btn")
+        check("创作工坊无 4 步子 Tab",
+              studio["stepTabs"] == 0 and studio["tabCount"] == 4,
+              "stepTabs=%s tabs=%s" % (studio["stepTabs"], studio["tabCount"]))
+        check("创作工坊左列输入可见", all(studio["ids"][k] for k in left_keys),
+              str({k: studio["ids"][k] for k in left_keys}))
+        check("创作工坊右列结果可见", all(studio["ids"][k] for k in right_keys),
+              str({k: studio["ids"][k] for k in right_keys}))
+        check("创作工坊生成总提示词在一屏内",
+              studio["promptBtnBottom"] <= studio["innerH"] + 4,
+              "bottom=%s innerH=%s" % (studio["promptBtnBottom"], studio["innerH"]))
+        check("创作工坊单页无横向溢出", studio["docOverflow"] == 0,
+              "overflow=%s" % studio["docOverflow"])
+        check("创作工坊正文无向导字样",
+              not any(t in studio["text"] for t in ("① 准备", "② 设计", "③ 合成", "④ 成品", "进入设计")),
+              studio["text"][:80])
+
         # 3) 悬浮球：开窗 → ✕ 收起 → 再开 → 「回到创作助手」
         pg.click("#agent_float")
         wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
@@ -238,6 +289,17 @@ def main():
         pg.wait_for_timeout(900)
         style_page = pg.evaluate(GEO_JS)
         check("风格渲染页悬浮球可见", style_page["floatVis"], "float=%s" % style_page["floatVis"])
+        style_txt = pg.evaluate(PAGE_JS)
+        check("风格渲染页主链路在",
+              all(w in style_txt["text"] for w in ("上传图片", "选择风格", "🎨 开始生成", "💾 保存图片")),
+              style_txt["text"][:120])
+        check("风格渲染页只有一个「新建风格」折叠",
+              "新建风格（保存到风格库）" in style_txt["text"]
+              and "我的风格创作" not in style_txt["text"],
+              style_txt["text"][:120])
+        check("风格渲染页无「结果反哺 / 子风格」",
+              "结果反哺" not in style_txt["text"] and "子风格" not in style_txt["text"],
+              style_txt["text"][:120])
         pg.click("#agent_float")
         wait_flag(pg, "() => { const p = document.querySelector('#agent_float_panel');"
                        " return !!p && (p.offsetWidth || p.offsetHeight); }")
@@ -261,6 +323,10 @@ def main():
         wait_tab(pg, "智能调色")
         pg.wait_for_timeout(900)
         check("智能调色页悬浮球可见", pg.evaluate(GEO_JS)["floatVis"], "float")
+        color_txt = pg.evaluate(PAGE_JS)
+        check("智能调色页主链路完整",
+              all(w in color_txt["text"] for w in ("开始处理", "一键 AI 自动调色", "💾 保存图片")),
+              color_txt["text"][:120])
         pg.evaluate("""() => { const b = Array.from(document.querySelectorAll('.back-to-agent'))
             .find(x => x.offsetWidth); if (b) b.click(); }""")
         wait_tab(pg, "创作助手")
@@ -330,6 +396,13 @@ def main():
         check("606 手动页悬浮球可见", small_manual["floatVis"], "float=%s" % small_manual["floatVis"])
         check("606 手动页无横向溢出", small_manual["docOverflow"] == 0,
               "overflow=%s" % small_manual["docOverflow"])
+        small_studio = narrow.evaluate(PAGE_JS)
+        check("606 创作工坊单页控件都在",
+              all(small_studio["ids"][k] for k in ("studio_role", "studio_preview_btn",
+                                                   "studio_save_btn", "studio_send_btn")),
+              str(small_studio["ids"]))
+        check("606 创作工坊单页无横向溢出", small_studio["docOverflow"] == 0,
+              "overflow=%s" % small_studio["docOverflow"])
         narrow.click("#agent_float")
         wait_flag(narrow, "() => { const p = document.querySelector('#agent_float_panel');"
                           " return !!p && (p.offsetWidth || p.offsetHeight); }")

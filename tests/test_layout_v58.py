@@ -1,4 +1,4 @@
-"""v58 ④成品配平 / 风格创作两行配平 / Toast 同行 / 按钮不换行：静态断言，零网络。"""
+"""v58 成品配平 / Toast 同行 / 按钮不换行：静态断言，零网络。"""
 import unittest
 from pathlib import Path
 
@@ -7,15 +7,15 @@ SRC = (ROOT / "app.py").read_text(encoding="utf-8")
 
 
 class TestLayoutV58(unittest.TestCase):
-    def test_final_left_stack(self):
-        i0 = SRC.index('with gr.Column(elem_classes=["final_btns"]):')
-        i1 = SRC.index('revise_btn = gr.Button("提交修改"', i0)
-        i2 = SRC.index('finalize_btn = gr.Button("✅ 定稿为成品"', i0)
+    def test_studio_result_stack(self):
+        # 132：单页手动合成右列顺序 = 生成预览 → 预览图 → 状态 → 保存 / 送回调色 → 保存结果
+        i0 = SRC.index('elem_id="studio_preview_btn"')
+        i1 = SRC.index("preview_image = gr.Image(")
+        i2 = SRC.index("round_text = gr.Textbox(")
         i3 = SRC.index('meme_save_btn = gr.Button("💾 保存图片"', i0)
         i4 = SRC.index('meme_send_btn = gr.Button("↩️ 送回调色"', i0)
-        end = SRC.index("# 右：预览（占 7 份）", i0)
-        self.assertTrue(i0 < i1 < i2 < i3 < i4 < end)
-        self.assertIn('elem_classes=["final_status"]', SRC)
+        i5 = SRC.index("meme_save_info = gr.Textbox(", i0)
+        self.assertTrue(i0 < i1 < i2 < i3 < i4 < i5)
 
     def test_final_css(self):
         i = SRC.index("/* ===== v58 G1")
@@ -28,9 +28,9 @@ class TestLayoutV58(unittest.TestCase):
 
     def test_style_rows_balance(self):
         self.assertIn('elem_classes=["style_ref_col"]', SRC)
-        self.assertIn('elem_classes=["child_ref_col"]', SRC)
-        self.assertIn(".style_create_row,.style_child_row{align-items:stretch!important;}", SRC)
-        self.assertIn(".child_ref_col > .form:last-child{margin-top:auto!important;}", SRC)
+        # 子风格右列已随「子风格延展」一起删掉（132）
+        self.assertNotIn('elem_classes=["child_ref_col"]', SRC)
+        self.assertIn(".style_create_row{align-items:stretch!important;}", SRC)
 
     def test_toast_inline(self):
         self.assertIn(".toast-body{display:grid!important;", SRC)

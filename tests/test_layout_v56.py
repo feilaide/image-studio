@@ -30,9 +30,7 @@ class TestLayoutV56(unittest.TestCase):
     def test_status_after_row(self):
         i = SRC.index('with gr.Row(elem_classes=["style_create_row"]):')
         j = SRC.index("new_style_status = gr.Textbox(")
-        k = SRC.index('with gr.Row(elem_classes=["style_child_row"]):')
         self.assertLess(i, j)
-        self.assertLess(j, k)
 
 
 if __name__ == "__main__":

@@ -13,13 +13,8 @@ class TestLabelsV51(unittest.TestCase):
             ('label="选择风格"', "选择风格（内置 + 专属风格，缩进表示子风格）"),
             ('label="参考图"', "多图紧凑缩略"),
             ('label="风格 Prompt"', "风格 prompt（80~150 字）"),
-            ('label="父风格"', "父风格（从全部风格选，含内置与自定义）"),
-            ('label="差异化描述"', "差异化描述（必填：与父风格的不同）"),
-            ('label="目标风格"', "目标风格（把当前结果反哺给它）"),
-            ('label="修改提示词"', "修改提示词（填一句修改建议）"),
             ('label="总提示词"', "总提示词（AI 生成后可微调，最终以此为准）"),
             ('label="风格卡片"', "风格卡片（无参考图的内置风格显示占位）"),
-            ('label="保存名称"', "时填写名称"),
         ]
         for new, old in pairs:
             self.assertIn(new, SRC)
@@ -36,11 +31,12 @@ class TestLabelsV51(unittest.TestCase):
         self.assertGreaterEqual(SRC.count('label="保存结果"'), 3)
 
     def test_save_name_unified(self):
-        self.assertEqual(SRC.count('label="保存名称"'), 3)
+        # 132：三个设计区的「保存名称」输入框随设计页一起删了
+        self.assertNotIn('label="保存名称"', SRC)
 
     def test_readonly_status_placeholders(self):
         blocks = re.findall(r'gr\.Textbox\(label="状态"[^)]*\)', SRC)
-        self.assertGreaterEqual(len(blocks), 8)
+        self.assertGreaterEqual(len(blocks), 5)
         for b in blocks:
             self.assertIn('placeholder="待操作"', b)
 
@@ -51,12 +47,12 @@ class TestLabelsV51(unittest.TestCase):
             self.assertIn('placeholder="保存后显示"', b)
 
     def test_gallery_empty_note(self):
-        self.assertIn("在「②设计 · ③梗元素设计」生成或选择元素后，缩略图会出现在这里。", SRC)
+        self.assertIn("🎭 还没选元素", SRC)
 
     def test_apply_buttons_unified(self):
         labels = re.findall(r'gr\.Button\("(✅ (?:采用|定稿)[^"]*)"', SRC)
         adopt = [t for t in labels if t.startswith("✅ 采用")]
-        self.assertGreaterEqual(len(adopt), 4)
+        self.assertGreaterEqual(len(adopt), 2)
         for t in labels:
             self.assertTrue(t.startswith("✅ 采用") or t.startswith("✅ 定稿"), t)
 

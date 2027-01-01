@@ -2880,6 +2880,11 @@ def _memory_title(items) -> str:
     return f"创作记忆 · {count}" if count else "创作记忆"
 
 
+def _memory_refill(memory):
+    """「＋ 新对话」后重灌图墙：只回填记忆里图片还在的作品，不动记忆库。"""
+    return gr.update(value=_memory_items(memory))
+
+
 def _memory_bootstrap(memory):
     """页面加载：把 localStorage 里的记忆灌进图墙，空态提示按条数显隐。"""
     items = _memory_items(memory)
@@ -3034,9 +3039,10 @@ def _on_new_chat():
 
 
 def _restore_from_record(record) -> tuple:
-    """把一条记忆还原成「对话 + 表单」：不重跑、不写记忆。
+    """把一条记忆还原成「对话 + 表单 + 左栏细节清单」：不重跑、不写记忆。
 
-    返回 8 个值：chatbot, chat_empty, chat_tune, chat_go + 4 个表单回填。
+    返回 10 个值：chatbot, chat_empty, chat_tune, chat_go + 4 个表单回填
+    + chat_state（给「🎨 风格 / 🖼 原图」跳转用）+ 左栏「细节调试」清单（v84 / 133）。
     """
     data = record if isinstance(record, dict) else {}
     messages = [
@@ -3045,7 +3051,8 @@ def _restore_from_record(record) -> tuple:
         if isinstance(item, dict) and str(item.get("content") or "").strip()
     ]
     image = str(data.get("image") or "")
-    if image and Path(image).is_file():
+    image_ok = bool(image) and Path(image).is_file()
+    if image_ok:
         messages.append({"role": "assistant", "content": [{"type": "image", "path": image}]})
 
     intent = director.Intent(
@@ -3057,12 +3064,20 @@ def _restore_from_record(record) -> tuple:
         goal=str(data.get("goal") or ""),
         concept=dict(data.get("concept") or {}),
     )
+    # 记忆记录里有的字段都塞进 state：能显示几行细节就显示几行
+    new_state = {
+        "intent": intent.to_dict(),
+        "style": intent.style or "",
+        "hards": list(intent.hards),
+        "concept": dict(intent.concept or {}),
+        "image": image if image_ok else "",
+    }
     return (
         messages,
         gr.update(visible=False),
         gr.update(visible=True),
         gr.update(visible=False),
-    ) + _form_updates(intent)
+    ) + _form_updates(intent) + (new_state, render_tune_box(new_state))
 
 
 def _on_pick_memory(evt: gr.SelectData, memory):
@@ -3072,7 +3087,7 @@ def _on_pick_memory(evt: gr.SelectData, memory):
     if isinstance(index, (list, tuple)):
         index = index[0] if index else -1
     if not isinstance(index, int) or not 0 <= index < len(records):
-        return (gr.update(),) * 8
+        return (gr.update(),) * 10
     return _restore_from_record(records[index])
 
 
@@ -3514,7 +3529,13 @@ def build_agent_tab(memory_store=None) -> dict:
         _on_new_chat,
         inputs=None,
         outputs=[chatbot, chat_state, chat_empty, chat_go, chat_tune, chat_in, tune_box],
-    ).then(lambda: gr.update(value=[]), outputs=[memory_list])
+    ).then(
+        # v84 验收修：新对话只清对话与细节清单，「创作记忆」图墙按记忆库重新回填
+        # （原来是清成 []，墙上作品会在点「＋ 新对话」后凭空消失，刷新才回来）
+        _memory_refill,
+        inputs=[agent_memory_store],
+        outputs=[memory_list],
+    )
     memory_list.select(
         _on_pick_memory,
         inputs=[agent_memory_store],
@@ -3527,6 +3548,8 @@ def build_agent_tab(memory_store=None) -> dict:
             style_dropdown,
             hard_group,
             goal_box,
+            chat_state,
+            tune_box,
         ],
     )
 

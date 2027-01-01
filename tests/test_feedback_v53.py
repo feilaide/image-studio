@@ -15,18 +15,15 @@ class TestFeedbackV53(unittest.TestCase):
         self.assertIn("还没有提示词", body)
         self.assertIn("修改建议", body)
 
-    def test_prepare_right_order(self):
-        preview = SRC.index("char_preview = gr.Image(")
+    def test_prepare_group_order(self):
+        # 132：定妆图小组收进折叠 Accordion，顺序 图 → 名称 → 保存 → 状态
+        img = SRC.index("prepare_role_img = gr.Image(")
+        name = SRC.index("prepare_role_name = gr.Textbox(")
         save = SRC.index("prepare_role_save_btn = gr.Button(")
         status = SRC.index("prepare_status = gr.Textbox(")
-        self.assertLess(preview, save)
+        self.assertLess(img, name)
+        self.assertLess(name, save)
         self.assertLess(save, status)
-
-    def test_prepare_left_has_no_save(self):
-        card = SRC.index('gr.Markdown("#### 👤 主角"')
-        preview = SRC.index("char_preview = gr.Image(")
-        self.assertNotIn("prepare_role_save_btn", SRC[card:preview])
-        self.assertNotIn("prepare_status = gr.Textbox(", SRC[card:preview])
 
 
 if __name__ == "__main__":

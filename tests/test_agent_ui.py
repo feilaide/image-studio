@@ -902,8 +902,8 @@ class AgentMemoryTest(unittest.TestCase):
 
             out = ui._on_pick_memory(Evt(), memory)
 
-            # 8 个值：对话 + 3 个显隐 + 4 个表单回填（99 号去掉 mode_radio）
-            self.assertEqual(len(out), 8)
+            # 10 个值：对话 + 3 个显隐 + 4 个表单回填 + chat_state + 细节清单（133）
+            self.assertEqual(len(out), 10)
             messages = out[0]
             self.assertEqual(messages[-1]["content"][0]["path"], paths[1])
             self.assertIs(out[1]["visible"], False)  # 空状态收起
@@ -911,6 +911,11 @@ class AgentMemoryTest(unittest.TestCase):
             self.assertIs(out[3]["visible"], False)  # 确认按钮不出现（不自动重跑）
             self.assertEqual(out[5]["value"], "国风")
             self.assertEqual(out[7]["value"], "把毕业照改成国风工笔")
+            # 133：还原同时写回 chat_state（给 🎨 风格 / 🖼 原图 用）并刷新细节清单
+            self.assertEqual(out[8]["intent"]["style"], "国风")
+            self.assertEqual(out[8]["style"], "国风")
+            self.assertEqual(out[8]["image"], paths[1])
+            self.assertIn("国风", out[9])
             # 记忆本身没被改动
             self.assertEqual([item["style"] for item in memory], ["水彩", "国风", "丢失"])
 
@@ -919,7 +924,7 @@ class AgentMemoryTest(unittest.TestCase):
             index = 5
 
         out = ui._on_pick_memory(Evt(), [])
-        self.assertEqual(len(out), 8)
+        self.assertEqual(len(out), 10)
         self.assertTrue(all(item.get("visible") is None for item in out[1:4]))
 
     def test_memory_label_prefers_concept_title(self):
@@ -942,7 +947,7 @@ class AgentMemoryTest(unittest.TestCase):
         out = ui._restore_from_record(
             {"scenario": "style", "style": "水彩", "mode": "轻量", "goal": "做一张水彩头像", "messages": []}
         )
-        self.assertEqual(len(out), 8)
+        self.assertEqual(len(out), 10)
         self.assertEqual(out[5]["value"], "水彩")
         self.assertEqual(out[7]["value"], "做一张水彩头像")
 

@@ -51,11 +51,10 @@ class PortalSourceTest(unittest.TestCase):
     def test_manual_button_jump(self):
         self.assertIn('elem_id="agent_manual"', SRC)
         self.assertIn(
-            'gr.update(selected="studio"),\n            gr.update(elem_classes=[]),\n'
-            '            gr.update(selected="step_prepare"),',
+            'lambda: (gr.update(selected="studio"), gr.update(elem_classes=[])),\n'
+            '        outputs=[main_tabs, view_switcher],',
             SRC,
         )
-        self.assertIn("outputs=[main_tabs, view_switcher, studio_steps]", SRC)
 
     def test_asset_views_keep_show_classes(self):
         # 资产库三条路径不能被这轮改动带偏

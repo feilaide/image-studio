@@ -35,17 +35,18 @@ class TestReadOnlyImages(unittest.TestCase):
 
 
 class TestLayouts(unittest.TestCase):
-    """②③ 设计 / 准备环节布局。"""
+    """②③ 手动合成 / 提示词入口布局。"""
 
-    def test_char_preview_focus(self):
-        self.assertEqual(app.char_preview.height, 480)
-        self.assertFalse(app.char_preview.interactive)
+    def test_studio_preview_focus(self):
+        # 132：定妆大预览收敛成右侧结果图（480 高、只读），一屏能露出保存按钮
+        self.assertEqual(app.preview_image.height, 480)
+        self.assertFalse(app.preview_image.interactive)
 
     def test_prompt_accordion_present(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertIn("查看 / 编辑提示词（高级）", src)
-        # 三个设计区各一个折叠面板
-        self.assertEqual(src.count("查看 / 编辑提示词（高级）"), 3)
+        self.assertIn("高级·查看/编辑提示词", src)
+        # 三个设计区已删，只剩创作工坊这一个折叠面板
+        self.assertEqual(src.count("高级·查看/编辑提示词"), 1)
 
 
 class TestPreviewAdaptive(unittest.TestCase):

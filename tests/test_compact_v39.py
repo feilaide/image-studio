@@ -36,11 +36,9 @@ class TestLargeButtonShrink(unittest.TestCase):
 class TestComposeLayout(unittest.TestCase):
     def test_layout_source(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
-        # v48：画面风格 / 出图模型 / 提示文字收进同一行；场景与梗元素各成一张卡
-        self.assertIn('with gr.Row(elem_classes=["compose_top"]):', src)
-        self.assertIn('with gr.Row(elem_classes=["compose_mid"]):', src)
-        self.assertIn("compose_style_col", src)
-        self.assertIn("compose_panel", src)
+        # 132：4 步向导压成单页「手动合成」——左输入右结果
+        self.assertIn('with gr.Row(elem_id="studio_page"):', src)
+        self.assertIn("elem_classes=[\"compose_style\"]", src)
         # 变量名保持不变，事件绑定仍可引用
         for name in ("meme_style", "provider_dd", "total_prompt_gen_btn"):
             self.assertIn(name, src)

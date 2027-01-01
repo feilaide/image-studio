@@ -1,4 +1,4 @@
-"""v29 预览/对话迭代/定稿 + 多模型 max_refs 测试。零真实网络。"""
+"""多模型 max_refs + 提示词改词 + 单页手动合成出预览测试。零真实网络。"""
 from __future__ import annotations
 
 import base64
@@ -150,107 +150,50 @@ class TestPreviewHandlers(unittest.TestCase):
 
     def test_preview_success(self):
         fake_img = Image.new("RGB", (16, 16))
-        ws = {}
         with mock.patch("modules.image_providers.generate_image", return_value=fake_img) as m_gen, \
-             mock.patch.object(self.app, "_collect_refs", return_value=[]), \
+             mock.patch.object(self.app, "_collect_refs", return_value=[]) as m_refs, \
              mock.patch.object(self.app.gr, "Info"), mock.patch.object(self.app.gr, "Warning"):
-            img, status, new_ws, btn1, btn2 = self.app._do_preview(
-                "格温", None, ["橘猫"], "总提示词", "qwen", ws,
-            )
+            img, status = self.app._do_preview("格温", None, "夜晚天台", ["橘猫"], "总提示词", "qwen")
         self.assertIs(img, fake_img)
-        self.assertEqual(new_ws["round"], 1)
-        self.assertTrue(new_ws["has_preview"])
-        self.assertEqual(new_ws["prompt"], "总提示词")
-        self.assertFalse(ws.get("has_preview"))          # 原 state 不被就地修改
+        self.assertTrue(status.startswith("✅"))
         self.assertEqual(m_gen.call_args.args[0], "qwen")
         self.assertEqual(m_gen.call_args.args[1], "总提示词")
-        self.assertTrue(btn1.get("interactive"))
+        # 场景图 + 场景描述一起拼成 refs 用的 state（132）
+        self.assertEqual(m_refs.call_args.args[1], {"img": None, "prompt": "夜晚天台"})
+        self.assertEqual(m_refs.call_args.args[2], ["橘猫"])
 
     def test_preview_empty_prompt_no_call(self):
         with mock.patch("modules.image_providers.generate_image") as m_gen, \
              mock.patch.object(self.app.gr, "Info"), mock.patch.object(self.app.gr, "Warning"):
-            img, status, new_ws, _, _ = self.app._do_preview("A", None, [], "   ", "qwen", {})
+            img, status = self.app._do_preview("A", None, "", [], "   ", "qwen")
         m_gen.assert_not_called()
         self.assertIn("⚠️", status)
-        self.assertFalse(new_ws.get("has_preview", False))
 
-    def test_revise_scene_calls_generate(self):
-        fake = Image.new("RGB", (16, 16))
-        ws = {"prompt": f"旧提示词，{_ANATOMY}。", "round": 1, "has_preview": True, "finalized": False}
-        with mock.patch("modules.blueprint.revise_prompt", return_value="新提示词") as m_rev, \
-             mock.patch("modules.image_providers.generate_image", return_value=fake) as m_gen, \
+    def test_preview_failure_returns_status(self):
+        with mock.patch("modules.image_providers.generate_image", side_effect=RuntimeError("boom")), \
              mock.patch.object(self.app, "_collect_refs", return_value=[]), \
              mock.patch.object(self.app.gr, "Info"), mock.patch.object(self.app.gr, "Warning"):
-            img, status, new_ws = self.app._do_revise(
-                "改画面", "把猫移走", fake, "格温", None, [], "seedream", ws,
-            )
-        self.assertIs(img, fake)
-        m_rev.assert_called_once()
-        m_gen.assert_called_once()
-        self.assertEqual(m_gen.call_args.args[1], "新提示词")
-        self.assertEqual(new_ws["round"], 2)
-        self.assertEqual(new_ws["prompt"], "新提示词")
-
-    def test_revise_caption_no_generate(self):
-        fake = Image.new("RGB", (16, 16))
-        ws = {"prompt": "固定提示词", "round": 1, "has_preview": True}
-        with mock.patch("modules.caption.draw_caption", return_value=fake) as m_cap, \
-             mock.patch("modules.image_providers.generate_image") as m_gen, \
-             mock.patch.object(self.app.gr, "Info"), mock.patch.object(self.app.gr, "Warning"):
-            img, status, new_ws = self.app._do_revise(
-                "改字幕", "底部加 BLG 加油", fake, "格温", None, [], "qwen", ws,
-            )
-        m_cap.assert_called_once()
-        m_gen.assert_not_called()
-        self.assertEqual(new_ws["prompt"], "固定提示词")   # 未改 prompt
-        self.assertEqual(new_ws["round"], 2)
-
-    def test_revise_without_preview(self):
-        with mock.patch.object(self.app.gr, "Info"), mock.patch.object(self.app.gr, "Warning"), \
-             mock.patch("modules.image_providers.generate_image") as m_gen:
-            _, status, ws = self.app._do_revise("改画面", "x", None, "A", None, [], "qwen", {})
-        m_gen.assert_not_called()
-        self.assertIn("⚠️", status)
-
-    def test_finalize_success(self):
-        img = Image.new("RGB", (16, 16))
-        ws = {"prompt": "p", "round": 2, "has_preview": True, "finalized": False}
-        res = self.app._do_finalize(img, ws)
-        self.assertEqual(len(res), 9)
-        self.assertTrue(res[0]["visible"])
-        self.assertIs(res[0]["value"], img)
-        self.assertTrue(res[2]["finalized"])
-        self.assertFalse(res[3].get("interactive"))
-        self.assertTrue(res[6]["visible"])          # reopen 显示
-        self.assertTrue(res[7].get("interactive"))  # 保存可点
-        self.assertTrue(res[8].get("interactive"))
-
-    def test_finalize_without_preview(self):
-        res = self.app._do_finalize(None, {})
-        self.assertEqual(len(res), 9)
-        self.assertFalse(res[0]["visible"])
-        self.assertIn("⚠️", res[1])
-
-    def test_reopen(self):
-        ws = {"prompt": "p", "round": 2, "has_preview": True, "finalized": True}
-        res = self.app._do_reopen(ws)
-        self.assertEqual(len(res), 8)
-        self.assertFalse(res[0]["finalized"])
-        self.assertTrue(res[1].get("interactive"))   # preview 按钮解锁
-        self.assertFalse(res[4]["visible"])          # reopen 隐藏
-        self.assertFalse(res[5]["visible"])          # 成品隐藏
-        self.assertFalse(res[6].get("interactive"))
+            img, status = self.app._do_preview("A", None, "", [], "p", "qwen")
+        self.assertIn("❌", status)
 
     def test_old_caption_ui_gone(self):
         for n in ("meme_out", "meme_gen_btn", "cap_text", "cap_style", "cap_apply_btn",
                   "cap_save_btn", "cap_status", "cap_result", "_do_caption"):
             self.assertFalse(hasattr(self.app, n), n)
 
-    def test_preview_ui_present(self):
-        for n in ("provider_dd", "preview_btn", "preview_image", "revise_type", "revise_text",
-                  "revise_btn", "finalize_btn", "reopen_btn", "round_text", "final_image",
-                  "preview_state"):
+    def test_studio_single_page_ui_present(self):
+        for n in ("meme_role", "scene_img", "scene_text", "elem_multiselect", "meme_style",
+                  "provider_dd", "meme_extra", "total_prompt_gen_btn", "meme_prompt_full",
+                  "preview_btn", "preview_image", "round_text",
+                  "meme_save_btn", "meme_send_btn", "meme_save_info"):
             self.assertTrue(hasattr(self.app, n), n)
+
+    def test_revise_finalize_ui_gone(self):
+        # 132：④ 成品页（改画面 / 改字幕 / 定稿 / 退回）整页删除
+        for n in ("revise_type", "revise_text", "revise_btn", "finalize_btn",
+                  "reopen_btn", "final_image", "preview_state", "_do_revise",
+                  "_do_finalize", "_do_reopen"):
+            self.assertFalse(hasattr(self.app, n), n)
 
 
 class TestNoPricingText(unittest.TestCase):

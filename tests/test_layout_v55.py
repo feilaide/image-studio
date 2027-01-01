@@ -13,22 +13,18 @@ class TestLayoutV55(unittest.TestCase):
         self.assertIn("max-height:min(58vh,620px)!important", SRC)
 
     def test_file_compact_all(self):
-        self.assertEqual(SRC.count('elem_classes=["file_compact"]'), 5)
+        # 132：三个设计区的参考图上传框已删，只剩「新建风格」一个
+        self.assertEqual(SRC.count('elem_classes=["file_compact"]'), 1)
         self.assertIn("v55 E3", SRC)
         self.assertIn("max-height:170px!important", SRC)
 
-    def test_style_two_rows(self):
+    def test_style_single_row(self):
         self.assertIn('elem_classes=["style_create_row"]', SRC)
-        self.assertIn('elem_classes=["style_child_row"]', SRC)
-        # 第二行不再只有一个 Column：两行都含 scale=1 的右列
-        i = SRC.index('with gr.Row(elem_classes=["style_child_row"]):')
+        # 子风格延展那一行已删（132）
+        self.assertNotIn('elem_classes=["style_child_row"]', SRC)
+        i = SRC.index('with gr.Row(elem_classes=["style_create_row"]):')
         seg = SRC[i:i + 3000]
         self.assertIn("scale=1", seg)
-
-    def test_child_status_in_right_column(self):
-        i = SRC.index("child_gen_btn = gr.Button(")
-        j = SRC.index("child_status = gr.Textbox(")
-        self.assertLess(i, j)
 
 
 if __name__ == "__main__":
