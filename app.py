@@ -9,6 +9,7 @@ import gradio as gr
 from PIL import Image
 
 from modules import ark_client, ark_chat, stylize, meme, meme_single, caption, trending, elements, style_lab
+from modules import image_search
 from modules import avatar as avatar_mod
 from modules.avatar import DEFAULT_AVATAR_REL, resolve_avatar_path
 from modules.ark_client import ArkVisionError
@@ -284,6 +285,99 @@ def _import_element(img, name, description, source=""):
         gr.Warning(f"❌ 保存失败：{e}")
         return f"❌ 保存失败：{e}", False
     return f"✅ 已导入元素：{name}", True
+
+
+# ===== v85-137：元素角色库「🌐 联网找图」（搜关键词 → 选候选 → 起名入库） =====
+_WEBIMG_DIR = OUTPUTS_DIR / "_webimg"
+
+
+def _web_slug(text: str, limit: int = 12) -> str:
+    """只留中文/字母/数字，取前 12 个字，当候选图目录名。"""
+    import re
+
+    clean = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "", str(text or ""))
+    return clean[:limit] or "webimg"
+
+
+def _web_collect(query, *, collect_fn=None):
+    """搜候选图 → (gallery 项, 状态字, state)。异常 / 0 张都走「没搜到」，不抛。"""
+    text = str(query or "").strip()
+    if not text:
+        return [], "⚠️ 先写个关键词", {"items": [], "picked": None, "query": ""}
+    folder = _WEBIMG_DIR / f"{datetime.now():%Y%m%d_%H%M%S}_{_web_slug(text)}"
+    state = {"items": [], "picked": None, "query": text}
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        collector = collect_fn or image_search.collect_images
+        items = collector(text, work_dir=folder, limit=8) or []
+    except Exception:
+        items = []
+    if not items:
+        return [], "没搜到候选：换个关键词，或稍后再试（Bing 图片页可能限流/改版）。", state
+    gallery = [
+        (item.get("path"), f"{i + 1} · {str(item.get('title') or '未命名')[:16]}")
+        for i, item in enumerate(items)
+    ]
+    state["items"] = items
+    status = (
+        f"找到 {len(items)} 张候选（图来自网络，可能有水印/版权图，挑着用）："
+        "点一张选中 → 填名字 → 保存入库。"
+    )
+    return gallery, status, state
+
+
+def _web_pick(state, index):
+    """选中第 index 张候选 → (state, 状态字)。下标兼容 int / [int]，越界原样返回。"""
+    data = dict(state or {})
+    items = list(data.get("items") or [])
+    pos = index[0] if isinstance(index, (list, tuple)) and index else index
+    if not isinstance(pos, int) or not 0 <= pos < len(items):
+        return data, "⚠️ 没点到候选图，再点一次"
+    data["picked"] = pos
+    title = str(items[pos].get("title") or "未命名")[:24]
+    return data, f"已选第 {pos + 1} 张：《{title}》 —— 起个名字再点「💾 保存入库」"
+
+
+def _save_web_pick(state, name, kind):
+    """把选中的候选图存成角色 / 元素 → (状态字, 是否成功)。失败不抛。"""
+    data = dict(state or {})
+    items = list(data.get("items") or [])
+    picked = data.get("picked")
+    if picked is None or not isinstance(picked, int) or not 0 <= picked < len(items):
+        return "⚠️ 先在上面点选一张候选图", False
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return "⚠️ 先填个名字", False
+    item = items[picked]
+    path = Path(str(item.get("path") or ""))
+    if not path.exists():
+        return "⚠️ 候选图文件丢了，重新搜一次", False
+    try:
+        img = Image.open(path).convert("RGB")
+    except Exception as exc:
+        return f"⚠️ 候选图打不开：{exc}", False
+    source = str(item.get("purl") or item.get("murl") or "")
+    query = str(data.get("query") or "")
+    if str(kind or "") == "存为角色":
+        try:
+            meme.save_character(img, clean_name)
+        except Exception as exc:
+            return f"⚠️ 保存失败：{exc}", False
+        return (
+            f"✅ 已存为角色「{clean_name}」（同名会覆盖旧定妆图）："
+            f"🛠 手动调试 → 创作工坊「主角」下拉能选；来源：{source or '网络'}",
+            True,
+        )
+    try:
+        elements.save_element(
+            name=clean_name,
+            description=f"联网找图：{query}"[:60],
+            reference_img=img,
+            source=source,
+        )
+    except Exception as exc:
+        return f"⚠️ 保存失败：{exc}", False
+    return f"✅ 已导入元素「{clean_name}」（来源已记录）：侧栏 🎭 元素角色库 里能看", True
 
 
 def _delete_element_safe(name):
@@ -1867,7 +1961,7 @@ footer{display:none!important}
 CUSTOM_CSS += AGENT_CSS + """
 /* v82：内嵌面板（不再 fixed 定位、不再遮罩、没有开合动画） */
 /* 顶层的 js_on_load 挂载点不占版面（否则 Tab 上方会留一条 22px 白条） */
-#agent_js_boot{display:none!important}
+#agent_js_boot,#agent_busy_boot{display:none!important}
 #agent_desk{position:relative!important;
   left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;
   width:auto!important;height:calc(100vh - 32px)!important;min-height:560px!important;
@@ -2028,6 +2122,163 @@ CHAT_ENTER_JS = """
   };
   new MutationObserver(focusChat).observe(document.body, {childList: true, subtree: true});
   setTimeout(focusChat, 800);
+})();
+"""
+
+# v85-134：发送后的等待反馈 —— 藏掉 Gradio 原生 processing 浮层，改用自己的「正在想…」气泡
+# 全部事件委托在 document 捕获阶段，抗 Gradio 重渲染；退出靠 MutationObserver 观察对话区 DOM 变化
+AGENT_BUSY_JS = """
+(function(){
+  if (window.__studioAgentBusy) return;
+  window.__studioAgentBusy = true;
+  var TIMEOUT_MS = 240000;   // 兜底：最长等 4 分钟（出图偶尔要 90s+）
+  var busy = false;
+  var hardTimer = null;      // 兜底计时器
+  var observer = null;       // 盯对话区的 MutationObserver
+  var exitTimer = null;      // 观察到变化后再等一帧（250ms）才退
+
+  function desk(){ return document.getElementById('agent_desk'); }
+  function col(){ return document.getElementById('agent_chat_col'); }
+
+  // 拼一个「正在想…」小胶囊（三个跳动的点 + 一句文案）
+  function makeBubble(text){
+    var b = document.createElement('div');
+    b.className = 'ag-thinking';
+    b.setAttribute('role', 'status');
+    b.setAttribute('aria-live', 'polite');
+    b.innerHTML = '<span class="dot"></span><span class="dot"></span>'
+                + '<span class="dot"></span><span class="ag-thinking-text"></span>';
+    b.querySelector('.ag-thinking-text').textContent = text || '正在想…';
+    return b;
+  }
+
+  // 立刻清空输入框（别等服务器返回才清）
+  function clearInput(){
+    var tas = document.querySelectorAll('#agent_chat_in textarea');
+    for (var i = 0; i < tas.length; i++){
+      var ta = tas[i];
+      if (ta.value){
+        ta.value = '';
+        ta.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+    }
+  }
+
+  function stopWatch(){
+    if (observer){ try{ observer.disconnect(); }catch(e){} observer = null; }
+    if (exitTimer){ clearTimeout(exitTimer); exitTimer = null; }
+  }
+
+  function exitBusy(){
+    busy = false;
+    stopWatch();
+    if (hardTimer){ clearTimeout(hardTimer); hardTimer = null; }
+    var d = desk();
+    if (d) d.classList.remove('ag-busy');
+    var c = col();
+    if (c){
+      var b = c.querySelector('.ag-thinking');
+      if (b && b.parentNode) b.parentNode.removeChild(b);
+    }
+  }
+  // 兜底/测试用：手动收工 / 手动进 busy（纯视觉，不发请求）
+  window.__studioAgentBusyExit = exitBusy;
+  window.__studioAgentBusyEnter = enterBusy;
+
+  // Gradio 的排队计时浮层（[data-testid="status-tracker"]，每 100ms 刷一次「0.1s / 0.2s」）
+  // 也在 #agent_chat_log 里 —— 它引起的 DOM 变化不算「回复到了」，不然忙碌态 0.3 秒就被打掉
+  // （豆包 v85 验收实测：真实请求 5–90 秒时「正在想…」只闪一下，等于没做）
+  function isTracker(node){
+    var el = node;
+    if (el && el.nodeType === 3) el = el.parentElement;        // characterData 的 target 是文本节点
+    return !!(el && el.closest && (el.closest('[data-testid="status-tracker"]') || el.closest('.ag-thinking')));
+  }
+  function onlyTracker(nodes){
+    if (!nodes || !nodes.length) return true;
+    for (var i = 0; i < nodes.length; i++){
+      var nd = nodes[i];
+      if (nd.nodeType === 1){
+        if (!(nd.matches && nd.matches('[data-testid="status-tracker"]'))) return false;
+      } else if (nd.nodeType === 3){
+        if ((nd.textContent || '').trim()) return false;
+      } else if (nd.nodeType === 8){
+        continue;                                              // 注释占位节点（Svelte <!---->）
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+  function isRealReply(muts){
+    for (var i = 0; i < muts.length; i++){
+      var m = muts[i];
+      if (isTracker(m.target)) continue;
+      // 计时浮层整块被加进 / 移出对话区：target 是 log 本身，增删的只有 tracker / 注释
+      if (m.type === 'childList' && m.target && m.target.id === 'agent_chat_log'){
+        if (onlyTracker(m.addedNodes) && onlyTracker(m.removedNodes)) continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function startWatch(){
+    stopWatch();
+    var log = document.querySelector('#agent_chat_log');
+    if (!log || !window.MutationObserver) return;
+    observer = new MutationObserver(function(muts){
+      if (!busy || exitTimer) return;   // 多次变化用 debounce 合并
+      if (!isRealReply(muts)) return;   // 只是计时浮层在跳：继续等
+      exitTimer = setTimeout(exitBusy, 250);
+    });
+    observer.observe(log, {childList: true, subtree: true, characterData: true});
+  }
+
+  function enterBusy(label){
+    var d = desk();
+    if (!d) return;
+    busy = true;
+    d.classList.add('ag-busy');
+    // 注意：清输入框必须延后一拍 —— 捕获阶段的 click 监听先于 Gradio 的发送逻辑，
+    // 当场清空会让服务器收到空串（消息发不出去）。60ms 后清，视觉上仍然「立刻清空」。
+    setTimeout(clearInput, 60);
+    var c = col();
+    if (c){
+      // 气泡放在 #agent_chat_log 外面（Chatbot 一更新会把内部 DOM 冲掉）
+      var old = c.querySelector('.ag-thinking');
+      var t = old ? old.querySelector('.ag-thinking-text') : null;
+      if (t) t.textContent = label || '正在想…';
+      if (!old){
+        var b = makeBubble(label);
+        var log = c.querySelector('#agent_chat_log');
+        if (log && log.parentNode === c) log.parentNode.insertBefore(b, log.nextSibling);
+        else c.appendChild(b);
+      }
+    }
+    startWatch();
+    if (hardTimer) clearTimeout(hardTimer);
+    hardTimer = setTimeout(exitBusy, TIMEOUT_MS);
+  }
+
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if (!t || !t.closest) return;
+    // 「＋ 新对话」直接收工
+    if (t.closest('#agent_new')){ exitBusy(); return; }
+    // 「▶ 就按这个做」= 出图那一步（20–90 秒）
+    if (t.closest('#chat_go')){ enterBusy('正在出图…'); return; }
+    // 悬浮小窗的「发过去 →」走同一条 _on_chat（空输入直接返回，别进 busy）
+    if (t.closest('#agent_float_send')){
+      var fi = document.querySelector('#agent_float_in textarea');
+      if (fi && fi.value && fi.value.trim()) enterBusy('正在想…');
+      return;
+    }
+    // 主输入框发送：空输入不进 busy（_on_chat 会直接返回）
+    if (t.closest('#agent_send')){
+      var ta = document.querySelector('#agent_chat_in textarea');
+      if (ta && ta.value && ta.value.trim()) enterBusy('正在想…');
+    }
+  }, true);
 })();
 """
 
@@ -2258,6 +2509,12 @@ with gr.Blocks(title="Image Studio") as app:
                 '<div style="display:none"></div>',
                 js_on_load=CHAT_ENTER_JS,
                 elem_id="agent_js_boot",
+            )
+            # v85-134：发送后的等待反馈（藏原生 processing + 自己画「正在想…」气泡）
+            gr.HTML(
+                '<div style="display:none"></div>',
+                js_on_load=AGENT_BUSY_JS,
+                elem_id="agent_busy_boot",
             )
 
             # v82-4：手动三 Tab 顶部的「高级模式」细条 + 一键回到创作助手
@@ -2654,6 +2911,8 @@ with gr.Blocks(title="Image Studio") as app:
                     gr.Markdown("#### 🎭 元素角色库", elem_classes=["sec_title"], scale=1)
                     elem_browser_apply = gr.Button("✅ 采用所选", variant="primary", scale=0)
                     elem_import_btn = gr.Button("➕ 导入元素", variant="secondary", scale=0)
+                    elem_web_btn = gr.Button("🌐 联网找图", variant="secondary", scale=0,
+                                             elem_id="elem_web_btn")
                 with gr.Row(elem_classes=["elem_jump_row"]):
                     elem_jump_box = gr.Textbox(
                         placeholder="输入元素名，回车定位（支持唯一包含匹配）",
@@ -2687,6 +2946,40 @@ with gr.Blocks(title="Image Studio") as app:
                     with gr.Row():
                         elem_import_save = gr.Button("保存元素", variant="primary")
                         elem_import_cancel = gr.Button("取消", variant="secondary")
+                # v85-137：联网找图面板（搜关键词 → 点候选 → 起名存角色 / 元素）
+                with gr.Group(visible=False, elem_classes=["elem_import_panel"],
+                              elem_id="elem_web_panel") as elem_web_panel:
+                    with gr.Row():
+                        elem_web_query = gr.Textbox(
+                            label="搜什么关键词", placeholder="例：永雏塔菲 表情包",
+                            scale=2, elem_id="elem_web_query",
+                        )
+                        elem_web_search_btn = gr.Button(
+                            "🔍 搜索候选", variant="primary", scale=0, elem_id="elem_web_go",
+                        )
+                        elem_web_close = gr.Button("收起", variant="secondary", scale=0,
+                                                   elem_id="elem_web_close")
+                    elem_web_status = gr.Markdown("", elem_id="elem_web_status")
+                    elem_web_gallery = gr.Gallery(
+                        label="候选图（点一张选中）", columns=4, height=320,
+                        object_fit="cover", allow_preview=False,
+                        elem_id="elem_web_gallery",
+                    )
+                    with gr.Row():
+                        elem_web_name = gr.Textbox(
+                            label="存成什么名字", placeholder="角色名 / 元素名，例：永雏塔菲",
+                            scale=2, elem_id="elem_web_name",
+                        )
+                        elem_web_kind = gr.Radio(
+                            ["存为角色", "存为元素"], value="存为角色",
+                            show_label=False, scale=2, elem_id="elem_web_kind",
+                        )
+                    with gr.Row():
+                        elem_web_save = gr.Button(
+                            "💾 保存入库", variant="primary", scale=0, elem_id="elem_web_save",
+                        )
+                        elem_web_save_status = gr.Markdown("")
+                    elem_web_state = gr.State({"items": [], "picked": None, "query": ""})
                 with gr.Group(visible=True) as elem_grid_wrap:
                     elem_browser_gallery = gr.Gallery(
                         label="元素 / 角色卡片",
@@ -3354,6 +3647,68 @@ with gr.Blocks(title="Image Studio") as app:
                  elem_browser_status, elem_grid_wrap, elem_detail_wrap,
                  elem_grid_empty, elem_import_name, elem_import_desc, elem_import_img,
                  elem_import_source, elem_filter],
+    )
+
+    # ===== 137：联网找图（打开 / 搜索 / 选一张 / 保存入库 / 收起） =====
+    def _open_elem_web():
+        """展开联网找图面板：回总览、收起导入面板、清空上次的候选与状态字。"""
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(visible=True), gr.update(visible=False),
+                gr.update(visible=True), gr.update(value=items, visible=has),
+                gr.update(visible=False), None, gr.update(visible=not has),
+                gr.update(value=""), gr.update(value=""),
+                {"items": [], "picked": None, "query": ""})
+
+    elem_web_btn.click(
+        _open_elem_web,
+        outputs=[elem_web_panel, elem_import_panel, elem_grid_wrap,
+                 elem_browser_gallery, elem_detail_wrap, elem_browser_index,
+                 elem_grid_empty, elem_web_status, elem_web_save_status,
+                 elem_web_state],
+    )
+    elem_web_close.click(
+        lambda: gr.update(visible=False), outputs=[elem_web_panel],
+    )
+    elem_web_search_btn.click(
+        lambda query: _web_collect(query),
+        inputs=[elem_web_query],
+        outputs=[elem_web_gallery, elem_web_status, elem_web_state],
+    )
+
+    def _on_web_pick(evt: gr.SelectData, state):
+        index = getattr(evt, "index", None)
+        return _web_pick(state, index)
+
+    elem_web_gallery.select(
+        _on_web_pick,
+        inputs=[elem_web_state],
+        outputs=[elem_web_state, elem_web_status],
+    )
+
+    def _save_web_pick_ui(state, name, kind):
+        """保存入库：成功刷新卡片墙 + 收起面板 + 状态字写进底栏（失败只更新面板内状态）。"""
+        global _ELEM_SOURCE_FILTER
+        status, ok = _save_web_pick(state, name, kind)
+        if not ok:
+            return (status, gr.update(), gr.update(), gr.update(), gr.update(),
+                    gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+        _ELEM_SOURCE_FILTER = "all"
+        items, _ = _build_elem_browser_items()
+        has = bool(items)
+        return (gr.update(value=status), status,
+                gr.update(value=items, visible=has), None,
+                gr.update(visible=True), gr.update(visible=False),
+                gr.update(value=_elem_empty_message(), visible=not has),
+                gr.update(value=""), gr.update(visible=False),
+                gr.update(value="全部"))
+
+    elem_web_save.click(
+        _save_web_pick_ui,
+        inputs=[elem_web_state, elem_web_name, elem_web_kind],
+        outputs=[elem_web_save_status, elem_browser_status, elem_browser_gallery,
+                 elem_browser_index, elem_grid_wrap, elem_detail_wrap,
+                 elem_grid_empty, elem_web_name, elem_web_panel, elem_filter],
     )
 
     # ===== 元素快速定位：按钮 / 回车 =====

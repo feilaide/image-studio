@@ -11,9 +11,11 @@ v83-1（129 号）：首屏是「创作助手独立门户」——全局侧栏�
 v83-2（130 号）：助手左栏「细节调试」列出本次创作细节，三个按钮分别跳风格渲染 / 带原图 / 开手动微调抽屉。
 v83-3（131 号）：悬浮球升级成小窗（问一句带回助手 / 回到创作助手）。
 132 号：创作工坊 = 单页「手动合成」（无 4 步子 Tab）；风格渲染只剩主链路 + 一个折叠的「新建风格」。
+134 号：发送后的等待反馈 —— 藏原生 processing 浮层、hero 先退场、发送键变淡、「正在想…」三点气泡。
 
 检查项（任意一项 FAIL 则退出码 1）：
     1. 1440×900 首屏：全局侧栏不可见、#agent_desk 宽 ≥ 1300、无整页滚动/横向溢出、悬浮球不可见、🛠 可见、三张建议卡一行、hero 四段能力小字
+    1b. 等待反馈：静息不带 ag-busy、原生 status-tracker 被藏；进 busy 后 hero 藏 / 气泡可见 / 发送键不可点 / 无溢出；退出后复原
     2. 左栏「细节调试」：标题 / 空态 / 三个跳转按钮；🎛 开抽屉并可关；🎨 跳风格渲染页（侧栏与球回来）
     3. 点悬浮球 → 小窗打开 → 「回到创作助手」回首页（侧栏隐藏、球与小窗都消失）
     4. 点 🛠 手动调试 → 创作工坊 / 侧栏回来 / .adv-bar 可见 / 悬浮球出现 / nav-studio 高亮
@@ -22,6 +24,8 @@ v83-3（131 号）：悬浮球升级成小窗（问一句带回助手 / 回到�
     7. 风格渲染页：主链路在、正文无「结果反哺 / 子风格」
     8. 智能调色页：开始处理 / 一键 AI 自动调色 / 保存图片 都在
     9. 资产库（风格库）→ 小窗 → 回助手且资产库视图退场
+    9b. 元素角色库页「🌐 联网找图」：面板默认收起 → 点开出关键词/搜索/保存 → 「收起」消失（不点搜索，不真联网）
+    9c. 切演练模式发一句「帮我找一张塔菲的图放到元素角色库」→ 回「演练模式不联网」+ 手动入口；发完 busy 态自动复原
    10. 606×695：无横向溢出、面板可见；手动页里球可见、小窗可打开且不溢出
    11. 全程无 pageerror、无断图
 """
@@ -176,6 +180,48 @@ def main():
         check("细节清单空态可见", first["tuneVisible"] and "出了方案后" in first["tuneBox"],
               first["tuneBox"][:30])
         check("三个跳转按钮可见", all(first["tuneBtns"]), str(first["tuneBtns"]))
+
+        # 1b-2) 134：等待反馈（藏原生 processing 浮层 + 自己的「正在想…」气泡）
+        busy_js = """() => {
+          const d = document.querySelector('#agent_desk');
+          const st = d ? d.querySelector('[data-testid="status-tracker"]') : null;
+          const b = d ? d.querySelector('.ag-thinking') : null;
+          const send = document.querySelector('#agent_send');
+          const empty = document.querySelector('#agent_empty');
+          const vis = el => { if (!el) return false; const r = el.getBoundingClientRect();
+            return !!(r.width || r.height) && getComputedStyle(el).display !== 'none'; };
+          return {
+            busy: !!d && d.classList.contains('ag-busy'),
+            trackerDisplay: st ? getComputedStyle(st).display : '',
+            bubbleVis: vis(b),
+            bubbleText: b ? b.innerText.replace(/\\s+/g, ' ').trim() : '',
+            emptyVis: vis(empty),
+            sendEvents: send ? getComputedStyle(send).pointerEvents : '',
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }"""
+        rest = pg.evaluate(busy_js)
+        check("134 静息态不带 ag-busy", not rest["busy"], "busy=%s" % rest["busy"])
+        check("134 原生 processing 浮层被藏",
+              rest["trackerDisplay"] in ("", "none"), "display=%s" % rest["trackerDisplay"])
+        pg.evaluate("() => window.__studioAgentBusyEnter && window.__studioAgentBusyEnter('正在想…')")
+        pg.wait_for_timeout(300)
+        busy = pg.evaluate(busy_js)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "01d_busy_state.png"))
+        check("134 进 busy → 加 ag-busy", busy["busy"], "busy=%s" % busy["busy"])
+        check("134 进 busy → hero 藏起来", not busy["emptyVis"], "empty=%s" % busy["emptyVis"])
+        check("134 进 busy → 「正在想…」气泡可见",
+              busy["bubbleVis"] and "正在想" in busy["bubbleText"], busy["bubbleText"][:30])
+        check("134 进 busy → 发送键变淡不可点", busy["sendEvents"] == "none",
+              "pointer-events=%s" % busy["sendEvents"])
+        check("134 busy 态无横向溢出", busy["overflow"] == 0, "overflow=%s" % busy["overflow"])
+        pg.evaluate("() => window.__studioAgentBusyExit && window.__studioAgentBusyExit()")
+        pg.wait_for_timeout(300)
+        after = pg.evaluate(busy_js)
+        check("134 退出 busy → 复原（hero 回来 / 气泡没了）",
+              (not after["busy"]) and after["emptyVis"] and not after["bubbleVis"],
+              "busy=%s empty=%s bubble=%s" % (after["busy"], after["emptyVis"], after["bubbleVis"]))
         pg.click("#tune_go_more")
         wait_flag(pg, "() => { const p = document.querySelector('#agent_params');"
                        " return !!p && (p.offsetWidth || p.offsetHeight); }")
@@ -344,6 +390,44 @@ def main():
         pg.wait_for_timeout(700)
         navs = pg.query_selector_all(".sidebar-nav")
         check("3 个资产库入口", len(navs) == 3, str(len(navs)))
+
+        # 6b) 137：元素角色库「🌐 联网找图」面板（只开面板，不点搜索，避免 e2e 真联网）
+        web_js = """() => {
+          const v = id => { const el = document.querySelector('#' + id);
+            if (!el) return false; const r = el.getBoundingClientRect();
+            return !!(r.width || r.height) && getComputedStyle(el).display !== 'none'; };
+          return {
+            elemView: v('elem_browser_view'), btn: v('elem_web_btn'),
+            panel: v('elem_web_panel'), query: v('elem_web_query'),
+            go: v('elem_web_go'), save: v('elem_web_save'),
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }"""
+        navs[1].click()
+        wait_flag(pg, "() => { const el = document.querySelector('#elem_browser_view');"
+                      " return !!el && (el.offsetWidth || el.offsetHeight); }")
+        pg.wait_for_timeout(800)
+        elem_page = pg.evaluate(web_js)
+        check("137 元素角色库页打开", elem_page["elemView"], "elemView=%s" % elem_page["elemView"])
+        check("137 页头有「🌐 联网找图」", elem_page["btn"], "btn=%s" % elem_page["btn"])
+        check("137 面板默认收起", not elem_page["panel"], "panel=%s" % elem_page["panel"])
+        pg.click("#elem_web_btn")
+        wait_flag(pg, "() => { const el = document.querySelector('#elem_web_panel');"
+                      " return !!el && (el.offsetWidth || el.offsetHeight); }")
+        pg.wait_for_timeout(900)
+        web_open = pg.evaluate(web_js)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "03b_elem_web_panel.png"))
+        check("137 点开面板 → 关键词 / 搜索 / 保存都在",
+              web_open["panel"] and web_open["query"] and web_open["go"] and web_open["save"],
+              str(web_open))
+        check("137 面板打开无横向溢出", web_open["overflow"] == 0,
+              "overflow=%s" % web_open["overflow"])
+        pg.click("#elem_web_close")
+        wait_flag(pg, "() => { const el = document.querySelector('#elem_web_panel');"
+                      " return !el || !(el.offsetWidth || el.offsetHeight); }")
+        pg.wait_for_timeout(500)
+        check("137 「收起」后面板消失", not pg.evaluate(web_js)["panel"], "panel")
         navs[0].click()
         wait_flag(pg, "() => { const v = document.querySelector('#style_browser_view');"
                        " return !!v && (v.offsetWidth || v.offsetHeight); }")
@@ -369,6 +453,40 @@ def main():
         check("资产库经小窗回助手", lib_back["deskVis"], "deskVis=%s" % lib_back["deskVis"])
         check("资产库视图退场", not lib_back["styleBrowser"], "styleBrowser=%s" % lib_back["styleBrowser"])
 
+        # 9c) 138：切演练模式发一句「帮我找图入库」→ 助手回「演练模式不联网」引导（不出网、不花钱）
+        pg.click("#agent_mode")
+        wait_flag(pg, "() => { const b = document.querySelector('#agent_mode');"
+                      " return !!b && b.innerText.indexOf('演练模式') >= 0; }")
+        pg.fill("#agent_chat_in textarea",
+                "帮我收集一下网络热门梗图永雏塔菲的一些形象图放到元素角色库里")
+        pg.click("#agent_send")
+        wait_flag(pg, "() => document.body.innerText.indexOf('演练模式不联网') >= 0", timeout=30000)
+        pg.wait_for_timeout(700)
+        collect_js = """() => {
+          const txt = document.body.innerText;
+          const d = document.querySelector('#agent_desk');
+          return {
+            mockReply: txt.indexOf('演练模式不联网') >= 0,
+            hasManualEntry: txt.indexOf('联网找图') >= 0,
+            busy: !!d && d.classList.contains('ag-busy'),
+            bubble: !!document.querySelector('#agent_desk .ag-thinking'),
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }"""
+        collect_page = pg.evaluate(collect_js)
+        if shots:
+            pg.screenshot(path=os.path.join(shots, "04b_collect_mock.png"))
+        check("138 演练模式找图 → 回「演练模式不联网」", collect_page["mockReply"], "reply")
+        check("138 回复里给手动入口", collect_page["hasManualEntry"], "manual")
+        check("134 真发送后自动回到静息态",
+              not collect_page["busy"] and not collect_page["bubble"],
+              "busy=%s bubble=%s" % (collect_page["busy"], collect_page["bubble"]))
+        check("138 找图回复后无横向溢出", collect_page["overflow"] == 0,
+              "overflow=%s" % collect_page["overflow"])
+        pg.click("#agent_mode")
+        wait_flag(pg, "() => { const b = document.querySelector('#agent_mode');"
+                      " return !!b && b.innerText.indexOf('真实模式') >= 0; }")
+
         # 8) 全程
         last = pg.evaluate(GEO_JS)
         check("全程无横向溢出", last["docOverflow"] == 0, "overflow=%s" % last["docOverflow"])
@@ -387,6 +505,16 @@ def main():
         check("606 无横向溢出", small["docOverflow"] == 0, "overflow=%s" % small["docOverflow"])
         check("606 面板可见", small["deskVis"], str(small["desk"]))
         check("606 左栏细节调试隐藏", not small["tuneVisible"], "tune=%s" % small["tuneVisible"])
+        # 134：606 宽下 busy 态也不能把页面撑出横向滚动
+        narrow.evaluate("() => window.__studioAgentBusyEnter && window.__studioAgentBusyEnter('正在想…')")
+        narrow.wait_for_timeout(300)
+        small_busy = narrow.evaluate(GEO_JS)
+        if shots:
+            narrow.screenshot(path=os.path.join(shots, "05b_narrow_busy.png"))
+        check("606 busy 态无横向溢出", small_busy["docOverflow"] == 0,
+              "overflow=%s" % small_busy["docOverflow"])
+        narrow.evaluate("() => window.__studioAgentBusyExit && window.__studioAgentBusyExit()")
+        narrow.wait_for_timeout(200)
         narrow.click("#agent_manual")
         wait_tab(narrow, "创作工坊")
         narrow.wait_for_timeout(900)

@@ -19,6 +19,7 @@ import gradio as gr
 
 from agent import hotspot as hotspot_mod
 from agent import chat as chat_mod
+from agent import collect
 from agent import director, ideator, researcher, scout, series_director
 from agent import moderation, policy
 from agent.brief import BriefError, detect_aspect, parse_brief, validate_brief
@@ -433,6 +434,33 @@ AGENT_CSS = """
 #agent_side .ag-tune-divider{margin:2px 0 0!important}
 #agent_side .ag-tune-divider p{margin:0!important;font-size:11px!important;color:#e3eef8!important}
 @media (max-width:900px){#agent_side{display:none!important}}
+/* ===== v85-134：助手等待反馈（藏掉 Gradio 原生 processing 浮层 + 自己的「正在想…」气泡） ===== */
+/* 助手区不用原生 status tracker（会叠在左栏「细节调试」/输入框占位字上，还画一圈蓝框） */
+#agent_desk [data-testid="status-tracker"],
+#agent_desk .wrap.generating,
+#agent_desk .eta-bar{display:none!important}
+/* 发送后 / 正在出图：hero 先藏（用户气泡已经在上面了，别同屏），发送键禁用感 + 转圈 */
+#agent_desk.ag-busy #agent_empty{display:none!important}
+/* hero 还在 DOM 里时，别让 :has(#agent_empty) 那套把对话列继续居中/藏起来 */
+#agent_desk.ag-busy #agent_chat_col:has(#agent_empty){justify-content:flex-start!important}
+#agent_desk.ag-busy #agent_chat_col:has(#agent_empty) #agent_chat_log{display:flex!important}
+#agent_desk.ag-busy #agent_chat_col:has(#agent_empty) #agent_composer{margin-top:auto!important}
+#agent_desk.ag-busy #agent_send{pointer-events:none!important;opacity:.55!important}
+#agent_desk.ag-busy #agent_send::after{display:inline-block;
+  animation:agSpin 1s linear infinite}
+#agent_desk.ag-busy #agent_send svg{animation:agSpin 1s linear infinite!important}
+@keyframes agSpin{to{transform:rotate(360deg)}}
+/* 「正在想…」气泡：默认不在；busy 时贴在对话区底部的小胶囊（不盖输入框） */
+#agent_desk .ag-thinking{display:none}
+#agent_desk.ag-busy .ag-thinking{display:inline-flex;align-items:center;gap:8px;
+  margin:2px 26px 8px;padding:7px 14px;border-radius:14px;background:#eef5fb;
+  color:#5c7d98;font-size:13px;line-height:1.4;width:fit-content;
+  border:1px solid #dcebf7}
+#agent_desk .ag-thinking .dot{width:5px;height:5px;border-radius:50%;background:#79a6c8;
+  animation:agBlink 1.2s infinite ease-in-out}
+#agent_desk .ag-thinking .dot:nth-child(2){animation-delay:.2s}
+#agent_desk .ag-thinking .dot:nth-child(3){animation-delay:.4s}
+@keyframes agBlink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 """
 
 SCENE_STYLE = "风格化"
@@ -2412,6 +2440,80 @@ def _shot_edit_reply(
     ) + NO_FORM
 
 
+# ===== 138 号：联网找图（候选 → 点名入库）=====
+COLLECT_MOCK_REPLY = (
+    "演练模式不联网——切真实模式（顶栏 ○ 演练模式 点一下）我再帮你找；"
+    "也可以自己来：🛠 手动调试 → 🎭 元素角色库 → 🌐 联网找图。"
+)
+COLLECT_EMPTY_REPLY = (
+    "没搜到候选：换个关键词再试试，或者稍后再来（Bing 图片页可能限流）。"
+    "也可以 🛠 手动调试 → 🎭 元素角色库 → 🌐 联网找图 自己搜。"
+)
+
+
+def _collect_reply(past, state):
+    """找图类分支的统一返回形状（照 ask 分支：不动表单、聊天按钮保持现状）。"""
+    return (past, "", gr.update(), gr.update(), state, gr.update(visible=False)) + NO_FORM
+
+
+def _collect_pick_reply(pick, collect_state, state, past, user_bubble):
+    """用户点名第几张 → 写库 → 回执；回完把候选清掉。"""
+    state = dict(state)
+    state.pop("collect", None)
+    if pick.get("error"):
+        past += [user_bubble, {"role": "assistant", "content": str(pick["error"])}]
+        return _collect_reply(past, state)
+    items = list(collect_state.get("items") or [])
+    indices = [i for i in (pick.get("indices") or []) if isinstance(i, int)]
+    name = str(pick.get("name") or "").strip() or str(collect_state.get("name") or "").strip()
+    kind = pick.get("kind") or collect_state.get("kind") or "角色"
+    saved, fails = collect.save_picked(
+        items, indices, name, kind, query=str(collect_state.get("query") or "")
+    )
+    if saved and str(kind) == "角色":
+        source = ""
+        try:
+            source = str(items[indices[0]].get("purl") or "")
+        except Exception:
+            source = ""
+        lines = [
+            f"✅ 已存为角色「{saved[0]}」——🛠 手动调试 → 创作工坊「主角」下拉能选"
+            f"（同名会覆盖旧图）；来源：{source or '网络'}"
+        ]
+    elif saved:
+        lines = [
+            "✅ 已导入元素「" + "」「".join(saved) + "」（来源已记录）：侧栏 🎭 元素角色库 里能看"
+        ]
+    else:
+        lines = ["⚠️ 没存进去："]
+    lines.extend(fails or [])
+    past += [user_bubble, {"role": "assistant", "content": "\n".join(lines)}]
+    return _collect_reply(past, state)
+
+
+def _collect_request_reply(request, state, past, user_bubble, mock_flag):
+    """找图请求：演练模式不出网；真实模式联网找候选，贴图 + 话术（默认不入库）。"""
+    query = str(request.get("query") or "").strip()
+    if mock_flag:
+        past += [user_bubble, {"role": "assistant", "content": COLLECT_MOCK_REPLY}]
+        return _collect_reply(past, dict(state))
+    items = collect.collect_for(query, limit=6)
+    if not items:
+        past += [user_bubble, {"role": "assistant", "content": COLLECT_EMPTY_REPLY}]
+        return _collect_reply(past, dict(state))
+    content = [{"type": "text", "text": collect.candidates_text(query, items)}]
+    content += [{"type": "image", "path": str(item.get("path"))} for item in items]
+    past += [user_bubble, {"role": "assistant", "content": content}]
+    new_state = dict(state)
+    new_state["collect"] = {
+        "items": items,
+        "query": query,
+        "name": str(request.get("name") or ""),
+        "kind": str(request.get("kind") or "角色"),
+    }
+    return _collect_reply(past, new_state)
+
+
 def _on_chat(message, history, scene, mock_flag, chat_image_path=None, pending=None):
     """对话区入口（v83-2）：在原有 10 个输出后面追加左栏「细节调试」清单。"""
     out = _on_chat_core(message, history, scene, mock_flag, chat_image_path, pending)
@@ -2465,6 +2567,16 @@ def _on_chat_core(message, history, scene, mock_flag, chat_image_path=None, pend
     shot_edit = series_director.parse_shot_edit(text)
     if shot_edit is not None:
         return _shot_edit_reply(shot_edit, state, past, user_bubble, mock_flag)
+
+    # 138 号：联网找图 —— 先给候选（默认不入库），用户点名「第 N 张，存为 XX」才写库
+    collect_state = state.get("collect")
+    if isinstance(collect_state, dict) and collect_state.get("items"):
+        pick = collect.parse_collect_pick(text, len(collect_state["items"]))
+        if pick is not None:
+            return _collect_pick_reply(pick, collect_state, state, past, user_bubble)
+    request = collect.parse_collect_request(text)
+    if request is not None:
+        return _collect_request_reply(request, state, past, user_bubble, mock_flag)
 
     # A4-6：短句接话（「再暖一点」「换成赛博朋克」「换个创意」）→ 连续创作
     # 98 号：还没有任何上下文（没图、没计划、没成品）时先要图，别回「参数改好了」
